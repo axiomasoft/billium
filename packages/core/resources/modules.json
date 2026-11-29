@@ -1,0 +1,1286 @@
+{
+  "specVersion": 1,
+  "coreApiVersion": "1.0.0",
+  "findingCodes": [
+    "module.duplicate_id",
+    "module.unknown",
+    "module.dependency_cycle",
+    "module.dependency_missing",
+    "module.dependency_range",
+    "module.port_unknown",
+    "module.port_missing",
+    "module.port_forbidden",
+    "module.core_api_unsupported",
+    "module.schema_read_unsupported",
+    "module.schema_write_unsupported",
+    "module.migration_unapplied",
+    "module.composition_unknown",
+    "module.composition_forbidden",
+    "module.composition_required",
+    "module.historical_reader_missing",
+    "module.ownership_conflict",
+    "module.event_contract_conflict"
+  ],
+  "retentionPolicies": [
+    {
+      "id": "financial-permanent",
+      "purge": "never_automatic"
+    },
+    {
+      "id": "operational-floor",
+      "purge": "floor_bounded"
+    }
+  ],
+  "ports": [
+    {
+      "id": "AuthContext",
+      "providedBy": "host"
+    },
+    {
+      "id": "SellerContext",
+      "providedBy": "host"
+    },
+    {
+      "id": "AuthorizationVerdict",
+      "providedBy": "host"
+    },
+    {
+      "id": "FinancialSessionAdmission",
+      "providedBy": "host"
+    },
+    {
+      "id": "WriterAdmission",
+      "providedBy": "host"
+    },
+    {
+      "id": "PaymentDrivers",
+      "providedBy": "host"
+    },
+    {
+      "id": "PaymentObservationSink",
+      "providedBy": "execution"
+    },
+    {
+      "id": "CollectionConsentGuard",
+      "providedBy": "host"
+    },
+    {
+      "id": "CollectionNotificationPort",
+      "providedBy": "host"
+    },
+    {
+      "id": "DocumentRenderer",
+      "providedBy": "host"
+    },
+    {
+      "id": "DocumentStorage",
+      "providedBy": "host"
+    },
+    {
+      "id": "DocumentDelivery",
+      "providedBy": "host"
+    },
+    {
+      "id": "TaxSnapshotPort",
+      "providedBy": "host"
+    },
+    {
+      "id": "EventPublisher",
+      "providedBy": "host"
+    },
+    {
+      "id": "FinancialAuthorityEvidence",
+      "providedBy": "host"
+    },
+    {
+      "id": "DispatchEgress",
+      "providedBy": "host"
+    },
+    {
+      "id": "MerchantCredentials",
+      "providedBy": "host"
+    },
+    {
+      "id": "ProviderAbsenceVerifier",
+      "providedBy": "host"
+    },
+    {
+      "id": "ExecutionOriginResolver",
+      "providedBy": "host"
+    },
+    {
+      "id": "AdapterQualification",
+      "providedBy": "host"
+    },
+    {
+      "id": "CallbackPayloadArchive",
+      "providedBy": "host"
+    },
+    {
+      "id": "ExecutionReadiness",
+      "providedBy": "host"
+    },
+    {
+      "id": "OriginalReplayAuthority",
+      "providedBy": "host"
+    },
+    {
+      "id": "OriginalIdentityArchive",
+      "providedBy": "host"
+    }
+  ],
+  "compositions": [
+    {
+      "id": "embedded-commerz",
+      "modules": {
+        "platform": "M",
+        "ledger": "M",
+        "usage": "O",
+        "rating": "O",
+        "schedule": "O",
+        "documents": "O",
+        "execution": "X",
+        "collection": "X"
+      },
+      "server": "O",
+      "ports": {
+        "WriterAdmission": "X"
+      }
+    },
+    {
+      "id": "standalone-billium",
+      "modules": {
+        "platform": "M",
+        "ledger": "M",
+        "usage": "O",
+        "rating": "O",
+        "schedule": "O",
+        "documents": "O",
+        "execution": "O",
+        "collection": "O"
+      },
+      "server": "X",
+      "ports": {}
+    },
+    {
+      "id": "remote-billium",
+      "modules": {
+        "platform": "M",
+        "ledger": "M",
+        "usage": "O",
+        "rating": "O",
+        "schedule": "O",
+        "documents": "O",
+        "execution": "M",
+        "collection": "O"
+      },
+      "server": "M",
+      "ports": {}
+    },
+    {
+      "id": "ledger-only",
+      "modules": {
+        "platform": "M",
+        "ledger": "M",
+        "usage": "O",
+        "rating": "O",
+        "schedule": "O",
+        "documents": "O",
+        "execution": "X",
+        "collection": "X"
+      },
+      "server": "M",
+      "ports": {
+        "WriterAdmission": "X"
+      }
+    }
+  ],
+  "modules": [
+    {
+      "moduleId": "platform",
+      "schemaNamespace": "billium.platform",
+      "moduleApiVersion": "1.0.0",
+      "coreApiRange": {
+        "min": "1.0.0",
+        "maxExclusive": "2.0.0"
+      },
+      "migrationStream": "platform",
+      "currentSchemaVersion": 4,
+      "supportedSchemaReadRange": {
+        "min": 4,
+        "max": 4
+      },
+      "supportedSchemaWriteRange": {
+        "min": 4,
+        "max": 4
+      },
+      "requiresModules": [],
+      "requiresPorts": [
+        "FinancialAuthorityEvidence"
+      ],
+      "optionalPorts": [
+        "EventPublisher"
+      ],
+      "emits": [],
+      "consumes": [],
+      "ownedTables": [
+        "billium_idempotency_receipt",
+        "billium_outbox_event",
+        "billium_outbox_watermark",
+        "billium_money_commit_log",
+        "billium_installation_state",
+        "billium_financial_session",
+        "billium_financial_session_event",
+        "billium_module_state",
+        "billium_module_transitions",
+        "billium_event_contract",
+        "billium_outbox_delivery",
+        "billium_outbox_command",
+        "billium_outbox_command_delivery",
+        "billium_feed_subscription",
+        "billium_feed_bootstrap_lease",
+        "billium_feed_command_lease",
+        "billium_feed_bootstrap_pin_auth",
+        "billium_feed_partition",
+        "billium_feed_bootstrap_session",
+        "billium_feed_bootstrap_item",
+        "billium_inbox_message",
+        "billium_inbox_conflict",
+        "billium_feed_observation_root_scope",
+        "billium_feed_observation_scope_link",
+        "billium_feed_observation_command",
+        "billium_import_batch",
+        "billium_import_record",
+        "billium_import_mapping",
+        "billium_import_receipt",
+        "billium_authority_route",
+        "billium_intent_binding"
+      ],
+      "configKeys": [
+        "billium.connection",
+        "billium.installation_ref",
+        "billium.runner.max_attempts",
+        "billium.runner.root_deadline_ms",
+        "billium.financial_session.seal_lock_timeout_ms",
+        "billium.idempotency.lock_timeout_ms",
+        "billium.outbox.relay_batch",
+        "billium.outbox.claim_seconds",
+        "billium.outbox.retention_floor_seconds",
+        "billium.outbox.delivery_backoff_seconds",
+        "billium.outbox.delivery_budget",
+        "billium.feed.bootstrap_lease_seconds",
+        "billium.inbox.retry_backoff_seconds",
+        "billium.inbox.retry_budget",
+        "billium.runtime_role.preflight",
+        "billium.modules.composition",
+        "billium.modules.enabled",
+        "billium.feed.signing_key",
+        "billium.outbox.maintenance_connection"
+      ],
+      "migrationIdentities": [
+        {
+          "id": "2026_12_01_100001_create_billium_platform_core",
+          "version": 1,
+          "checksum": "sha256:579e898cdf829de608fc3cd50f8343e3df60a8de9c8dfecc7d7383ea886e3a70"
+        },
+        {
+          "id": "2026_12_01_100002_create_billium_feed_inbox_and_event_protocol",
+          "version": 2,
+          "checksum": "sha256:3f6439e00780f1ec96fd396f5b2fc6925c7c94934364ca468cf849159cde6fea"
+        },
+        {
+          "id": "2026_12_01_100003_create_billium_import_staging",
+          "version": 3,
+          "checksum": "sha256:abc8a33cdfc0635b607c8c65e09779a9de4bd80c2eb4021b4f89fe9bf423020b"
+        },
+        {
+          "id": "2026_12_01_100004_create_billium_authority_routing",
+          "version": 4,
+          "checksum": "sha256:bc7c1ddc3f6cf845da36aa844d97791e617f232eceda691232cf5914fa993c2b"
+        }
+      ],
+      "disablePolicy": {
+        "dependents": "block",
+        "keeps": [
+          "receipt_replay",
+          "historical_read",
+          "unknown_resolution",
+          "callback_custody",
+          "observed_fact_recording"
+        ],
+        "hostObservationGuard": false
+      },
+      "retirementPolicy": {
+        "blockers": [
+          "pending_operations",
+          "unknown_effects",
+          "feed_gaps",
+          "unexported_facts",
+          "outbox_inbox_gaps",
+          "historical_reader_missing",
+          "dependent_module_active",
+          "retention_floor"
+        ]
+      },
+      "uninstallPolicy": {
+        "readBundleRequiredWithHistory": true,
+        "schemaPurge": "never_automatic",
+        "purge": "privileged_retention_operation"
+      },
+      "retentionClass": "operational-floor",
+      "publicEvents": [],
+      "internalCommands": []
+    },
+    {
+      "moduleId": "ledger",
+      "schemaNamespace": "billium.ledger",
+      "moduleApiVersion": "1.0.0",
+      "coreApiRange": {
+        "min": "1.0.0",
+        "maxExclusive": "2.0.0"
+      },
+      "migrationStream": "ledger",
+      "currentSchemaVersion": 5,
+      "supportedSchemaReadRange": {
+        "min": 5,
+        "max": 5
+      },
+      "supportedSchemaWriteRange": {
+        "min": 5,
+        "max": 5
+      },
+      "requiresModules": [
+        {
+          "moduleId": "platform",
+          "apiRange": {
+            "min": "1.0.0",
+            "maxExclusive": "2.0.0"
+          }
+        }
+      ],
+      "requiresPorts": [
+        "AuthContext",
+        "SellerContext",
+        "AuthorizationVerdict",
+        "FinancialSessionAdmission"
+      ],
+      "optionalPorts": [],
+      "emits": [
+        "billium.event.v1"
+      ],
+      "consumes": [
+        "billium.query.v1",
+        "obligation.prepare.v1",
+        "payment.observation.v1"
+      ],
+      "ownedTables": [
+        "billium_allocation_receipt",
+        "billium_invoice",
+        "billium_obligation",
+        "billium_adjustment",
+        "billium_customer_credit",
+        "billium_settlement_intent",
+        "billium_settlement_target",
+        "billium_settlement_intent_closure",
+        "billium_observed_payment",
+        "billium_observed_payment_revision",
+        "billium_payment",
+        "billium_payment_revision",
+        "billium_allocation",
+        "billium_invoice_line",
+        "billium_credit_note",
+        "billium_ledger_discrepancy",
+        "billium_discrepancy_event",
+        "billium_observation_park",
+        "billium_refund_reconcile_progress",
+        "billium_observation_owner_binding",
+        "billium_observed_revision_owner_proof"
+      ],
+      "configKeys": [
+        "billium.ledger.refund_reconcile_after_seconds"
+      ],
+      "migrationIdentities": [
+        {
+          "id": "2026_12_01_200001_create_billium_ledger_tables",
+          "version": 1,
+          "checksum": "sha256:12f42f24d2e7f8960ac38648d9285d20bf797012c518b464d1114a2523db7598"
+        },
+        {
+          "id": "2026_12_01_200002_create_billium_ledger_guards",
+          "version": 2,
+          "checksum": "sha256:a2f7a2c04e3f1b76fa6ace5afcc3b353caf4ec61f797c6d7b2602cffbeb6f1b3"
+        },
+        {
+          "id": "2026_12_01_200003_create_billium_ledger_invoice_routines",
+          "version": 3,
+          "checksum": "sha256:2c6d1a0c8d33598d48a892d2a6621be7ec1f9b0712580c49526fee1a761914ef"
+        },
+        {
+          "id": "2026_12_01_200004_create_billium_ledger_allocation_routines",
+          "version": 4,
+          "checksum": "sha256:3dd2543d4e804edf6f9abd71b7865e0ab4d3d0a0a43ea1aa4833de93d45bb8d2"
+        },
+        {
+          "id": "2026_12_01_200005_create_billium_ledger_observation_routines",
+          "version": 5,
+          "checksum": "sha256:3fdb575bfc364b91cd9098cb54d65a13031f58e6fc2b2ed48b8c04a731c28258"
+        }
+      ],
+      "disablePolicy": {
+        "dependents": "block",
+        "keeps": [
+          "frozen_intent_completion",
+          "original_owner_refund",
+          "receipt_replay",
+          "historical_read",
+          "unknown_resolution",
+          "callback_custody",
+          "observed_fact_recording"
+        ],
+        "hostObservationGuard": true
+      },
+      "retirementPolicy": {
+        "blockers": [
+          "pending_operations",
+          "unknown_effects",
+          "feed_gaps",
+          "unexported_facts",
+          "outbox_inbox_gaps",
+          "historical_reader_missing",
+          "dependent_module_active",
+          "retention_floor"
+        ]
+      },
+      "uninstallPolicy": {
+        "readBundleRequiredWithHistory": true,
+        "schemaPurge": "never_automatic",
+        "purge": "privileged_retention_operation"
+      },
+      "retentionClass": "financial-permanent",
+      "publicEvents": [
+        {
+          "eventType": "obligation.created.v1",
+          "envelopeSchema": "billium.event.v1",
+          "eventContractRevision": "events-2026-10-v1",
+          "payloadSchemaRef": "spec/revisions/2026-10/schema/event/event.v1.json#/properties/payload",
+          "payloadSchemaDigest": "sha256:a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+          "bootstrapMode": "snapshot",
+          "snapshotSourceKey": "ledger.obligations",
+          "retentionPolicyRef": "financial-permanent"
+        },
+        {
+          "eventType": "obligation.adjusted.v1",
+          "envelopeSchema": "billium.event.v1",
+          "eventContractRevision": "events-2026-10-v1",
+          "payloadSchemaRef": "spec/revisions/2026-10/schema/event/event.v1.json#/properties/payload",
+          "payloadSchemaDigest": "sha256:a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+          "bootstrapMode": "snapshot",
+          "snapshotSourceKey": "ledger.obligations",
+          "retentionPolicyRef": "financial-permanent"
+        },
+        {
+          "eventType": "invoice.issued.v1",
+          "envelopeSchema": "billium.event.v1",
+          "eventContractRevision": "events-2026-10-v1",
+          "payloadSchemaRef": "spec/revisions/2026-10/schema/event/event.v1.json#/properties/payload",
+          "payloadSchemaDigest": "sha256:a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+          "bootstrapMode": "snapshot",
+          "snapshotSourceKey": "ledger.invoices",
+          "retentionPolicyRef": "financial-permanent"
+        },
+        {
+          "eventType": "credit_note.issued.v1",
+          "envelopeSchema": "billium.event.v1",
+          "eventContractRevision": "events-2026-10-v1",
+          "payloadSchemaRef": "spec/revisions/2026-10/schema/event/event.v1.json#/properties/payload",
+          "payloadSchemaDigest": "sha256:a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+          "bootstrapMode": "snapshot",
+          "snapshotSourceKey": "ledger.invoices",
+          "retentionPolicyRef": "financial-permanent"
+        },
+        {
+          "eventType": "allocation.applied.v1",
+          "envelopeSchema": "billium.event.v1",
+          "eventContractRevision": "events-2026-10-v1",
+          "payloadSchemaRef": "spec/revisions/2026-10/schema/event/event.v1.json#/properties/payload",
+          "payloadSchemaDigest": "sha256:a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+          "bootstrapMode": "snapshot",
+          "snapshotSourceKey": "ledger.allocations",
+          "retentionPolicyRef": "financial-permanent"
+        },
+        {
+          "eventType": "payment.outcome.v1",
+          "envelopeSchema": "billium.event.v1",
+          "eventContractRevision": "events-2026-10-v1",
+          "payloadSchemaRef": "spec/revisions/2026-10/schema/event/event.v1.json#/properties/payload",
+          "payloadSchemaDigest": "sha256:a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+          "bootstrapMode": "snapshot",
+          "snapshotSourceKey": "ledger.payments",
+          "retentionPolicyRef": "financial-permanent"
+        },
+        {
+          "eventType": "discrepancy.recorded.v1",
+          "envelopeSchema": "billium.event.v1",
+          "eventContractRevision": "events-2026-10-v1",
+          "payloadSchemaRef": "spec/revisions/2026-10/schema/event/event.v1.json#/properties/payload",
+          "payloadSchemaDigest": "sha256:a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+          "bootstrapMode": "snapshot",
+          "snapshotSourceKey": "ledger.discrepancies",
+          "retentionPolicyRef": "financial-permanent"
+        }
+      ],
+      "internalCommands": []
+    },
+    {
+      "moduleId": "usage",
+      "schemaNamespace": "billium.usage",
+      "moduleApiVersion": "1.0.0",
+      "coreApiRange": {
+        "min": "1.0.0",
+        "maxExclusive": "2.0.0"
+      },
+      "migrationStream": "usage",
+      "currentSchemaVersion": 2,
+      "supportedSchemaReadRange": {
+        "min": 2,
+        "max": 2
+      },
+      "supportedSchemaWriteRange": {
+        "min": 2,
+        "max": 2
+      },
+      "requiresModules": [
+        {
+          "moduleId": "platform",
+          "apiRange": {
+            "min": "1.0.0",
+            "maxExclusive": "2.0.0"
+          }
+        }
+      ],
+      "requiresPorts": [],
+      "optionalPorts": [],
+      "emits": [
+        "usage.receipt.v1",
+        "usage.receipt.v2",
+        "usage.aggregate.v1"
+      ],
+      "consumes": [
+        "usage.fact.v1",
+        "usage.fact.v2",
+        "usage.metric.v1",
+        "usage.quantity.v1"
+      ],
+      "ownedTables": [
+        "billium_usage_stream",
+        "billium_usage_metric",
+        "billium_usage_fact",
+        "billium_usage_source_finality_contract",
+        "billium_usage_aggregation_policy",
+        "billium_usage_source_head",
+        "billium_usage_source_completeness",
+        "billium_usage_aggregate_series_head",
+        "billium_usage_aggregate_snapshot",
+        "billium_usage_aggregate_member",
+        "billium_usage_aggregate_distinct_member",
+        "billium_usage_aggregate_reproducibility_event",
+        "billium_usage_aggregate_event"
+      ],
+      "configKeys": [
+        "billium.usage.enabled"
+      ],
+      "migrationIdentities": [
+        {
+          "id": "2026_12_01_300001_create_billium_usage_evidence",
+          "version": 1,
+          "checksum": "sha256:a2de6e389530e39e1af0cdf83ce9274f9e9a8b739c781850406e103656599bcd"
+        },
+        {
+          "id": "2026_12_01_300002_create_billium_usage_aggregation",
+          "version": 2,
+          "checksum": "sha256:cb01fd22f1bca6b307d227a1aec3d7020a6471e6e757a9603dafcfe4f93d55f1"
+        }
+      ],
+      "disablePolicy": {
+        "dependents": "block",
+        "keeps": [
+          "receipt_replay",
+          "historical_read"
+        ],
+        "hostObservationGuard": false
+      },
+      "retirementPolicy": {
+        "blockers": [
+          "pending_operations",
+          "unknown_effects",
+          "feed_gaps",
+          "unexported_facts",
+          "outbox_inbox_gaps",
+          "historical_reader_missing",
+          "dependent_module_active"
+        ]
+      },
+      "uninstallPolicy": {
+        "readBundleRequiredWithHistory": true,
+        "schemaPurge": "never_automatic",
+        "purge": "privileged_retention_operation"
+      },
+      "retentionClass": "financial-permanent",
+      "publicEvents": [],
+      "internalCommands": []
+    },
+    {
+      "moduleId": "rating",
+      "schemaNamespace": "billium.rating",
+      "moduleApiVersion": "1.0.0",
+      "coreApiRange": {
+        "min": "1.0.0",
+        "maxExclusive": "2.0.0"
+      },
+      "migrationStream": "rating",
+      "currentSchemaVersion": 2,
+      "supportedSchemaReadRange": {
+        "min": 2,
+        "max": 2
+      },
+      "supportedSchemaWriteRange": {
+        "min": 2,
+        "max": 2
+      },
+      "requiresModules": [
+        {
+          "moduleId": "platform",
+          "apiRange": {
+            "min": "1.0.0",
+            "maxExclusive": "2.0.0"
+          }
+        }
+      ],
+      "requiresPorts": [],
+      "optionalPorts": [],
+      "emits": [
+        "rating.basis.v1"
+      ],
+      "consumes": [
+        "rating.price.v1",
+        "usage.aggregate.v1",
+        "usage.quantity.v1"
+      ],
+      "ownedTables": [
+        "billium_rating_price_publication",
+        "billium_rating_price_version",
+        "billium_rating_price_tier",
+        "billium_rating_commitment_term",
+        "billium_rating_tax_snapshot",
+        "billium_rating_run",
+        "billium_rating_rated_basis",
+        "billium_rating_rated_line",
+        "billium_rating_booking",
+        "billium_rating_source_frontier",
+        "billium_rating_event",
+        "billium_rating_correction",
+        "billium_rating_correction_booking"
+      ],
+      "configKeys": [
+        "billium.rating.enabled"
+      ],
+      "migrationIdentities": [
+        {
+          "id": "2026_12_01_400001_create_billium_rating_pricing",
+          "version": 1,
+          "checksum": "sha256:28d4eb19507303a7e968b7ee1a885bc6cd38fb637a5350e4f256e5c0d86449ab"
+        },
+        {
+          "id": "2026_12_01_400002_create_billium_rating_runs_and_bookings",
+          "version": 2,
+          "checksum": "sha256:4f90851af98686f3cb517563554cb22f79a72c3338555aa766affe500aff0b8f"
+        }
+      ],
+      "disablePolicy": {
+        "dependents": "block",
+        "keeps": [
+          "frozen_intent_completion",
+          "receipt_replay",
+          "historical_read"
+        ],
+        "hostObservationGuard": false
+      },
+      "retirementPolicy": {
+        "blockers": [
+          "pending_operations",
+          "unknown_effects",
+          "feed_gaps",
+          "unexported_facts",
+          "outbox_inbox_gaps",
+          "historical_reader_missing",
+          "dependent_module_active"
+        ]
+      },
+      "uninstallPolicy": {
+        "readBundleRequiredWithHistory": true,
+        "schemaPurge": "never_automatic",
+        "purge": "privileged_retention_operation"
+      },
+      "retentionClass": "financial-permanent",
+      "publicEvents": [],
+      "internalCommands": [
+        {
+          "commandType": "rating.correction.applied.v1",
+          "commandSchema": "billium.command.v1",
+          "payloadSchemaRef": "spec/revisions/2026-10/schema/rating/correction-applied.v1.json",
+          "payloadSchemaDigest": "sha256:b36cd4245c03372730dba91f8908bc08a976e8c4dbc8685f5048530729d1d712"
+        }
+      ]
+    },
+    {
+      "moduleId": "schedule",
+      "schemaNamespace": "billium.schedule",
+      "moduleApiVersion": "1.0.0",
+      "coreApiRange": {
+        "min": "1.0.0",
+        "maxExclusive": "2.0.0"
+      },
+      "migrationStream": "schedule",
+      "currentSchemaVersion": 3,
+      "supportedSchemaReadRange": {
+        "min": 3,
+        "max": 3
+      },
+      "supportedSchemaWriteRange": {
+        "min": 3,
+        "max": 3
+      },
+      "requiresModules": [
+        {
+          "moduleId": "platform",
+          "apiRange": {
+            "min": "1.0.0",
+            "maxExclusive": "2.0.0"
+          }
+        },
+        {
+          "moduleId": "rating",
+          "apiRange": {
+            "min": "1.0.0",
+            "maxExclusive": "2.0.0"
+          }
+        }
+      ],
+      "requiresPorts": [],
+      "optionalPorts": [],
+      "emits": [
+        "occurrence.no_charge.v1"
+      ],
+      "consumes": [
+        "occurrence.ensure.v1",
+        "period.commercial.v1",
+        "occurrence.ensure.v2"
+      ],
+      "ownedTables": [
+        "billium_schedule_component",
+        "billium_schedule_quote",
+        "billium_schedule_revision",
+        "billium_schedule_period",
+        "billium_schedule_billing_schedule",
+        "billium_schedule_billing_schedule_revision",
+        "billium_schedule_billing_occurrence",
+        "billium_schedule_occurrence_amendment",
+        "billium_schedule_occurrence_outbox",
+        "billium_schedule_correction_head",
+        "billium_schedule_billing_correction"
+      ],
+      "configKeys": [
+        "billium.schedule.enabled"
+      ],
+      "migrationIdentities": [
+        {
+          "id": "2026_12_01_500001_create_billium_schedule_periods",
+          "version": 1,
+          "checksum": "sha256:06937da7863a70fd1016ba9a736c4898c2c2499ec4cbe4586082c6928627882c"
+        },
+        {
+          "id": "2026_12_01_500002_create_billium_schedule_occurrences",
+          "version": 2,
+          "checksum": "sha256:e44f364bfef3ef76994de22cad14d47b250242b0582d4dd7eb1342f1f15cbabf"
+        },
+        {
+          "id": "2026_12_01_500003_create_billium_schedule_billing_corrections",
+          "version": 3,
+          "checksum": "sha256:dd968e9d62b54110e00aa5bfe96c5985da606b83f477cef677391011d1cb98cd"
+        }
+      ],
+      "disablePolicy": {
+        "dependents": "block",
+        "keeps": [
+          "frozen_intent_completion",
+          "receipt_replay",
+          "historical_read"
+        ],
+        "hostObservationGuard": false
+      },
+      "retirementPolicy": {
+        "blockers": [
+          "pending_operations",
+          "unknown_effects",
+          "feed_gaps",
+          "unexported_facts",
+          "outbox_inbox_gaps",
+          "historical_reader_missing",
+          "dependent_module_active"
+        ]
+      },
+      "uninstallPolicy": {
+        "readBundleRequiredWithHistory": true,
+        "schemaPurge": "never_automatic",
+        "purge": "privileged_retention_operation"
+      },
+      "retentionClass": "financial-permanent",
+      "publicEvents": [],
+      "internalCommands": []
+    },
+    {
+      "moduleId": "documents",
+      "schemaNamespace": "billium.documents",
+      "moduleApiVersion": "1.0.0",
+      "coreApiRange": {
+        "min": "1.0.0",
+        "maxExclusive": "2.0.0"
+      },
+      "migrationStream": "documents",
+      "currentSchemaVersion": 4,
+      "supportedSchemaReadRange": {
+        "min": 4,
+        "max": 4
+      },
+      "supportedSchemaWriteRange": {
+        "min": 4,
+        "max": 4
+      },
+      "requiresModules": [
+        {
+          "moduleId": "platform",
+          "apiRange": {
+            "min": "1.0.0",
+            "maxExclusive": "2.0.0"
+          }
+        },
+        {
+          "moduleId": "ledger",
+          "apiRange": {
+            "min": "1.0.0",
+            "maxExclusive": "2.0.0"
+          }
+        }
+      ],
+      "requiresPorts": [
+        "DocumentRenderer"
+      ],
+      "optionalPorts": [
+        "DocumentStorage",
+        "DocumentDelivery",
+        "TaxSnapshotPort"
+      ],
+      "emits": [],
+      "consumes": [],
+      "ownedTables": [
+        "billium_document_profile",
+        "billium_document_finalization",
+        "billium_document_finalization_event",
+        "billium_document_series",
+        "billium_document_legal",
+        "billium_document_number_journal",
+        "billium_document_render_request",
+        "billium_document_render_blob",
+        "billium_document_correction",
+        "billium_document_credit_note_line"
+      ],
+      "configKeys": [
+        "billium.documents.enabled"
+      ],
+      "migrationIdentities": [
+        {
+          "id": "2026_12_01_600001_create_billium_documents_profiles_and_finalization",
+          "version": 1,
+          "checksum": "sha256:3ef70c53eea6b5b8f525ab110dc90ff9afee92fcfec08c9cfbd080cf79ed97fa"
+        },
+        {
+          "id": "2026_12_01_600002_create_billium_documents_series_and_legal_issue",
+          "version": 2,
+          "checksum": "sha256:1776082bd7d9173e9f41e614c1d32a0960301c189669a87a00c0a4a652ae62e2"
+        },
+        {
+          "id": "2026_12_01_600003_create_billium_documents_rendering",
+          "version": 3,
+          "checksum": "sha256:b4f26a8d1e1590585c83458a66bd24e9fab71916234295d6b75b57b0041c53c8"
+        },
+        {
+          "id": "2026_12_01_600004_create_billium_documents_corrections",
+          "version": 4,
+          "checksum": "sha256:89e1ef6693eaab92e844c096aa7d7b9a4f98a05eeaffaf06680c6f300db15402"
+        }
+      ],
+      "disablePolicy": {
+        "dependents": "block",
+        "keeps": [
+          "frozen_intent_completion",
+          "receipt_replay",
+          "historical_read"
+        ],
+        "hostObservationGuard": false
+      },
+      "retirementPolicy": {
+        "blockers": [
+          "pending_operations",
+          "unknown_effects",
+          "feed_gaps",
+          "unexported_facts",
+          "outbox_inbox_gaps",
+          "historical_reader_missing",
+          "dependent_module_active",
+          "retention_floor"
+        ]
+      },
+      "uninstallPolicy": {
+        "readBundleRequiredWithHistory": true,
+        "schemaPurge": "never_automatic",
+        "purge": "privileged_retention_operation"
+      },
+      "retentionClass": "financial-permanent",
+      "publicEvents": [],
+      "internalCommands": []
+    },
+    {
+      "moduleId": "execution",
+      "schemaNamespace": "billium.execution",
+      "moduleApiVersion": "1.0.0",
+      "coreApiRange": {
+        "min": "1.0.0",
+        "maxExclusive": "2.0.0"
+      },
+      "migrationStream": "execution",
+      "currentSchemaVersion": 4,
+      "supportedSchemaReadRange": {
+        "min": 4,
+        "max": 4
+      },
+      "supportedSchemaWriteRange": {
+        "min": 4,
+        "max": 4
+      },
+      "requiresModules": [
+        {
+          "moduleId": "platform",
+          "apiRange": {
+            "min": "1.0.0",
+            "maxExclusive": "2.0.0"
+          }
+        }
+      ],
+      "requiresPorts": [
+        "PaymentDrivers",
+        "WriterAdmission",
+        "DispatchEgress",
+        "MerchantCredentials",
+        "ProviderAbsenceVerifier",
+        "ExecutionOriginResolver",
+        "AdapterQualification",
+        "ExecutionReadiness"
+      ],
+      "optionalPorts": [
+        "CallbackPayloadArchive",
+        "OriginalReplayAuthority",
+        "OriginalIdentityArchive"
+      ],
+      "emits": [
+        "payment.observation.v1",
+        "payment.outcome.v1",
+        "payment.effect.outcome.v1",
+        "billium.event.v2",
+        "billium.event.v3",
+        "billium.event.v4"
+      ],
+      "consumes": [
+        "payment.admission.v1",
+        "payment.cancel.v1",
+        "payment.execute.v1",
+        "payment.find.v1",
+        "payment.refund.v1",
+        "payment.authorize.v1",
+        "payment.capture.v1",
+        "payment.void_authorization.v1"
+      ],
+      "ownedTables": [
+        "billium_execution_namespace",
+        "billium_execution_merchant_revision",
+        "billium_execution_capability_snapshot",
+        "billium_execution_business_binding",
+        "billium_execution_operation",
+        "billium_execution_operation_revision",
+        "billium_execution_capacity",
+        "billium_execution_reservation",
+        "billium_execution_attempt",
+        "billium_execution_provider_fact",
+        "billium_execution_discrepancy",
+        "billium_execution_observation_partition",
+        "billium_execution_observation_emission",
+        "billium_execution_authorization",
+        "billium_execution_reconciliation_run",
+        "billium_execution_repair_receipt",
+        "billium_execution_dispatch_work",
+        "billium_execution_provider_evidence",
+        "billium_execution_provider_work",
+        "billium_execution_merchant_lifecycle_event",
+        "billium_execution_merchant_credential_revision",
+        "billium_execution_admission_conflict",
+        "billium_execution_provider_identity",
+        "billium_execution_certified_absence",
+        "billium_execution_child_identity",
+        "billium_execution_recon_binding",
+        "billium_execution_recon_page",
+        "billium_execution_recon_item",
+        "billium_execution_recon_review",
+        "billium_execution_original_replay",
+        "billium_execution_original_identity_import",
+        "billium_fiscal_policy",
+        "billium_fiscal_intent",
+        "billium_fiscal_evidence",
+        "billium_fiscal_projection"
+      ],
+      "configKeys": [
+        "billium.execution.release_evidence_ref",
+        "billium.execution.retention_policy_ref",
+        "billium.execution.outgoing_enabled"
+      ],
+      "migrationIdentities": [
+        {
+          "id": "2026_12_01_700001_create_billium_execution_runtime",
+          "version": 1,
+          "checksum": "sha256:778c68ea1469d61b0dac80875f75ccfb09be1a79470d13f7749ba54195ebef86"
+        },
+        {
+          "id": "2026_12_01_700002_create_billium_execution_provider_provenance",
+          "version": 2,
+          "checksum": "sha256:f00214e506b2b8398f746b6a9cdaf33661d0083a33756cedfcfb90d6b8b8cdbb"
+        },
+        {
+          "id": "2026_12_01_700003_create_billium_execution_reconciliation",
+          "version": 3,
+          "checksum": "sha256:309ac7f61797e04493d92fd0421b30d2d52090977ddc5a591549b6cbc8b3a4ca"
+        },
+        {
+          "id": "2026_12_01_700004_create_billium_fiscal_tables",
+          "version": 4,
+          "checksum": "sha256:1fc5864516d07b0d8385ad86610b4f86b5082e9735bcbc9dae1580cc863dc6e4"
+        }
+      ],
+      "disablePolicy": {
+        "dependents": "cascade",
+        "keeps": [
+          "frozen_intent_completion",
+          "original_owner_refund",
+          "receipt_replay",
+          "historical_read",
+          "unknown_resolution",
+          "callback_custody",
+          "observed_fact_recording"
+        ],
+        "hostObservationGuard": false
+      },
+      "retirementPolicy": {
+        "blockers": [
+          "pending_operations",
+          "unknown_effects",
+          "feed_gaps",
+          "unexported_facts",
+          "outbox_inbox_gaps",
+          "historical_reader_missing",
+          "dependent_module_active",
+          "active_bindings",
+          "secret_recovery_dependency",
+          "retention_floor"
+        ]
+      },
+      "uninstallPolicy": {
+        "readBundleRequiredWithHistory": true,
+        "schemaPurge": "never_automatic",
+        "purge": "privileged_retention_operation"
+      },
+      "retentionClass": "financial-permanent",
+      "publicEvents": [
+        {
+          "eventType": "payment.effect.outcome.v1",
+          "envelopeSchema": "billium.event.v2",
+          "payloadSchemaRef": "spec/revisions/2026-10/schema/payment/effect-outcome.v1.json",
+          "payloadSchemaDigest": "sha256:296b8117fe17c02b1853ccf5d6de2467a583588e83e6e2eedfcb1c020dd84fc5",
+          "bootstrapMode": "replay_only",
+          "retentionPolicyRef": "financial-permanent",
+          "eventContractRevision": "events-2026-10-v2"
+        },
+        {
+          "eventType": "execution.repair_recorded.v1",
+          "envelopeSchema": "billium.event.v3",
+          "payloadSchemaRef": "spec/revisions/2026-10/schema/execution/repair-event.v1.json#/properties/payload",
+          "payloadSchemaDigest": "sha256:5c2a095b31053150fbf08453e91d79ae27dc1e51b156c207a39f2d53d03a8b1f",
+          "bootstrapMode": "replay_only",
+          "retentionPolicyRef": "financial-permanent",
+          "eventContractRevision": "events-2026-11-v3"
+        },
+        {
+          "eventType": "payment.certified_no_effect.v1",
+          "envelopeSchema": "billium.event.v4",
+          "payloadSchemaRef": "spec/revisions/2026-10/schema/execution/certified-no-effect-event.v1.json#/properties/payload",
+          "payloadSchemaDigest": "sha256:40452e3af958080b58d6d8ef925384ce57d99864de387c8ada2c194df696127c",
+          "bootstrapMode": "replay_only",
+          "retentionPolicyRef": "financial-permanent",
+          "eventContractRevision": "events-2026-11-v4"
+        }
+      ],
+      "internalCommands": [
+        {
+          "commandType": "payment.observation.v1",
+          "commandSchema": "billium.command.v1",
+          "payloadSchemaRef": "spec/revisions/2026-10/schema/payment/observation.v1.json",
+          "payloadSchemaDigest": "sha256:da5997970adafb92e302896000dedefecf2a6413c5dfb96694a64cee14fae9fd"
+        }
+      ]
+    },
+    {
+      "moduleId": "collection",
+      "schemaNamespace": "billium.collection",
+      "moduleApiVersion": "1.0.0",
+      "coreApiRange": {
+        "min": "1.0.0",
+        "maxExclusive": "2.0.0"
+      },
+      "migrationStream": "collection",
+      "currentSchemaVersion": 5,
+      "supportedSchemaReadRange": {
+        "min": 5,
+        "max": 5
+      },
+      "supportedSchemaWriteRange": {
+        "min": 5,
+        "max": 5
+      },
+      "requiresModules": [
+        {
+          "moduleId": "platform",
+          "apiRange": {
+            "min": "1.0.0",
+            "maxExclusive": "2.0.0"
+          }
+        },
+        {
+          "moduleId": "ledger",
+          "apiRange": {
+            "min": "1.0.0",
+            "maxExclusive": "2.0.0"
+          }
+        },
+        {
+          "moduleId": "execution",
+          "apiRange": {
+            "min": "1.0.0",
+            "maxExclusive": "2.0.0"
+          }
+        }
+      ],
+      "requiresPorts": [
+        "CollectionConsentGuard"
+      ],
+      "optionalPorts": [
+        "CollectionNotificationPort"
+      ],
+      "emits": [],
+      "consumes": [
+        "collection.authorize.v1"
+      ],
+      "ownedTables": [
+        "billium_collection_consent_binding",
+        "billium_collection_consent_guard",
+        "billium_collection_guard_tombstone",
+        "billium_collection_customer_action",
+        "billium_collection_refund_route",
+        "billium_collection_dunning_policy",
+        "billium_collection_recurring_owner",
+        "billium_collection_dunning_case",
+        "billium_collection_case_policy_migration",
+        "billium_collection_step",
+        "billium_collection_authorization",
+        "billium_collection_dispatch_permit",
+        "billium_collection_no_effect",
+        "billium_collection_work",
+        "billium_collection_notification",
+        "billium_collection_host_signal",
+        "billium_collection_manual_intervention"
+      ],
+      "configKeys": [
+        "billium.collection.enabled"
+      ],
+      "migrationIdentities": [
+        {
+          "id": "2026_12_01_800001_create_billium_collection_consent",
+          "version": 1,
+          "checksum": "sha256:c4e3c6d83aadd72cf37b6bb313818e3e5b802b4b54de0a6f83a3cf5d356377d5"
+        },
+        {
+          "id": "2026_12_01_800002_create_billium_collection_policies_and_cases",
+          "version": 2,
+          "checksum": "sha256:0011646903773dd473e210143f4d28203fc7594ea7abd89db233d693d567208c"
+        },
+        {
+          "id": "2026_12_01_800003_create_billium_collection_authorization",
+          "version": 3,
+          "checksum": "sha256:004fc90c9e13272aaa2cca25395d6d50258c32ce2421702d9e681336a243ff08"
+        },
+        {
+          "id": "2026_12_01_800004_create_billium_collection_work",
+          "version": 4,
+          "checksum": "sha256:3a7d185b9e35d971889efe00f41adc46405a05af481f275b46dee79a1799f35a"
+        },
+        {
+          "id": "2026_12_01_800005_create_billium_collection_notifications_signals_and_interventions",
+          "version": 5,
+          "checksum": "sha256:62671818af7584e4d2d547436b3b642e5d7a1967a55bd0d8cb5781834ef81ece"
+        }
+      ],
+      "disablePolicy": {
+        "dependents": "block",
+        "keeps": [
+          "frozen_intent_completion",
+          "unknown_resolution",
+          "receipt_replay",
+          "historical_read"
+        ],
+        "hostObservationGuard": false
+      },
+      "retirementPolicy": {
+        "blockers": [
+          "pending_operations",
+          "unknown_effects",
+          "feed_gaps",
+          "unexported_facts",
+          "outbox_inbox_gaps",
+          "historical_reader_missing",
+          "dependent_module_active",
+          "active_bindings"
+        ]
+      },
+      "uninstallPolicy": {
+        "readBundleRequiredWithHistory": true,
+        "schemaPurge": "never_automatic",
+        "purge": "privileged_retention_operation"
+      },
+      "retentionClass": "financial-permanent",
+      "publicEvents": [],
+      "internalCommands": [
+        {
+          "commandType": "collection.execute.v1",
+          "commandSchema": "billium.command.v1",
+          "payloadSchemaRef": "packages/core/modules/collection/resources/contracts/execute-command.json",
+          "payloadSchemaDigest": "sha256:5806637c490adf62012f460f6e55676af8c08cd6fbbbe8bc1b5d142fb7fa400f"
+        }
+      ]
+    }
+  ]
+}

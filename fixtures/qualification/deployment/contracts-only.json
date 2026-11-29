@@ -1,0 +1,23 @@
+{
+    "schema": "billium.deployment.profile.v1",
+    "profileId": "contracts-only-sdk",
+    "profileType": "contracts-only",
+    "environment": "sandbox",
+    "activationMode": "contracts-only",
+    "generatedAt": "2026-11-22T19:00:00Z",
+    "modules": {
+        "composition": "contracts-only",
+        "enabled": ["contracts"],
+        "executionEnabled": false
+    },
+    "qualification": {
+        "status": "not_applicable",
+        "mode": "none",
+        "manifestRef": null,
+        "checkedAt": null,
+        "officialSources": [],
+        "sandboxEvidenceRefs": [],
+        "liveEvidenceRefs": [],
+        "unresolvedGaps": []
+    }
+}

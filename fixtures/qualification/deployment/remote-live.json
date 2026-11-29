@@ -1,0 +1,102 @@
+{
+    "schema": "billium.deployment.profile.v1",
+    "profileId": "prod-remote-eu-01",
+    "profileType": "remote",
+    "environment": "production",
+    "activationMode": "live",
+    "generatedAt": "2026-11-22T19:00:00Z",
+    "seller": {
+        "sellerRef": "seller_eu_01",
+        "merchantAccountRef": "acct_live_eu_01",
+        "currencies": [
+            "EUR",
+            "USD"
+        ],
+        "jurisdiction": "DE"
+    },
+    "modules": {
+        "composition": "remote-server",
+        "enabled": [
+            "platform",
+            "ledger",
+            "execution",
+            "documents",
+            "collection",
+            "server"
+        ],
+        "executionEnabled": true
+    },
+    "driver": {
+        "driverId": "fake-qualified-psp",
+        "driverContractVersion": "1.0.0",
+        "providerApiVersion": "2026-06-01",
+        "capabilityDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "capabilities": [
+            "initiate_with_idempotency",
+            "lookup_by_provider_id",
+            "lookup_by_reference",
+            "authorize",
+            "capture",
+            "partial_refund",
+            "refund_lookup",
+            "recurring_consent",
+            "webhook_authenticity",
+            "webhook_event_identity",
+            "inventory_complete"
+        ],
+        "historicalLookupSupported": true,
+        "historicalRefundSupported": true,
+        "credentialRotationBehavior": "dual_key_overlap_24h"
+    },
+    "authority": {
+        "owner": "payments-platform-oncall",
+        "writerAuthorityKind": "remote-authority",
+        "egressQuiesceSupported": true,
+        "egressQuiesceRunbookRef": "runbook://payments/pause-outbound-requests",
+        "fencingEpochRequired": true
+    },
+    "mandateAndFiscal": {
+        "recurringMandateEnabled": true,
+        "mandatePolicyRef": "policy://mandate/sepa-card-v1",
+        "fiscalMode": "passthrough",
+        "fiscalProfileRef": "policy://fiscal/eu-vat-v1"
+    },
+    "retention": {
+        "policyRef": "policy://retention/ret-01-v1",
+        "outboxMinDays": 30,
+        "receiptMinDays": 365,
+        "auditEvidenceMinDays": 2555,
+        "legalHoldSupported": true
+    },
+    "slo": {
+        "availabilityTargetPct": 99.95,
+        "p95LatencyMs": 250,
+        "rpoSeconds": 60,
+        "rtoSeconds": 900,
+        "escalationContact": "oncall-payments@example.invalid"
+    },
+    "qualification": {
+        "status": "qualified",
+        "mode": "provider_verified",
+        "manifestRef": "qual://fake-qualified-psp/2026-11-22",
+        "checkedAt": "2026-11-22T18:30:00Z",
+        "officialSources": [
+            "https://provider.example/docs/idempotency-v2"
+        ],
+        "sandboxEvidenceRefs": [
+            "evidence://sandbox/fake-qualified-psp/run-42"
+        ],
+        "liveEvidenceRefs": [
+            "evidence://live-qual/fake-qualified-psp/dossier-01"
+        ],
+        "unresolvedGaps": []
+    },
+    "evidenceRefs": {
+        "releaseEvidenceRef": "evidence://release/2026.11.22-rc1",
+        "retentionPolicyRef": "policy://retention/ret-01-v1",
+        "restoreDrillRef": "evidence://drills/restore-2026-11-22",
+        "securityGateRef": "evidence://security/2026-11-22",
+        "supplyChainRef": "evidence://supply-chain/release-2026-11-22",
+        "qualificationEvidenceRef": "evidence://live-qual/fake-qualified-psp/dossier-01"
+    }
+}

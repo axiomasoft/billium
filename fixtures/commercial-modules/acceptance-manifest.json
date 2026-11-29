@@ -1,0 +1,352 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "ACC-CON-11",
+      "owner": "schedule/rating",
+      "fixture": "fixtures/vectors/schedule/occurrences/business-identity.json",
+      "tests": [
+        "packages/core/modules/rating/tests/Feature/RatingBookingConcurrencyTest.php::test_five_workers_book_one_basis_and_one_obligation",
+        "packages/core/modules/rating/tests/Feature/RatingBookingConcurrencyTest.php::test_duplicate_rating_jobs_racing_schedule_revision_never_supersede_booked_work"
+      ],
+      "expectation": "Пять параллельных обработчиков создают одно основание расчёта и одно обязательство. Новая ревизия расписания замещает только запланированные начисления.",
+      "check": "concurrency"
+    },
+    {
+      "id": "ACC-CON-12",
+      "owner": "usage",
+      "fixture": "fixtures/vectors/usage/contracts/fact.json",
+      "tests": [
+        "packages/core/modules/usage/tests/Concurrency/UsageAdmissionConcurrencyTest.php::test_ten_independent_postgresql_couriers_admit_one_fact_and_receipt",
+        "packages/core/modules/usage/tests/Concurrency/UsageAdmissionConcurrencyTest.php::test_ten_conflicting_couriers_produce_one_winner"
+      ],
+      "expectation": "При десяти одновременных доставках одного факта сохраняются один исходный факт и одна квитанция. Повтор с изменённым дайджестом вызывает конфликт.",
+      "check": "concurrency"
+    },
+    {
+      "id": "MG-08",
+      "owner": "rating",
+      "fixture": "fixtures/vectors/rating/corrections/original-period.json",
+      "tests": [
+        "packages/core/modules/rating/tests/Unit/ProrationCalculatorTest.php::test_periods_use_exact_seconds_or_local_days",
+        "packages/core/modules/rating/tests/Feature/CorrectionIntegrationSmokeTest.php::test_partial_cancel_credits_issued_invoice_and_keeps_original_amount"
+      ],
+      "expectation": "При частичной отмене январского начисления на 31,00 пересчитанная сумма составляет 1500 минимальных единиц, корректировка равна −1600. Выставленный счёт сохраняет исходную сумму.",
+      "check": "policies"
+    },
+    {
+      "id": "SB-02",
+      "owner": "rating",
+      "fixture": "fixtures/vectors/rating/contracts/no-charge-unknown-policy.json",
+      "tests": [
+        "packages/core/modules/rating/tests/Feature/RatingPipelineUnknownPolicyTest.php::test_missing_price_and_tax_hold_without_zero_or_financial_rows"
+      ],
+      "expectation": "Если отсутствует цена или налоговая политика, расчёт приостанавливается до записи основания и обязательства.",
+      "check": "policies"
+    },
+    {
+      "id": "SB-09",
+      "owner": "rating/ledger",
+      "fixture": "fixtures/vectors/rating/corrections/original-period.json",
+      "tests": [
+        "packages/core/modules/rating/tests/Feature/CorrectionIntegrationSmokeTest.php::test_partial_cancel_credits_issued_invoice_and_keeps_original_amount"
+      ],
+      "expectation": "Для отрицательной корректировки создаётся связанная кредит-нота. Возврат через платёжного провайдера и изменение квоты требуют отдельных операций.",
+      "check": "policies"
+    },
+    {
+      "id": "EC-11",
+      "owner": "usage/rating/ledger",
+      "fixture": "fixtures/commercial-modules/acceptance-replay.json",
+      "tests": [
+        "packages/core/tests/Integration/P4AcceptanceReplayTest.php::test_restore_permutation_and_late_revision_converge"
+      ],
+      "expectation": "При увеличении количества со 100 до 150 и затем до 160 суммы с налогом составляют 12000, 16800, 17760 для graduated и 12000, 14400, 15360 для volume. Число записей исходных фактов, оснований и обязательств меняется с 1/1/1 на 3/2/2 и затем 4/3/3.",
+      "check": "replay"
+    },
+    {
+      "id": "COV-AC-520",
+      "owner": "rating",
+      "fixture": "fixtures/commercial-modules/acceptance-replay.json",
+      "tests": [
+        "packages/core/tests/Integration/P4AcceptanceReplayTest.php::test_fixed_fee_restore_reuses_frozen_price_tax_and_receipt",
+        "packages/core/tests/Integration/P4AcceptanceReplayTest.php::test_restore_permutation_and_late_revision_converge"
+      ],
+      "expectation": "Зафиксированная цена 49,00 с налогом 20% даёт 5880 минимальных единиц. Для суммируемого потребления действуют ожидания EC-11 за исходный период. Повтор команды после восстановления не дублирует начисление.",
+      "check": "replay"
+    },
+    {
+      "id": "schedule-calendar",
+      "owner": "schedule",
+      "fixture": "fixtures/vectors/schedule/periods/calendar-cases.json",
+      "tests": [
+        "packages/core/modules/schedule/tests/Unit/CommercialPeriodResolverTest.php::test_explicit_calendar_boundaries",
+        "packages/core/modules/schedule/tests/Unit/CommercialPeriodResolverTest.php::test_january_anchor_survives_short_months_and_replay_ignores_process_timezone",
+        "packages/core/modules/schedule/tests/Feature/CommercialPeriodPersistenceTest.php"
+      ],
+      "expectation": "Границы периодов воспроизводятся для начала 31 января, високосного года, заданного часового пояса и перехода на летнее время. Исходная календарная привязка сохраняется.",
+      "check": "policies"
+    },
+    {
+      "id": "rating-tiers",
+      "owner": "rating",
+      "fixture": "fixtures/vectors/rating/strategies/tier-boundaries.json",
+      "tests": [
+        "packages/core/modules/rating/tests/Unit/PricingStrategyTest.php::test_pricing_strategy_fixture_examples_execute"
+      ],
+      "expectation": "PHP рассчитывает цены на границах диапазонов по фиксированной, поштучной, ступенчатой и объёмной стратегиям.",
+      "check": "policies"
+    },
+    {
+      "id": "rating-commitment",
+      "owner": "rating",
+      "fixture": "fixtures/vectors/rating/contracts/cross-component-commitment.json",
+      "tests": [
+        "packages/core/modules/rating/tests/Unit/PricingStrategyTest.php::test_pricing_strategy_commitment_consumes_frozen_basis",
+        "packages/core/modules/rating/tests/Feature/CorrectionIntegrationSmokeTest.php::test_commitment_scope_uses_latest_full_corrected_basis_once"
+      ],
+      "expectation": "Минимум и максимум применяются в той же области расчёта с учётом уже выставленного основания. Пересчитанные 26000 без налога при исходном минимуме 20000 дают корректировку 6000.",
+      "check": "policies"
+    },
+    {
+      "id": "rating-tax",
+      "owner": "rating",
+      "fixture": "fixtures/vectors/rating/tax/residual-corrections.json",
+      "tests": [
+        "packages/core/modules/rating/tests/Unit/TaxSnapshotRoundingTest.php",
+        "packages/core/modules/rating/tests/Feature/RatingPipelineTaxTest.php"
+      ],
+      "expectation": "Расчёт учитывает точность валюты, сохраняет сумму при распределении остатка с учётом его знака и применяет заданное округление. Сочетание включённого в цену налога с минимумом или максимумом отклоняется.",
+      "check": "policies"
+    },
+    {
+      "id": "usage-gauge",
+      "owner": "usage/rating",
+      "fixture": "fixtures/vectors/usage/aggregation/gauge.json",
+      "tests": [
+        "packages/core/modules/usage/tests/Unit/AggregationGaugeTest.php",
+        "packages/core/modules/rating/tests/Feature/CorrectionIntegrationSmokeTest.php::test_gauge_revision_replaces_the_sample_before_closed_period_rating"
+      ],
+      "expectation": "Новая ревизия заменяет исходный замер до агрегации. Пересчитанная сумма без налога равна 1500, корректировка равна 500.",
+      "check": "policies"
+    },
+    {
+      "id": "usage-distinct",
+      "owner": "usage",
+      "fixture": "fixtures/vectors/usage/aggregation/distinct.json",
+      "tests": [
+        "packages/core/modules/usage/tests/Unit/AggregationDistinctTest.php",
+        "packages/core/modules/usage/tests/Feature/AggregationFreezeTest.php::test_aggregation_distinct_retains_shared_member_contributions_and_erasure_refuses_replay"
+      ],
+      "expectation": "Агрегат содержит объединение уникальных элементов. При отзыве вклада элемент остаётся, если он есть в другом вкладе. Частичные счётчики отклоняются.",
+      "check": "policies"
+    },
+    {
+      "id": "usage-finality",
+      "owner": "usage/rating",
+      "fixture": "fixtures/vectors/usage/aggregation/completeness.json",
+      "tests": [
+        "packages/core/modules/usage/tests/Unit/AggregationCompletenessTest.php",
+        "packages/core/modules/usage/tests/Feature/AggregationFreezeTest.php",
+        "packages/core/modules/rating/tests/Feature/RatingPipelineUnknownPolicyTest.php::test_incomplete_source_and_erased_aggregate_hold_instead_of_zero",
+        "packages/core/modules/usage/tests/Feature/CollectorRestartReconciliationTest.php"
+      ],
+      "expectation": "Пропуск в последовательности, отсутствие состава множества, потерянная запись, исчерпание повторов или удаление подтверждения препятствуют фиксации окончательного нуля. Проверки исчерпания повторов, перезапуска буфера и сверки последовательности подтверждают сохранение точного количества.",
+      "check": "policies"
+    },
+    {
+      "id": "module-composition",
+      "owner": "core/usage/rating/schedule",
+      "fixture": "docs/developer/commercial-modules.md",
+      "tests": [
+        "packages/core/tests/Integration/P4ModuleCompositionTest.php",
+        "packages/core/tests/Integration/Usage/P4ModuleCompositionTest.php",
+        "packages/core/tests/Unit/Modules/P4ModuleCompositionTest.php",
+        "packages/core/tests/Integration/P4AnnualBookingTest.php",
+        "packages/core/tests/Integration/P4EmbeddedAllocationTest.php",
+        "packages/core/tests/Integration/P4HistoricalMetricRatingTest.php"
+      ],
+      "expectation": "Проверяются варианты распределения полномочий между модулями, фиксированная цена без модулей usage и ledger, запись в ledger без рендеринга документов и выбор расширения по точной версии с отказом для неподдерживаемой версии.",
+      "check": "composition"
+    },
+    {
+      "id": "usage-source-conflict",
+      "owner": "usage",
+      "fixture": "fixtures/vectors/usage/contracts/fact.json",
+      "tests": [
+        "packages/core/tests/Integration/P4AcceptanceReplayTest.php::test_replayed_source_with_changed_payload_refuses_without_money"
+      ],
+      "expectation": "Повтор факта с той же идентичностью и другим содержимым возвращает billium.idempotency.conflict. Число исходных фактов, рассчитанных оснований и обязательств сохраняется.",
+      "check": "replay"
+    }
+  ],
+  "feature_dispositions": [
+    {
+      "id": "trials_free_tiers",
+      "owner": "rating",
+      "disposition": "Нулевая цена допустима с явным согласованным основанием. Неизвестная политика нулевой цены и повторное вычитание лимита отклоняются.",
+      "cases": [
+        "rating-tiers",
+        "SB-02"
+      ],
+      "tests": [
+        "packages/core/modules/rating/tests/Feature/RatingPipelineUnknownPolicyTest.php::test_explicit_approved_zero_has_a_reason_and_no_obligation",
+        "packages/contracts/tests/Unit/P4ContractsTest.php"
+      ],
+      "fixtures": [
+        "fixtures/vectors/rating/contracts/nocharge.json",
+        "fixtures/vectors/rating/contracts/second-allowance-refused.json"
+      ]
+    },
+    {
+      "id": "seat_quantity",
+      "owner": "usage/rating",
+      "disposition": "Расчёт принимает сохранённый и утверждённый хостом снимок количества мест. Подсчёт текущих пользователей и незарегистрированная ревизия мест внутри периода отклоняются.",
+      "cases": [
+        "MG-08"
+      ],
+      "tests": [
+        "packages/core/modules/rating/tests/Feature/CorrectionIntegrationSmokeTest.php::test_partial_cancel_accepts_retained_approved_quantity_snapshot",
+        "packages/core/modules/rating/tests/Unit/ProrationCalculatorTest.php::test_unsupported_amendment_combinations_are_refused",
+        "packages/contracts/tests/Unit/P4ContractsTest.php"
+      ],
+      "fixtures": [
+        "fixtures/vectors/usage/contracts/quantity.json",
+        "fixtures/vectors/usage/contracts/seat-live-count-refused.json"
+      ]
+    },
+    {
+      "id": "discounts_coupons",
+      "owner": "contracts/rating",
+      "disposition": "Неподдерживаемые поля и стратегии скидок и купонов отклоняются. Розничными акциями управляет приложение магазина.",
+      "cases": [
+        "rating-tiers"
+      ],
+      "tests": [
+        "packages/contracts/tests/Unit/P4ContractsTest.php",
+        "packages/core/modules/rating/tests/Unit/ProrationCalculatorTest.php::test_unsupported_amendment_combinations_are_refused"
+      ],
+      "fixtures": [
+        "fixtures/vectors/rating/contracts/discount-refused.json"
+      ]
+    },
+    {
+      "id": "prepaid_postpaid",
+      "owner": "contracts/usage/rating",
+      "disposition": "Контракт принимает предоплату по фиксированной цене или по утверждённому количеству. Предоплата по агрегированному потреблению отклоняется. Итоговое потребление требует подтверждения полноты данных. Кредиты и квоты продукта из этих данных не выводятся.",
+      "cases": [
+        "usage-finality"
+      ],
+      "tests": [
+        "packages/contracts/tests/Unit/P4ContractsTest.php",
+        "packages/core/modules/rating/tests/Feature/RatingPipelineUnknownPolicyTest.php::test_incomplete_source_and_erased_aggregate_hold_instead_of_zero",
+        "packages/core/tests/Unit/Modules/P4AcceptanceManifestTest.php::test_advance_fixed_and_approved_quantity_are_explicit_codec_inputs"
+      ],
+      "fixtures": [
+        "fixtures/vectors/rating/contracts/prepaid-usage-is-not-final.json",
+        "fixtures/commercial-modules/advance-codecs.json"
+      ]
+    },
+    {
+      "id": "package_block_tiers",
+      "owner": "contracts/rating",
+      "disposition": "Неподдерживаемая пакетная стратегия отклоняется без подстановки объёмной или ступенчатой цены.",
+      "cases": [
+        "rating-tiers"
+      ],
+      "tests": [
+        "packages/contracts/tests/Unit/P4ContractsTest.php"
+      ],
+      "fixtures": [
+        "fixtures/vectors/rating/contracts/unknown-strategy.json"
+      ]
+    },
+    {
+      "id": "minimum_maximum",
+      "owner": "rating",
+      "disposition": "Минимум и максимум применимы в зарегистрированном порядке в рамках одного компонента и исходного периода. Сочетания с другим компонентом или с включённым в цену налогом отклоняются.",
+      "cases": [
+        "rating-commitment",
+        "rating-tax"
+      ],
+      "tests": [
+        "packages/core/modules/rating/tests/Unit/PricingStrategyTest.php",
+        "packages/core/modules/rating/tests/Unit/TaxSnapshotRoundingTest.php"
+      ],
+      "fixtures": [
+        "fixtures/vectors/rating/contracts/cross-component-commitment.json",
+        "fixtures/vectors/rating/contracts/inverted-bounds.json"
+      ]
+    },
+    {
+      "id": "pause_resume_backdate",
+      "owner": "schedule/rating",
+      "disposition": "Запланированное начисление можно заменить. Для проведённого начисления добавляется корректировка. Неподдерживаемые изменения внутри периода и задним числом отклоняются.",
+      "cases": [
+        "ACC-CON-11",
+        "MG-08"
+      ],
+      "tests": [
+        "packages/core/modules/schedule/tests/Feature/OccurrenceSupersessionTest.php",
+        "packages/core/modules/rating/tests/Unit/ProrationCalculatorTest.php::test_backdate_is_rejected_before_proration",
+        "packages/core/modules/rating/tests/Unit/ProrationCalculatorTest.php::test_unsupported_amendment_combinations_are_refused",
+        "packages/core/modules/schedule/tests/Feature/CommercialPeriodPersistenceTest.php::test_future_boundary_pause_resume_retains_anchor_without_grant_work"
+      ],
+      "fixtures": [
+        "fixtures/vectors/schedule/occurrences/business-identity.json"
+      ]
+    },
+    {
+      "id": "calendar",
+      "owner": "schedule",
+      "disposition": "Правила месяца, конца месяца, високосного года, часового пояса и переходов времени задаются явно, рассчитанные границы сохраняются. Неизвестная политика календаря отклоняется.",
+      "cases": [
+        "schedule-calendar"
+      ],
+      "tests": [
+        "packages/core/modules/schedule/tests/Unit/CommercialPeriodResolverTest.php",
+        "packages/core/modules/schedule/tests/Feature/CommercialPeriodPersistenceTest.php"
+      ],
+      "fixtures": [
+        "fixtures/vectors/schedule/periods/calendar-cases.json"
+      ]
+    },
+    {
+      "id": "extension_gate",
+      "owner": "core/usage/rating/schedule",
+      "disposition": "Подключение требует доверенной версии реализации в поддерживаемом семействе типов. При дубликате или отсутствии версии регистрация либо выбор отклоняется. Для новой формы нужны версионированный контракт и фикстуры. Прежние реализации должны оставаться доступными для исторических данных.",
+      "cases": [
+        "module-composition"
+      ],
+      "tests": [
+        "packages/core/tests/Unit/Modules/RoleRegistrationTest.php",
+        "packages/core/tests/Integration/P4ModuleCompositionTest.php",
+        "packages/core/tests/Integration/Usage/P4ModuleCompositionTest.php",
+        "packages/core/modules/usage/tests/Feature/UsagePolicyVersionTest.php",
+        "packages/core/tests/Integration/P4HistoricalMetricRatingTest.php"
+      ],
+      "fixtures": [
+        "docs/developer/commercial-modules.md",
+        "docs/contracts/usage-policy-versions.md",
+        "fixtures/vectors/usage/contracts/metric-policy2-attribution.json",
+        "fixtures/vectors/usage/contracts/metric-policy2-correction.json"
+      ]
+    }
+  ],
+  "fixture_sha256": {
+    "fixtures/commercial-modules/acceptance-replay.json": "ec0bfefc4ba601d07a655eb5e7a49cb4c9c3ebaa52855d00f32b3ddf182f9600",
+    "fixtures/commercial-modules/advance-codecs.json": "0ba35a97d749c2ab9ff602af61500d8f146873cfb5f76600f6ea955c6e56bb4c"
+  },
+  "owner_inputs": [
+    "Утверждённые неизменяемые цены, точность валют и единиц измерения, версии правил округления и ценовых стратегий.",
+    "Привязка соглашения и количества, их ревизии, правила периода, календарной привязки, часового пояса и времени начисления.",
+    "Снимок налога через TaxSnapshotPort и опубликованная политика налоговой корректировки. Налоговые ставки в фикстурах примерные.",
+    "Подтверждение полноты, окончательности и ревизии данных источника и согласованный с хостом срок их хранения.",
+    "Правами, квотами, резервированием, списанием единиц и внутренними кредитами управляет приложение."
+  ],
+  "limitations": [
+    "Тест восстановления возвращает данные таблиц и последовательностей в существующую схему PostgreSQL с сохранёнными правами. Производственное восстановление из резервной копии и восстановление на момент времени требуют отдельных проверок.",
+    "Тесты PHP проверяют расчёты, интеграционные сценарии на PostgreSQL — запись и воспроизведение операций. Правила формата проверяют векторы контрактов PHP и Dart.",
+    "Квалификация платёжного провайдера, реальное исполнение платежа и выбор действующих у продавца цен и налоговых ставок требуют отдельных проверок."
+  ]
+}

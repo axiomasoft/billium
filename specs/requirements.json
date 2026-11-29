@@ -1,0 +1,1759 @@
+{
+  "description": "Requirement and invariant identifiers referenced by the normative rule documents in specs/versions. Contract data: identifiers are immutable.",
+  "sources": [
+    "SRC-001",
+    "SRC-002",
+    "SRC-003",
+    "SRC-004",
+    "SRC-005",
+    "SRC-006",
+    "SRC-008",
+    "SRC-009",
+    "SRC-012",
+    "SRC-013",
+    "SRC-014",
+    "SRC-015",
+    "SRC-016",
+    "SRC-017",
+    "SRC-018",
+    "SRC-019",
+    "SRC-020",
+    "SRC-021",
+    "SRC-022",
+    "SRC-023",
+    "SRC-024",
+    "SRC-025",
+    "SRC-026",
+    "SRC-027",
+    "SRC-029",
+    "SRC-030",
+    "SRC-031",
+    "SRC-033",
+    "SRC-034",
+    "SRC-037",
+    "SRC-038",
+    "SRC-041",
+    "SRC-044",
+    "SRC-045",
+    "SRC-049",
+    "SRC-053",
+    "SRC-054",
+    "SRC-057",
+    "SRC-061",
+    "SRC-070",
+    "SRC-077",
+    "SRC-080",
+    "SRC-088",
+    "SRC-089",
+    "SRC-091",
+    "SRC-099",
+    "SRC-104",
+    "SRC-109",
+    "SRC-110",
+    "SRC-111",
+    "SRC-129",
+    "SRC-140",
+    "SRC-143",
+    "SRC-144",
+    "SRC-146",
+    "SRC-165",
+    "SRC-178",
+    "SRC-179",
+    "SRC-180",
+    "SRC-181",
+    "SRC-203",
+    "SRC-205",
+    "SRC-208",
+    "SRC-211",
+    "SRC-215",
+    "SRC-219",
+    "SRC-221"
+  ],
+  "requirements": [
+    {
+      "id": "REQ-OWN-01",
+      "section": "Владение — state → writer",
+      "statement": "Billium владеет SaaS/usage `PriceVersion` и rating: frozen условия + принятые факты → денежное начисление. Розничная цена и промо в rating Billium не входят",
+      "sources": [
+        "SRC-002",
+        "SRC-012",
+        "SRC-016",
+        "SRC-027"
+      ]
+    },
+    {
+      "id": "REQ-OWN-02",
+      "section": "Владение — state → writer",
+      "statement": "Billium ведёт денежное расписание `BillingSchedule` и учитывает каждое предусмотренное им начисление и взыскание. Сервис прав ведёт версии тарифного плана (`PlanVersion`) и расписание предоставления прав.",
+      "sources": [
+        "SRC-002",
+        "SRC-012",
+        "SRC-015"
+      ]
+    },
+    {
+      "id": "REQ-OWN-03",
+      "section": "Владение — state → writer",
+      "statement": "Billium владеет obligations — долгом покупателя перед продавцом ПО. Одна obligation возникает из одного основания начисления, а не из каждого retry или revision",
+      "sources": [
+        "SRC-002",
+        "SRC-003",
+        "SRC-012"
+      ]
+    },
+    {
+      "id": "REQ-OWN-04",
+      "section": "Владение — state → writer",
+      "statement": "Billium владеет invoices и credit notes, включая юридический статус документа. Область действия — продавец (seller), а не tenant или бренд",
+      "sources": [
+        "SRC-002",
+        "SRC-024",
+        "SRC-025"
+      ]
+    },
+    {
+      "id": "REQ-OWN-05",
+      "section": "Владение — state → writer",
+      "statement": "Billium владеет allocation платежей на obligations и выдаёт собственный `allocationReceipt`. Он не является payment receipt",
+      "sources": [
+        "SRC-002",
+        "SRC-005",
+        "SRC-027"
+      ]
+    },
+    {
+      "id": "REQ-OWN-06",
+      "section": "Владение — state → writer",
+      "statement": "Billium владеет collection и dunning. Решение ограничить доступ принимает rights/product policy, а не collector; driver dunning не ведёт",
+      "sources": [
+        "SRC-002",
+        "SRC-014",
+        "SRC-025"
+      ]
+    },
+    {
+      "id": "REQ-OWN-07",
+      "section": "Владение — state → writer",
+      "statement": "Billium владеет юридической нумерацией документов. Номер резервирует seller-scoped legal writer (уникальный scope seller + series + period); renderer номер не выдаёт и статус не меняет",
+      "sources": [
+        "SRC-002",
+        "SRC-024"
+      ]
+    },
+    {
+      "id": "REQ-OWN-08",
+      "section": "Владение — state → writer",
+      "statement": "Billium исполняет собственные платежи и возвраты для своих операций: журнал попыток, unknown-recovery, inbox callbacks, reconcile, исполнение refund. В профилях `remote-billium` и `standalone-billium` Billium execution — единственный исполнитель",
+      "sources": [
+        "SRC-002",
+        "SRC-005",
+        "SRC-027"
+      ]
+    },
+    {
+      "id": "REQ-OWN-09",
+      "section": "Владение — state → writer",
+      "statement": "Provider binding операции (frozen request, provider key, `providerOperationId`, evidence) принадлежит execution owner операции. Driver этим state не владеет",
+      "sources": [
+        "SRC-005",
+        "SRC-037"
+      ]
+    },
+    {
+      "id": "REQ-OWN-10",
+      "section": "Владение — state → writer",
+      "statement": "Реестр денежных намерений (`businessIntentRef` → `operationRef`, fingerprint, tombstones) принадлежит execution owner. Это не второй payment journal: статус и баланс остаются у writer операции",
+      "sources": [
+        "SRC-044"
+      ]
+    },
+    {
+      "id": "REQ-OWN-11",
+      "section": "Владение — state → writer",
+      "statement": "Если платёж исполняет система розничных заказов, Billium принимает её уведомления через собственный inbox, ведёт свою денежную проекцию и распределяет оплату по обязательствам. Обмен идёт без чтения и записи таблиц системы заказов.",
+      "sources": [
+        "SRC-006",
+        "SRC-016",
+        "SRC-023"
+      ]
+    },
+    {
+      "id": "REQ-OWN-12",
+      "section": "Владение — state → writer",
+      "statement": "Billium владеет денежным prepaid-балансом (неприменённый платёж, monetary customer credit) и refundable amount. Немонетарные grants и квоты к ним не относятся",
+      "sources": [
+        "SRC-001",
+        "SRC-020",
+        "SRC-033"
+      ]
+    },
+    {
+      "id": "REQ-OWN-13",
+      "section": "Владение — state → writer",
+      "statement": "В bundle Billium владеет денежной allocation компонентов и credit notes по компонентам. Состав прав остаётся у rights-владельцев, условия bundle — у хоста",
+      "sources": [
+        "SRC-012",
+        "SRC-030"
+      ]
+    },
+    {
+      "id": "REQ-OWN-14",
+      "section": "Владение — state → writer",
+      "statement": "Исполнитель операции фиксирует расхождение, если подтверждённый внешний денежный результат выходит за допустимые локальные пределы. По операциям системы розничных заказов Billium сохраняет полученную от неё отдельную историю расхождения. Сам факт расхождения не даёт основания для нового списания или возврата.",
+      "sources": [
+        "SRC-006",
+        "SRC-023"
+      ]
+    },
+    {
+      "id": "REQ-OWN-15",
+      "section": "Владение — state → writer",
+      "statement": "Billium хранит ключи идемпотентности, записи outbox и inbox и квитанции в собственных таблицах. Повтор команды и доставка событий подчиняются правилам идемпотентности Billium. Зафиксированный публичный API сохраняет независимость от общей библиотеки.",
+      "sources": [
+        "SRC-002",
+        "SRC-009",
+        "SRC-041"
+      ]
+    },
+    {
+      "id": "REQ-OWN-16",
+      "section": "Владение — state → writer",
+      "statement": "Billium пишет только свои таблицы и не читает чужие; это проверяет gate владения таблицами",
+      "sources": [
+        "SRC-016",
+        "SRC-041"
+      ]
+    },
+    {
+      "id": "REQ-OWN-17",
+      "section": "Владение — state → writer",
+      "statement": "Для каждой сущности Billium в одной установке есть только один компонент с правом записи. Соответствие между состоянием и компонентом, который его меняет, указывается для каждого профиля поставки.",
+      "sources": [
+        "SRC-002",
+        "SRC-016"
+      ]
+    },
+    {
+      "id": "REQ-OWN-18",
+      "section": "Владение — state → writer",
+      "statement": "Dart — клиент контрактов и SDK. Он не пишет денежное state и не повторяет lifecycle исполнения",
+      "sources": [
+        "SRC-016",
+        "SRC-025"
+      ]
+    },
+    {
+      "id": "REQ-OWN-19",
+      "section": "Владение — state → writer",
+      "statement": "Возврат по компоненту соглашения или bundle рассчитывается от исходной оплаты, `PriceVersion` и условий этого компонента, а не долей прав. Сбой provisioning не порождает повторный charge",
+      "sources": [
+        "SRC-077",
+        "SRC-091"
+      ]
+    },
+    {
+      "id": "REQ-OWN-20",
+      "section": "Владение — state → writer",
+      "statement": "Исходный merchant account и authority исполнения операции неизменяемы; ротация credentials допустима только в том же account. Маршрут по умолчанию не переносит старые операции к новому исполнителю",
+      "sources": [
+        "SRC-111"
+      ]
+    },
+    {
+      "id": "REQ-OWN-21",
+      "section": "Владение — state → writer",
+      "statement": "Execution binding операции неизменяем и записывается до первой отправки: seller, merchant account, environment, драйвер и версия его контракта, `bindingRevision`, ссылка на credentials (ротация — новая версия credentials того же account), `routingEpoch`. Refund и lookup используют binding исходной операции; секреты в binding не хранятся",
+      "sources": [
+        "SRC-022",
+        "SRC-111"
+      ]
+    },
+    {
+      "id": "REQ-PROF-01",
+      "section": "Профили и оси",
+      "statement": "Профили поставки: `embedded` (Laravel-пакет внутри хоста) и `server` (отдельный сервис с API для нескольких продуктов) на одном коде. Обязательны только `billium-contracts` и core",
+      "sources": [
+        "SRC-002",
+        "SRC-009"
+      ]
+    },
+    {
+      "id": "REQ-PROF-02",
+      "section": "Профили и оси",
+      "statement": "Базовый пакет можно встроить в приложение без внешнего ядра хоста, отдельного сервиса тарифов и прав, центрального сервера или закрытой ERP-системы.",
+      "sources": [
+        "SRC-006",
+        "SRC-014",
+        "SRC-016",
+        "SRC-018"
+      ]
+    },
+    {
+      "id": "REQ-PROF-03",
+      "section": "Профили и оси",
+      "statement": "Дополнительные модули и профили не расширяют обязательный install footprint потребителя",
+      "sources": [
+        "SRC-014",
+        "SRC-025"
+      ]
+    },
+    {
+      "id": "REQ-PROF-04",
+      "section": "Профили и оси",
+      "statement": "Способ поставки и выбор исполнителя платежа задаются независимо. При исполнении в системе розничных заказов Billium может учитывать распределение оплаты. При удалённом исполнении (`remote-billium`) денежную операцию ведёт Billium, а система заказов хранит её проекцию. При автономном исполнении (`standalone-billium`) Billium ведёт обязательства и исполняет операции взыскания.",
+      "sources": [
+        "SRC-002",
+        "SRC-005"
+      ]
+    },
+    {
+      "id": "REQ-PROF-05",
+      "section": "Профили и оси",
+      "statement": "Профиль исполнения фиксируется в операции с первого принятого execution command и не меняется. Смена профиля действует только для новых операций или через отдельный fenced handover. Появление Billium server старые операции не переключает",
+      "sources": [
+        "SRC-005",
+        "SRC-006",
+        "SRC-016",
+        "SRC-021"
+      ]
+    },
+    {
+      "id": "REQ-PROF-06",
+      "section": "Профили и оси",
+      "statement": "Матрица совместимости учитывает отдельно сценарий внедрения (магазин, небольшое приложение, сервис биллинга или удалённое исполнение), способ поставки (пакет или сервер), владельца исполнения платежа и модель распространения.",
+      "sources": [
+        "SRC-001",
+        "SRC-009",
+        "SRC-022"
+      ]
+    },
+    {
+      "id": "REQ-PROF-07",
+      "section": "Профили и оси",
+      "statement": "В автономном режиме Billium обслуживает подписку без зависимости от системы розничных заказов. Для взыскания по подписке не требуется создавать розничный заказ.",
+      "sources": [
+        "SRC-006",
+        "SRC-015",
+        "SRC-018"
+      ]
+    },
+    {
+      "id": "REQ-PROF-08",
+      "section": "Профили и оси",
+      "statement": "В server-профиле продавцы изолированы. Два продавца не смешивают балансы, нумерацию, мандаты и секреты. Credentials провайдера не выводятся из tenant или бренда",
+      "sources": [
+        "SRC-005",
+        "SRC-014",
+        "SRC-025"
+      ]
+    },
+    {
+      "id": "REQ-PROF-09",
+      "section": "Профили и оси",
+      "statement": "Пакеты tenancy-neutral: в доменных таблицах Billium нет `tenant_id` без решения. Изоляцию даёт хост (соединение, БД, scope)",
+      "sources": [
+        "SRC-016",
+        "SRC-041"
+      ]
+    },
+    {
+      "id": "REQ-PROF-10",
+      "section": "Профили и оси",
+      "statement": "Варианты поставки различаются доступностью пакетов. Флаги редакции и отдельные ветки кода для платной версии не используются. Предложение дать бесплатной базовой поставке полноценный набор инвариантов не определяет коммерческих условий. Состав платной и бесплатной поставок утверждает владелец продукта.",
+      "sources": [
+        "SRC-001",
+        "SRC-009",
+        "SRC-016"
+      ]
+    },
+    {
+      "id": "REQ-PROF-20",
+      "section": "Профили и оси",
+      "statement": "Предлагаемая последовательность внедрения начинается с библиотеки для учёта обязательств, выставления счетов и распределения оплаты. Решение о переходе к удалённому исполнению принимается отдельно. Включение удалённого режима само по себе не передаёт ему операции системы розничных заказов.",
+      "sources": [
+        "SRC-053",
+        "SRC-089"
+      ]
+    },
+    {
+      "id": "REQ-PROF-21",
+      "section": "Профили и оси",
+      "statement": "Опциональный runtime Billium execution (standalone/remote) включается только при доказанных operational owner, SLO, backup/restore и migration plan",
+      "sources": [
+        "SRC-053"
+      ]
+    },
+    {
+      "id": "REQ-PROF-22",
+      "section": "Профили и оси",
+      "statement": "Даже в минимальной или бесплатной поставке действуют те же требования к изоляции продавцов, идемпотентности, восстановлению после фиксации транзакции, точности сумм и целостности экспорта. Владелец продукта выбирает состав поставки.",
+      "sources": [
+        "SRC-061",
+        "SRC-088"
+      ]
+    },
+    {
+      "id": "REQ-PROF-11",
+      "section": "Потребители",
+      "statement": "При продаже облачного ПО по подписке Billium ведёт расчёты с клиентом и выставляет счета от имени продавца ПО.",
+      "sources": [
+        "SRC-001",
+        "SRC-002",
+        "SRC-004"
+      ]
+    },
+    {
+      "id": "REQ-PROF-12",
+      "section": "Потребители",
+      "statement": "Для приложений с облачным сервером на PHP поддерживается сценарий продажи лицензий и подписок. После оплаты предусмотренного расписанием периода право пользования лицензией выдаёт хост.",
+      "sources": [
+        "SRC-002",
+        "SRC-013"
+      ]
+    },
+    {
+      "id": "REQ-PROF-13",
+      "section": "Потребители",
+      "statement": "При оплате подписки сети заведений клиентское приложение сети хранит только ссылки на подписку и предоставленное право доступа. Денежная часть тарифа и оплаты относится к Billium.",
+      "sources": [
+        "SRC-002",
+        "SRC-009"
+      ]
+    },
+    {
+      "id": "REQ-PROF-14",
+      "section": "Потребители",
+      "statement": "При первом платном сценарии продукт с программой наград передаёт Billium денежный учёт и сохраняет прежние идентификаторы и историю операций. Начислением наград продолжает управлять сам продукт.",
+      "sources": [
+        "SRC-002",
+        "SRC-009",
+        "SRC-015"
+      ]
+    },
+    {
+      "id": "REQ-PROF-15",
+      "section": "Потребители",
+      "statement": "При первом платном сценарии продукт с внутренними единицами потребления передаёт Billium денежную часть покупок. Остаток и списание этих единиц по-прежнему ведёт собственный регистр продукта.",
+      "sources": [
+        "SRC-002",
+        "SRC-009",
+        "SRC-038"
+      ]
+    },
+    {
+      "id": "REQ-PROF-16",
+      "section": "Потребители",
+      "statement": "Для сервиса с платными местами, доступом к данным, ИИ и API начисления клиенту учитываются отдельно от затрат сервиса на языковые модели.",
+      "sources": [
+        "SRC-002",
+        "SRC-014"
+      ]
+    },
+    {
+      "id": "REQ-PROF-17",
+      "section": "Потребители",
+      "statement": "Для сервиса обмена сообщениями Billium ведёт денежный учёт. Число активных пользователей за месяц и количество сообщений сервис передаёт как факты использования по входному контракту Billium.",
+      "sources": [
+        "SRC-002",
+        "SRC-003"
+      ]
+    },
+    {
+      "id": "REQ-PROF-18",
+      "section": "Потребители",
+      "statement": "В профиле `remote-billium` система розничных заказов обращается к Billium через адаптер из своего репозитория. Billium публикует для адаптера пакет `billium-contracts`.",
+      "sources": [
+        "SRC-005",
+        "SRC-009",
+        "SRC-013"
+      ]
+    },
+    {
+      "id": "REQ-PROF-19",
+      "section": "Потребители",
+      "statement": "Дополнительный сценарий интеграции включают в перечень потребителей и начинают проектировать после подтверждения владельцем. Розничные продажи обслуживает система заказов.",
+      "sources": [
+        "SRC-002",
+        "SRC-004",
+        "SRC-014"
+      ]
+    },
+    {
+      "id": "REQ-CON-01",
+      "section": "Контракты",
+      "statement": "Интеграционные адаптеры используют лёгкий пакет `billium-contracts`, у которого только контрактные зависимости. Адаптер системы розничных заказов находится в её собственном репозитории.",
+      "sources": [
+        "SRC-002",
+        "SRC-009",
+        "SRC-013"
+      ]
+    },
+    {
+      "id": "REQ-CON-02",
+      "section": "Контракты",
+      "statement": "Пакеты обмениваются деньгами в формате MoneyWire. Поле `currency` содержит код ISO 4217 из реестра ревизии, поле `amount` — десятичную строку с точным числом дробных знаков для валюты. Представление денег в каждой среде исполнения своё. Арифметика с плавающей точкой запрещена, общий PHP-пакет денег не требуется.",
+      "sources": [
+        "SRC-002",
+        "SRC-009",
+        "SRC-016"
+      ]
+    },
+    {
+      "id": "REQ-CON-03",
+      "section": "Контракты",
+      "statement": "Общее между PHP и Dart — wire-спецификация и conformance fixtures, а не общий код. Результаты PHP и Dart совпадают по суммам, округлению и ошибкам до принятия общего wire",
+      "sources": [
+        "SRC-016",
+        "SRC-018",
+        "SRC-019",
+        "SRC-041"
+      ]
+    },
+    {
+      "id": "REQ-CON-04",
+      "section": "Контракты",
+      "statement": "Команда `payment.execute.v1` (ExecutePayment) несёт `commandKey`, `operationRef`, `operationKind`, source (`context`, `orderRef`, `intentRef`), `installationRef`, `environment`, `executionProfile`, `routingEpoch`, `sellerRef`, `merchantAccountRef`, money, `bindingRevision`, `returnContextRef`, `requestedAt`. Ответ — `accepted`, `known-terminal` или `conflict` с operationRef, revision, digest и outcome query ref",
+      "sources": [
+        "SRC-005"
+      ]
+    },
+    {
+      "id": "REQ-CON-05",
+      "section": "Контракты",
+      "statement": "Ошибки `invalid`, `denied`, `expired`, `recovery-required` не являются исходами провайдера и не запускают автоматический retry новым ключом. Timeout или transport error не означают, что команда не принята",
+      "sources": [
+        "SRC-005"
+      ]
+    },
+    {
+      "id": "REQ-CON-06",
+      "section": "Контракты",
+      "statement": "`RequestRefund` получает собственный `operationRef`, ссылается на `originalOperationRef`, несёт точную сумму и неизменяемые reason/category. Повтор запроса из UI/API использует тот же `commandKey`",
+      "sources": [
+        "SRC-005",
+        "SRC-006"
+      ]
+    },
+    {
+      "id": "REQ-CON-07",
+      "section": "Контракты",
+      "statement": "`CancelOperation` запрещает новые отправки и replay после отзыва product authorization, но уже отправленный запрос не отменяет. `cancelled` допустим только после доказанного отсутствия эффекта; capture после cancellation сохраняется как факт",
+      "sources": [
+        "SRC-005"
+      ]
+    },
+    {
+      "id": "REQ-CON-08",
+      "section": "Контракты",
+      "statement": "`FindOperation` возвращает `accepted-unknown`, `pending`, `succeeded`, `failed-terminal` или `cancelled` с revision, digest и cumulative totals. `absent` — отдельный результат с гарантией полноты lookup в исходном namespace. Stale replica, отказ доступа, пробел retention или restore дают typed `unavailable` / `recovery-required`, не `absent`",
+      "sources": [
+        "SRC-005",
+        "SRC-006"
+      ]
+    },
+    {
+      "id": "REQ-CON-09",
+      "section": "Контракты",
+      "statement": "Исход `payment.outcome.v1` несёт `operationRef`, монотонную `revision`, `status`, money, `capturedTotal`, `refundedTotal`, `bindingRevision`, `sellerRef`, `merchantAccountRef`, `providerEvidenceRef`, `occurredAt`, `digest`. Totals cumulative; refund outcome несёт свой `operationRef` и `originalOperationRef`",
+      "sources": [
+        "SRC-005"
+      ]
+    },
+    {
+      "id": "REQ-CON-10",
+      "section": "Контракты",
+      "statement": "Receipts различаются: `CommandAccepted`, `ProviderOutcomeRecorded`, `ProjectionApplied`, `AllocationReceipt`, `FulfilmentReceipt`. Ни один не подменяет другой",
+      "sources": [
+        "SRC-005"
+      ]
+    },
+    {
+      "id": "REQ-CON-11",
+      "section": "Контракты",
+      "statement": "`prepareObligation(agreementRef, revision, component, billingOccurrenceRef, priceVersion, snapshotDigest)` воспроизводит денежные условия, валюту, округление и ссылку на налоговый snapshot. Receipt связан с единственным основанием начисления",
+      "sources": [
+        "SRC-003",
+        "SRC-012",
+        "SRC-018"
+      ]
+    },
+    {
+      "id": "REQ-CON-12",
+      "section": "Контракты",
+      "statement": "`authorizeCollection(obligationRef, businessPaymentIntent, executorBinding)` — отдельное бизнес-разрешение на сбор. Уже оплаченное намерение повторно не собирается",
+      "sources": [
+        "SRC-003",
+        "SRC-012"
+      ]
+    },
+    {
+      "id": "REQ-CON-13",
+      "section": "Контракты",
+      "statement": "`applyPaymentObservation(operationRef, authoritativeRevision, values, evidence)` применяет денежное наблюдение идемпотентно. Refund и correction связаны с исходной операцией",
+      "sources": [
+        "SRC-012",
+        "SRC-018"
+      ]
+    },
+    {
+      "id": "REQ-CON-14",
+      "section": "Контракты",
+      "statement": "Запросы восстановления только читают и аутентифицированы: `paymentStatus`, `obligation`, `allocationByOperation`, `refundAuthorization`, receipt-запросы, `readRender`. Нерешённый результат не выдаётся за успех",
+      "sources": [
+        "SRC-003",
+        "SRC-012",
+        "SRC-018"
+      ]
+    },
+    {
+      "id": "REQ-CON-15",
+      "section": "Контракты",
+      "statement": "Usage и overage Billium принимает по своему входному контракту, не завися от пакета-источника. Факт несёт стабильный `(source, factId)`, `metricVersion`, unit, subject, interval, provenance, event time и received time, identity коррекции и digest",
+      "sources": [
+        "SRC-009",
+        "SRC-018",
+        "SRC-034"
+      ]
+    },
+    {
+      "id": "REQ-CON-16",
+      "section": "Контракты",
+      "statement": "Семантика метрики во входном факте явная: additive, gauge (заменяется более поздней revision, не суммируется) или distinct (множество, не сумма частичных счётчиков)",
+      "sources": [
+        "SRC-021",
+        "SRC-034"
+      ]
+    },
+    {
+      "id": "REQ-CON-17",
+      "section": "Контракты",
+      "statement": "Существующий `OverageEvent` v1 не меняется и не расширяется молча. Новое основание начисления — отдельная версионированная форма с compatibility map",
+      "sources": [
+        "SRC-018",
+        "SRC-033"
+      ]
+    },
+    {
+      "id": "REQ-CON-18",
+      "section": "Контракты",
+      "statement": "События Billium публикуются через свой outbox в той же транзакции, что и state. У события стабильный `eventId`, версия схемы, revision и digest; повтор доставки сохраняет identity и содержимое",
+      "sources": [
+        "SRC-023",
+        "SRC-041",
+        "SRC-045"
+      ]
+    },
+    {
+      "id": "REQ-CON-19",
+      "section": "Контракты",
+      "statement": "Ошибки — реестр problem codes (retryable, нужен ли receipt) и problem+json на HTTP",
+      "sources": [
+        "SRC-041"
+      ]
+    },
+    {
+      "id": "REQ-CON-20",
+      "section": "Контракты",
+      "statement": "Схемы и идентичности замораживаются до 1.0, далее меняются только аддитивно (schema snapshot). Неизвестная обязательная схема или major-версия отвергаются до эффекта; неизвестные необязательные поля допустимы только вне semantic hash и authorization",
+      "sources": [
+        "SRC-005",
+        "SRC-012",
+        "SRC-041",
+        "SRC-045"
+      ]
+    },
+    {
+      "id": "REQ-CON-21",
+      "section": "Контракты",
+      "statement": "Общий конверт команды: owner namespace, profile, incarnation, бизнес-ключ, canonicalization и schema version, digest, causation и correlation. ID доставки — не бизнес-ключ; ID в payload — селекторы, а не права доступа",
+      "sources": [
+        "SRC-005",
+        "SRC-045"
+      ]
+    },
+    {
+      "id": "REQ-CON-22",
+      "section": "Контракты",
+      "statement": "Для экспорта в бухгалтерскую систему Billium публикует отдельные факты выставления счёта, подтверждённого списания, распределения платежа, возврата и кредит-ноты. У каждого экономического события есть стабильный `sourceFactRef`. Исправление публикуется как новый факт со ссылкой на исходный. Предложенный адаптер экспорта относится к Billium.",
+      "sources": [
+        "SRC-002",
+        "SRC-013",
+        "SRC-029",
+        "SRC-045"
+      ]
+    },
+    {
+      "id": "REQ-CON-23",
+      "section": "Контракты",
+      "statement": "Для исполнения платежей Billium зависит только от контрактов платёжных драйверов и выбранного драйвера. Приложения-потребители обращаются к исполнителю без прямого вызова драйвера.",
+      "sources": [
+        "SRC-002",
+        "SRC-013"
+      ]
+    },
+    {
+      "id": "REQ-CON-24",
+      "section": "Контракты",
+      "statement": "Фискализацию запускает исполнитель оплаты после подтверждённого исхода charge/refund: через receipt capability драйвера PSP или fiscal driver. Статусы платежа и чека независимы; unknown чека разрешается lookup, а не повторной отправкой; содержимое чека задаёт общая спецификация с fixtures",
+      "sources": [
+        "SRC-002",
+        "SRC-009",
+        "SRC-024"
+      ]
+    },
+    {
+      "id": "REQ-CON-25",
+      "section": "Контракты",
+      "statement": "Порты документов: `reserveLegalDocument` (seller + series + period, economicRef, тип, numberingPolicy, ключ), `renderDocument`, `readRender`, `deliverOutput` и связанные `correctDocument` — независимые операции. Credit note, фискальная коррекция и refund PSP — разные действия",
+      "sources": [
+        "SRC-006",
+        "SRC-024",
+        "SRC-045"
+      ]
+    },
+    {
+      "id": "REQ-CON-26",
+      "section": "Контракты",
+      "statement": "Dart SDK — тонкий клиент server API и контрактов; lifecycle исполнения он не повторяет",
+      "sources": [
+        "SRC-025"
+      ]
+    },
+    {
+      "id": "REQ-CON-27",
+      "section": "Контракты",
+      "statement": "Billium принимает наблюдения об исполнении от системы розничных заказов. Конверт содержит `schemaVersion`, `eventId`, `contentDigest`, `sourceAuthority`, `sourceLineage`, `partitionRef`, `sourceSequence`, `operationRef`, вид операции, `originalPaymentRef`, `businessIntentRef`, `operationRevision`, состояние, валюту, накопленные суммы, `providerAccountRef` и подтверждение провайдера. История расхождений передаётся отдельно.",
+      "sources": [
+        "SRC-006",
+        "SRC-023"
+      ]
+    },
+    {
+      "id": "REQ-CON-28",
+      "section": "Контракты",
+      "statement": "Ссылка строки покупки неизменяема: `AgreementRef + CommercialRevision + componentRef + subjectRef + OfferSnapshotRef + TermsRef + PriceVersionRef + PlanVersionRef + executorBindingRef`. Tenant, user или org не подставляются вместо seller или subject",
+      "sources": [
+        "SRC-012",
+        "SRC-015"
+      ]
+    },
+    {
+      "id": "REQ-CON-29",
+      "section": "Контракты",
+      "statement": "Порт восстановления исполнения различает `queryOriginal` (без эффекта), `replayOriginalWithinWindow` (тот же key/body/account по отдельному разрешению), `recoverOutcome` и `inspectTerminal`. Результаты: `found`, `confirmedAbsent(certificate)`, `uncertain(reason, nextCheckAt)`, `unsupported`",
+      "sources": [
+        "SRC-006",
+        "SRC-018",
+        "SRC-037"
+      ]
+    },
+    {
+      "id": "REQ-CON-30",
+      "section": "Контракты",
+      "statement": "Внутренние деньги: целые minor units + валюта, точная арифметика, явное округление, largest-remainder allocation",
+      "sources": [
+        "SRC-002",
+        "SRC-041"
+      ]
+    },
+    {
+      "id": "REQ-CON-31",
+      "section": "Контракты",
+      "statement": "Публичная поверхность пакетов — только `Contracts`, `Data`, `Enums`, `Events`, `Exceptions`; маркеры `#[Api]` и `#[Spi]`; остальное `Internal/`. Eloquent не появляется в публичных сигнатурах",
+      "sources": [
+        "SRC-041"
+      ]
+    },
+    {
+      "id": "REQ-CON-32",
+      "section": "Контракты",
+      "statement": "Idempotency-ключ claim-ится в корневой транзакции мутации с digest payload. Повтор возвращает сохранённый receipt, другой payload даёт conflict, replay проверяет текущую авторизацию",
+      "sources": [
+        "SRC-041",
+        "SRC-044"
+      ]
+    },
+    {
+      "id": "REQ-CON-33",
+      "section": "Контракты",
+      "statement": "Начисление не выводится из изменяемого поля текущего плана. Изменение плана или цены проходит preview/quote → фиксацию условий в revision соглашения хоста → явный pending/commit; вторая таблица subscriptions с независимым коммерческим lifecycle не вводится",
+      "sources": [
+        "SRC-049"
+      ]
+    },
+    {
+      "id": "REQ-CON-34",
+      "section": "Контракты",
+      "statement": "Экспорт в учёт: несколько статусов или allocations одного capture не порождают нескольких фактов выручки; allocation Billium — коммерческая детализация, а не второй cash effect, и не повторное взыскание розничного платежа",
+      "sources": [
+        "SRC-070",
+        "SRC-104",
+        "SRC-111"
+      ]
+    },
+    {
+      "id": "REQ-CON-35",
+      "section": "Контракты",
+      "statement": "Предлагаемый формат экспорта в бухгалтерскую книгу включает `sourceBook`, `sourceFact`, `sourceOperation`, `sourceRevision`, `eventKind`, хозяйственную дату, `recordedAt` в UTC, хеш, точную сумму и валюту, продавца и ссылки на исходный факт. Версия правил сопоставления хранится как метаданные и не входит в ключ импорта. Новый статус, ревизия или идентификатор доставки не дают оснований для повторной проводки.",
+      "sources": [
+        "SRC-104"
+      ]
+    },
+    {
+      "id": "REQ-CON-36",
+      "section": "Контракты",
+      "statement": "У счёта, платежа, фискального документа, права доступа и готовности ресурса независимые состояния и переходы. Один запрос на оплату не объединяет их в общий жизненный цикл. Для счёта примерами служат черновик, выпуск, частичная или полная оплата и признание безнадёжным. Точные значения определяет контракт статусов счета Billium.",
+      "sources": [
+        "SRC-109"
+      ]
+    },
+    {
+      "id": "REQ-CON-37",
+      "section": "Контракты",
+      "statement": "Dart SDK работает с серверным API по сети. Автономная запись денежного состояния в его контракт не входит. Денежная арифметика допустима только в поддерживаемых контрактом профилях среды исполнения Dart. Сборка через `dart2js` для неё запрещена.",
+      "sources": [
+        "SRC-129"
+      ]
+    },
+    {
+      "id": "REQ-CON-38",
+      "section": "Контракты",
+      "statement": "Рендер юридического документа фиксирует frozen вход, версию шаблона, шрифты с лицензией, версию renderer и digest вывода; повторный рендер или смена шаблона не меняет юридический номер. Renderer пока не выбран",
+      "sources": [
+        "SRC-144",
+        "SRC-208"
+      ]
+    },
+    {
+      "id": "REQ-CON-39",
+      "section": "Контракты",
+      "statement": "Поля, охраняющие инварианты, — типизированные колонки с constraints: деньги и валюта, seller, provider reference, state, ключ идемпотентности и его scope, ссылки авторизации. JSON допустим только для санитизированного payload и metadata со schema version и лимитом размера",
+      "sources": [
+        "SRC-022"
+      ]
+    },
+    {
+      "id": "INV-01",
+      "section": "Инварианты",
+      "statement": "Один writer на сущность",
+      "sources": [
+        "SRC-002",
+        "SRC-016"
+      ]
+    },
+    {
+      "id": "INV-02",
+      "section": "Инварианты",
+      "statement": "Один исполнитель на денежную операцию на всю её жизнь",
+      "sources": [
+        "SRC-002",
+        "SRC-005",
+        "SRC-016"
+      ]
+    },
+    {
+      "id": "INV-03",
+      "section": "Инварианты",
+      "statement": "Сетевой вызов вне транзакции",
+      "sources": [
+        "SRC-005",
+        "SRC-016",
+        "SRC-041"
+      ]
+    },
+    {
+      "id": "INV-04",
+      "section": "Инварианты",
+      "statement": "`unknown` разрешается lookup-ом, а не новым ключом",
+      "sources": [
+        "SRC-005",
+        "SRC-006",
+        "SRC-016"
+      ]
+    },
+    {
+      "id": "INV-05",
+      "section": "Инварианты",
+      "statement": "Idempotency key + digest, тот же ключ с другим payload = conflict",
+      "sources": [
+        "SRC-005",
+        "SRC-016",
+        "SRC-041"
+      ]
+    },
+    {
+      "id": "INV-06",
+      "section": "Инварианты",
+      "statement": "Cumulative totals не складываются как дельты",
+      "sources": [
+        "SRC-005",
+        "SRC-008",
+        "SRC-023"
+      ]
+    },
+    {
+      "id": "INV-07",
+      "section": "Инварианты",
+      "statement": "Refund идёт к исполнителю исходного charge",
+      "sources": [
+        "SRC-002",
+        "SRC-005"
+      ]
+    },
+    {
+      "id": "INV-08",
+      "section": "Инварианты",
+      "statement": "Транспортный ACK — не бизнес-receipt",
+      "sources": [
+        "SRC-005",
+        "SRC-016"
+      ]
+    },
+    {
+      "id": "INV-09",
+      "section": "Инварианты",
+      "statement": "Сохранение денег в subledger: open = due − allocated; allocations не превышают чистую доступную сумму платежа (captured − refunded); credit note и refund меняют allocation по policy, а не автоматически",
+      "sources": [
+        "SRC-001",
+        "SRC-020"
+      ]
+    },
+    {
+      "id": "INV-10",
+      "section": "Инварианты",
+      "statement": "Допуск refund не превышает captured − confirmed refunds − reserved/pending/unknown refunds; конкурирующие запросы сериализуются по исходному charge; unknown-резерв не освобождается по таймеру",
+      "sources": [
+        "SRC-005",
+        "SRC-006"
+      ]
+    },
+    {
+      "id": "INV-11",
+      "section": "Инварианты",
+      "statement": "Уникальность денежного occurrence задаётся бизнес-идентичностью (seller + component + purpose + неизменяемый интервал), а не revision расписания",
+      "sources": [
+        "SRC-012",
+        "SRC-015",
+        "SRC-021"
+      ]
+    },
+    {
+      "id": "INV-12",
+      "section": "Инварианты",
+      "statement": "Денежные условия неизменяемы: зафиксированная obligation или invoice не пересчитывается по новой `PriceVersion`; изменение — связанный adjustment",
+      "sources": [
+        "SRC-012",
+        "SRC-014",
+        "SRC-034"
+      ]
+    },
+    {
+      "id": "INV-13",
+      "section": "Инварианты",
+      "statement": "Invoice после выпуска неизменяем: номер, seller, снимок покупателя, валюта, строки, итоги и налоговый снимок не меняются; коррекция — credit note или void с перевыпуском; metadata — только по allow-list",
+      "sources": [
+        "SRC-022",
+        "SRC-208"
+      ]
+    },
+    {
+      "id": "INV-14",
+      "section": "Инварианты",
+      "statement": "Seller входит в каждый денежный агрегат, каждый бизнес-ключ уникальности и scope идемпотентности; ссылка между сущностями разных продавцов невозможна",
+      "sources": [
+        "SRC-014",
+        "SRC-022"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-01",
+      "section": "Отказы и восстановление",
+      "statement": "Потерян ответ `accepted` → повтор с тем же `commandKey` возвращает существующую операцию",
+      "sources": [
+        "SRC-005"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-02",
+      "section": "Отказы и восстановление",
+      "statement": "Timeout провайдера после возможного списания → unknown/pending; query или reconcile до любого повтора; новый ключ запрещён",
+      "sources": [
+        "SRC-005",
+        "SRC-006"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-03",
+      "section": "Отказы и восстановление",
+      "statement": "Повторный callback дедуплицируется в inbox в scope провайдер + merchant account + environment и не создаёт новой revision",
+      "sources": [
+        "SRC-005",
+        "SRC-025"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-04",
+      "section": "Отказы и восстановление",
+      "statement": "Конфликтующий callback или та же revision с другим digest → quarantine и путь reconcile/оператора, а не last-write-wins",
+      "sources": [
+        "SRC-005"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-05",
+      "section": "Отказы и восстановление",
+      "statement": "Callback без найденной операции или без проверки подлинности → durable quarantine до ACK; автоматического charge или refund нет. Аккаунт определяется доверенным route; проверяются операция, сумма и валюта",
+      "sources": [
+        "SRC-005",
+        "SRC-037"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-06",
+      "section": "Отказы и восстановление",
+      "statement": "Тот же ключ с изменённой суммой → conflict; исходная команда не обновляется",
+      "sources": [
+        "SRC-005",
+        "SRC-044"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-07",
+      "section": "Отказы и восстановление",
+      "statement": "Новый транспортный ключ для того же бизнес-намерения возвращает исходную операцию (уникальная business binding). Ключ после горизонта → `expired` / `recovery-required`, нового эффекта нет",
+      "sources": [
+        "SRC-005",
+        "SRC-044"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-08",
+      "section": "Отказы и восстановление",
+      "statement": "Пустой lookup, 404, timeout, отказ доступа или истёкший TTL — не доказанное отсутствие. `confirmedAbsent` допустим только с certificate, включая доказательство невозможности поздней отправки",
+      "sources": [
+        "SRC-006",
+        "SRC-018",
+        "SRC-037"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-09",
+      "section": "Отказы и восстановление",
+      "statement": "Конкурирующие refunds с разными ключами проходят одно атомарное резервирование под lock исходного charge (INV-10)",
+      "sources": [
+        "SRC-005",
+        "SRC-006"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-10",
+      "section": "Отказы и восстановление",
+      "statement": "Поздний подтверждённый внешний эффект сверх локальных границ (over-refund) → durable discrepancy с evidence и repair receipt; не отбрасывается и не «исправляется» новым refund. Billium блокирует автоматическое повторное взыскание или возврат и передаёт решение оператору или учёту",
+      "sources": [
+        "SRC-005",
+        "SRC-006",
+        "SRC-023"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-11",
+      "section": "Отказы и восстановление",
+      "statement": "Поздний capture после cancel или failed принимается как факт; возврат требует отдельной авторизации и команды",
+      "sources": [
+        "SRC-005",
+        "SRC-006"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-12",
+      "section": "Отказы и восстановление",
+      "statement": "Refund пришёл раньше платежа или отсутствует основание allocation → наблюдение паркуется, зависимость запрашивается; grant не выводится, PSP не вызывается",
+      "sources": [
+        "SRC-018",
+        "SRC-023"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-13",
+      "section": "Отказы и восстановление",
+      "statement": "Revision пришла не по порядку или ниже применённой → hold или запрос пропуска; проекция не откатывается",
+      "sources": [
+        "SRC-005",
+        "SRC-023"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-14",
+      "section": "Отказы и восстановление",
+      "statement": "Старый исполнитель проснулся после cutover → dispatch admission проверяет действующий fence; уже отправленный запрос сверяется до любой замены",
+      "sources": [
+        "SRC-005"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-15",
+      "section": "Отказы и восстановление",
+      "statement": "Восстановление из backup или клон → профиль quarantine: новые отправки, replay и замены выключены до сверки inventory провайдера и внешнего допуска активного writer. Скопированная epoch — не fence; недоказуемая полнота → постоянный `recoveryRequired`",
+      "sources": [
+        "SRC-005",
+        "SRC-018",
+        "SRC-044"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-16",
+      "section": "Отказы и восстановление",
+      "statement": "Ключи, tombstones, frozen bindings и lookup хранятся на горизонте retry, refund, backup и позднего callback; затем namespace закрывается (`expired` / `recovery-required`). Числовые горизонты не выбраны — вопрос владельцу и deployment",
+      "sources": [
+        "SRC-005",
+        "SRC-044"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-17",
+      "section": "Отказы и восстановление",
+      "statement": "Устаревшая попытка не уничтожает полученное внешнее evidence: custody evidence раньше fenced transition",
+      "sources": [
+        "SRC-023",
+        "SRC-037"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-18",
+      "section": "Отказы и восстановление",
+      "statement": "Несовпадение суммы или валюты у провайдера, отсутствующая сумма при partial capture → typed discrepancy или quarantine, а не успех на всю сумму",
+      "sources": [
+        "SRC-006",
+        "SRC-018",
+        "SRC-037"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-19",
+      "section": "Отказы и восстановление",
+      "statement": "Повтор оплаты не запускает collection снова; cancellation generation или tombstone хоста закрывает будущий сбор по компоненту",
+      "sources": [
+        "SRC-003",
+        "SRC-012"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-20",
+      "section": "Отказы и восстановление",
+      "statement": "Потерян ответ allocation Billium → восстановление по receipt или query, без PSP-списания",
+      "sources": [
+        "SRC-006"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-21",
+      "section": "Отказы и восстановление",
+      "statement": "Поздний usage-факт после выставленного или закрытого периода → прослеживаемый adjustment по policy; исходный invoice сохраняется, тихого перерасчёта нет",
+      "sources": [
+        "SRC-021",
+        "SRC-034"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-22",
+      "section": "Отказы и восстановление",
+      "statement": "Новый потребитель feed после prune outbox или нарушение retention floor → bootstrap (snapshot + committed cursor + tail) или явный rebootstrap. Историческая allocation компонентов не восстанавливается из текущих цен",
+      "sources": [
+        "SRC-005",
+        "SRC-023"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-23",
+      "section": "Отказы и восстановление",
+      "statement": "Источник восстановлен ниже применённой получателем revision → partition `recoveryRequired`, дублирующего экономического эффекта нет",
+      "sources": [
+        "SRC-018",
+        "SRC-023"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-24",
+      "section": "Отказы и восстановление",
+      "statement": "Сбой фискализации или provisioning не стирает факт оплаты; unknown фискального результата → запрос исходного; ручная сверка вместо автоматической повторной отправки",
+      "sources": [
+        "SRC-014",
+        "SRC-024",
+        "SRC-025"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-25",
+      "section": "Отказы и восстановление",
+      "statement": "Отсутствие записи после restore — не доказательство свежего намерения: старый ключ с неизвестным namespace → `recoveryRequired` / `expiredNamespace`, отправки нет",
+      "sources": [
+        "SRC-044"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-26",
+      "section": "Отказы и восстановление",
+      "statement": "Повторный callback или повторная доставка исхода не порождает повторный fulfilment: исход несёт `operationRef` + version, получатель дедуплицирует; успешная доставка — не доказательство выданного grant",
+      "sources": [
+        "SRC-054",
+        "SRC-099"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-27",
+      "section": "Отказы и восстановление",
+      "statement": "Отмена соглашения не откатывает завершённую денежную операцию, refund не равен revoke прав; сбой provisioning не переписывает исход оплаты, компенсация или refund — отдельная команда",
+      "sources": [
+        "SRC-080",
+        "SRC-099"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-28",
+      "section": "Отказы и восстановление",
+      "statement": "Смена writer при миграции legacy-биллинга: явный cutoff и authority binding, остановка старых admissions, drain/reconcile незавершённых операций, snapshot + post-cutoff факты. Независимые dual writes запрещены; неудачный импорт не перезапускает старый writer без обратного handover",
+      "sources": [
+        "SRC-165"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-29",
+      "section": "Отказы и восстановление",
+      "statement": "Схема меняется по expand/contract: старые и новые workers работают одновременно без потери journal; constraints вводятся `NOT VALID` с последующей проверкой; статусы — text с CHECK, не enum БД; down-миграции для денежных фактов не обещаются, откат кода не удаляет бизнес-факты",
+      "sources": [
+        "SRC-022"
+      ]
+    },
+    {
+      "id": "REQ-FAIL-30",
+      "section": "Отказы и восстановление",
+      "statement": "Очередь outbox отделена от журнала фактов: доставленное удаляется из очереди только выше retention floor, а revisions операций, provider evidence, inbox и receipts хранятся append-only до горизонта REQ-FAIL-16",
+      "sources": [
+        "SRC-022"
+      ]
+    },
+    {
+      "id": "REQ-ACC-01",
+      "section": "Приёмочные сценарии",
+      "statement": "В сценариях пилота PB-01…PB-24 Billium проверяет удалённое исполнение (PB-02, PB-10), переходы (PB-12, PB-13, PB-21) и взаимодействие в обоих профилях. В PB-01 денежную операцию исполняет встроенный в систему розничных заказов компонент.",
+      "sources": [
+        "SRC-005"
+      ]
+    },
+    {
+      "id": "REQ-ACC-02",
+      "section": "Приёмочные сценарии",
+      "statement": "PF-01…PF-14: PF-12 (атомарный идемпотентный inbox и allocation Billium), PF-13 (snapshot + tail), PF-14 (committed cursor и lineage restore) — сторона получателя; PF-01…PF-11 применяются к Billium execution как исполнителю",
+      "sources": [
+        "SRC-018"
+      ]
+    },
+    {
+      "id": "REQ-ACC-03",
+      "section": "Приёмочные сценарии",
+      "statement": "PE-01…PE-09 паспорта исполнения применяются к Billium execution в профилях, где он исполнитель",
+      "sources": [
+        "SRC-006"
+      ]
+    },
+    {
+      "id": "REQ-ACC-04",
+      "section": "Приёмочные сценарии",
+      "statement": "Сценарии MG-01…MG-12 для продукта с наградами проверяют денежную часть подписки в Billium. Она включает предусмотренное расписанием начисление, его финансирование, денежную корректировку и частичный возврат после потребления.",
+      "sources": [
+        "SRC-015",
+        "SRC-018"
+      ]
+    },
+    {
+      "id": "REQ-ACC-05",
+      "section": "Приёмочные сценарии",
+      "statement": "FD-01…FD-10 и FD-G01…FD-G07: сторона Billium — юридический номер и статус, рендер и доставка, фискализация через исполнителя",
+      "sources": [
+        "SRC-024"
+      ]
+    },
+    {
+      "id": "REQ-ACC-06",
+      "section": "Приёмочные сценарии",
+      "statement": "SB-01…SB-10 и SB-G01…SB-G06: сторона Billium — денежная allocation компонентов bundle и credit notes; payables вне Billium",
+      "sources": [
+        "SRC-030"
+      ]
+    },
+    {
+      "id": "REQ-ACC-07",
+      "section": "Приёмочные сценарии",
+      "statement": "Сценарии EC-01…EC-12 для платного предложения с внутренними единицами потребления проверяют в Billium только расчёты деньгами. Остаток и списание единиц проверяет продукт, которому принадлежит их регистр.",
+      "sources": [
+        "SRC-038"
+      ]
+    },
+    {
+      "id": "REQ-ACC-08",
+      "section": "Приёмочные сценарии",
+      "statement": "Сценарии соглашения: годовая оплата + 12 месячных grant occurrences, повтор или переупорядочивание funding, две revisions одного occurrence, refund компонента с точным округлением, чужие ссылки seller, restore tombstone",
+      "sources": [
+        "SRC-012"
+      ]
+    },
+    {
+      "id": "REQ-ACC-09",
+      "section": "Приёмочные сценарии",
+      "statement": "Usage-сценарии со стороной Billium: поздний факт после выставленного invoice; тот же период в двух revisions расписания",
+      "sources": [
+        "SRC-034"
+      ]
+    },
+    {
+      "id": "REQ-ACC-10",
+      "section": "Приёмочные сценарии",
+      "statement": "Примеры сохранения денег — fixtures: invoice с частичными оплатами, refund после расчёта, prepaid-баланс",
+      "sources": [
+        "SRC-001",
+        "SRC-020"
+      ]
+    },
+    {
+      "id": "REQ-ACC-11",
+      "section": "Приёмочные сценарии",
+      "statement": "Конкурентность доказывается N-процессными тестами на PostgreSQL",
+      "sources": [
+        "SRC-041"
+      ]
+    },
+    {
+      "id": "REQ-ACC-12",
+      "section": "Приёмочные сценарии",
+      "statement": "До effect-capable remote-профиля проходят drills restore, clone и lost response; повтор при смене runtime, retention или custody",
+      "sources": [
+        "SRC-005"
+      ]
+    },
+    {
+      "id": "REQ-ACC-13",
+      "section": "Приёмочные сценарии",
+      "statement": "Денежные fixtures: точность валют (RUB 2, JPY 0, KWD 3 по выбранному реестру), границы int64, round trip > 2^53, распределение одной minor unit на трёх получателей со стабильным остатком, отказ на неизвестной схеме",
+      "sources": [
+        "SRC-029",
+        "SRC-045"
+      ]
+    },
+    {
+      "id": "REQ-ACC-14",
+      "section": "Приёмочные сценарии",
+      "statement": "Цепочка трассировки приёмки: инвариант → граница команды и хранения → инъекция сбоя → durable receipt или query → наблюдаемый исход. Прочитанный тест или документация провайдера — не пройденная приёмка",
+      "sources": [
+        "SRC-018"
+      ]
+    },
+    {
+      "id": "REQ-ACC-15",
+      "section": "Приёмочные сценарии",
+      "statement": "Гоняются только затронутые тесты; мутации и нагрузка — отдельными задачами; проваленная или пропущенная проверка не зелёная",
+      "sources": [
+        "SRC-041"
+      ]
+    },
+    {
+      "id": "REQ-ACC-16",
+      "section": "Приёмочные сценарии",
+      "statement": "Перед релизом — consumer install smoke из артефактов",
+      "sources": [
+        "SRC-041"
+      ]
+    },
+    {
+      "id": "REQ-ACC-17",
+      "section": "Приёмочные сценарии",
+      "statement": "Приёмка моста: conformance fixtures обеих сторон плюс сценарии duplicate, lost response и out-of-order",
+      "sources": [
+        "SRC-013"
+      ]
+    },
+    {
+      "id": "REQ-ACC-18",
+      "section": "Приёмочные сценарии",
+      "statement": "Результаты test double хранятся отдельно от реального runtime; conformance double не доказывает готовность реального Billium или PSP",
+      "sources": [
+        "SRC-005"
+      ]
+    },
+    {
+      "id": "REQ-ACC-19",
+      "section": "Приёмочные сценарии",
+      "statement": "Приёмка границ Billium включает S-01 (тайм-аут платёжного провайдера и два поздних уведомления без повторного списания), S-02 (подтверждённая оплата при сбое предоставления ресурса), S-04 (частичная отмена пакета без переоценки выставленного счёта), S-05 (однократный импорт в учёт покупателя) и S-14 (повторная доставка уведомления об оплаченном счёте).",
+      "sources": [
+        "SRC-099"
+      ]
+    },
+    {
+      "id": "REQ-ACC-20",
+      "section": "Приёмочные сценарии",
+      "statement": "MG со стороны Billium: MG-01 (потерян ответ — исходный receipt, без лишних денег), MG-02 (тот же ключ с иной ценой/периодом — conflict до записи), MG-03 (годовое покрытие + 12 слотов — funding replay не повторяет obligation), MG-08 (proration по исходным условиям цены), MG-10 (частичный refund — точная денежная коррекция компонента, без процента), MG-11 (replay импорта legacy без сгенерированных provider ID)",
+      "sources": [
+        "SRC-165"
+      ]
+    },
+    {
+      "id": "REQ-ACC-21",
+      "section": "Приёмочные сценарии",
+      "statement": "FD со стороны Billium: FD-01 (без смешения SaaS и гостевых продаж), FD-02 (тот же ключ/digest — исходный receipt, иной seller/body — conflict), FD-06 (независимые исходы оплаты и фискала), FD-07 (номер invoice не меняется при смене шаблона и повторном рендере), FD-09 (cancel/correction/refund со связанным receipt), FD-10 (restore/clone не воскрешает удалённое и не повторяет отправку)",
+      "sources": [
+        "SRC-208"
+      ]
+    },
+    {
+      "id": "REQ-ACC-22",
+      "section": "Приёмочные сценарии",
+      "statement": "EC со стороны Billium: EC-11 (usage сверх резерва или после закрытого invoice — факт в исходном периоде, явная доплата/долг/discrepancy, без переноса в новый период), EC-12 (restore и ревизия цены не меняют исходный quote и не повторяют consume)",
+      "sources": [
+        "SRC-215"
+      ]
+    },
+    {
+      "id": "REQ-ACC-23",
+      "section": "Приёмочные сценарии",
+      "statement": "SB со стороны Billium: SB-02 (неизвестная policy блокирует денежный эффект, нулевое обязательство не выдумывается), SB-07 (bundle из двух компонентов — точная allocation, налог, округление, lineage), SB-09 (частичная отмена отдельна от потреблённой квоты и позднего usage)",
+      "sources": [
+        "SRC-221"
+      ]
+    },
+    {
+      "id": "REQ-ACC-24",
+      "section": "Приёмочные сценарии",
+      "statement": "Любой adopt- или hybrid-кандидат на внешнем компоненте проходит записанную проверку до spike: лицензия и edition-gates на release tag, embedded без сервера (или его ненужность), single writer; без неё adopt не выбирается",
+      "sources": [
+        "SRC-017",
+        "SRC-022"
+      ]
+    },
+    {
+      "id": "REQ-NBR-01",
+      "section": "Требования к соседям",
+      "statement": "Адаптер в репозитории системы розничных заказов реализует `PaymentExecution` через `billium-contracts`. У адаптера нет собственных бизнес-таблиц, SDK провайдера, планировщика повторов или логики переходов между состояниями возврата.",
+      "sources": [
+        "SRC-002",
+        "SRC-005",
+        "SRC-009"
+      ]
+    },
+    {
+      "id": "REQ-NBR-02",
+      "section": "Требования к соседям",
+      "statement": "До отправки удалённому исполнителю система розничных заказов в одной транзакции сохраняет намерение, `operationRef`, ключ команды, неизменяемое тело запроса, профиль и эпоху маршрутизации, а также запись в outbox. При получении результата система идемпотентно применяет его ревизию к своей проекции.",
+      "sources": [
+        "SRC-005"
+      ]
+    },
+    {
+      "id": "REQ-NBR-03",
+      "section": "Требования к соседям",
+      "statement": "При локальном исполнении система розничных заказов атомарно публикует наблюдение о каждом существенном изменении денежных сумм и сведения о расхождениях. Для распределения платежей в Billium она предоставляет курсор зафиксированных записей и операции `operationSnapshot`, `readObservations`, `beginBootstrap`, `readBootstrap`, `receiverProgress`.",
+      "sources": [
+        "SRC-006",
+        "SRC-018",
+        "SRC-023"
+      ]
+    },
+    {
+      "id": "REQ-NBR-04",
+      "section": "Требования к соседям",
+      "statement": "Платёжный драйвер предоставляет операции без собственного состояния (`initiate`, `find`, `refund`, `findRefund`, `verifyCallback`, `capabilities`), поддерживает MoneyWire и `ReceiptPayload` и указывает доступные способы восстановления с типизированными результатами. Контракт проверяют на успешной оплате, отказе, тайм-ауте с неизвестным исходом, повторном уведомлении и частичном возврате. Секреты хранятся на сервере. Несовместимый драйвер отклоняют до первой отправки.",
+      "sources": [
+        "SRC-002",
+        "SRC-018",
+        "SRC-037"
+      ]
+    },
+    {
+      "id": "REQ-NBR-05",
+      "section": "Требования к соседям",
+      "statement": "Для облачных касс слой драйверов предоставляет отдельный контракт регистрации и поиска чека с операциями `registerReceipt` и `findReceipt`.",
+      "sources": [
+        "SRC-002",
+        "SRC-009"
+      ]
+    },
+    {
+      "id": "REQ-NBR-06",
+      "section": "Требования к соседям",
+      "statement": "Координатор покупки в приложении-хосте сохраняет принятую неизменяемую ревизию соглашения и состав покупки, ведёт поколения отмены и отметки об удалении, управляет выдачей прав и предоставлением ресурсов. Хост определяет продавца, среду, установку и полномочия вызывающей стороны до отправки команды.",
+      "sources": [
+        "SRC-005",
+        "SRC-006",
+        "SRC-012"
+      ]
+    },
+    {
+      "id": "REQ-NBR-07",
+      "section": "Требования к соседям",
+      "statement": "Сервис тарифов и прав ведёт `PlanVersion` и отдельные случаи предоставления прав без зависимости от Billium. После оплаты предусмотренного расписанием периода право выдаёт хост.",
+      "sources": [
+        "SRC-002",
+        "SRC-009",
+        "SRC-013"
+      ]
+    },
+    {
+      "id": "REQ-NBR-08",
+      "section": "Требования к соседям",
+      "statement": "Источники данных об использовании, в том числе средства учёта вызовов языковых моделей и прикладные счётчики, передают нормализованные факты. У факта есть стабильный идентификатор и явно заданный смысл метрики. Исправление содержит ссылку на исходный факт.",
+      "sources": [
+        "SRC-013",
+        "SRC-018",
+        "SRC-034"
+      ]
+    },
+    {
+      "id": "REQ-NBR-09",
+      "section": "Требования к соседям",
+      "statement": "Владелец бухгалтерской книги определяет, как сопоставлять факты с записями книги, и выполняет проводку. Billium передаёт факты через учётный адаптер без прямой записи в книгу.",
+      "sources": [
+        "SRC-002",
+        "SRC-019",
+        "SRC-029"
+      ]
+    },
+    {
+      "id": "REQ-NBR-10",
+      "section": "Требования к соседям",
+      "statement": "Лицензию на оплаченный период активирует хост через свой сервис лицензирования. Billium учитывает оплату.",
+      "sources": [
+        "SRC-002",
+        "SRC-013"
+      ]
+    },
+    {
+      "id": "REQ-NBR-11",
+      "section": "Требования к соседям",
+      "statement": "При переносе денежных данных адаптеры сохраняют прежние идентификаторы и историю операций. Учёт наград остаётся в продукте с программой наград, учёт внутренних единиц потребления — в продукте, который их выпускает.",
+      "sources": [
+        "SRC-002",
+        "SRC-009",
+        "SRC-015",
+        "SRC-038"
+      ]
+    },
+    {
+      "id": "REQ-NBR-12",
+      "section": "Требования к соседям",
+      "statement": "Каждая среда исполнения использует свой денежный тип. В Dart его задаёт контракт среды исполнения, в PHP обязательна точная арифметика. Обе реализации проходят общие контрольные примеры MoneyWire.",
+      "sources": [
+        "SRC-002",
+        "SRC-019",
+        "SRC-041"
+      ]
+    },
+    {
+      "id": "REQ-NBR-13",
+      "section": "Требования к соседям",
+      "statement": "Сторона, отвечающая за юридические данные и учёт продавца, передаёт в Billium его профиль, налоговый режим и фискальные настройки.",
+      "sources": [
+        "SRC-009",
+        "SRC-024"
+      ]
+    },
+    {
+      "id": "REQ-NBR-14",
+      "section": "Требования к соседям",
+      "statement": "Billium принимает решение о полномочиях через собственный порт авторизации. Адаптер службы авторизации подключает хост.",
+      "sources": [
+        "SRC-016"
+      ]
+    },
+    {
+      "id": "REQ-NBR-15",
+      "section": "Требования к соседям",
+      "statement": "Готовый документ при необходимости сохраняют в отдельном хранилище документов или в хранилище хоста. Удалением объектов управляет хранилище независимо от компонента рендеринга.",
+      "sources": [
+        "SRC-024"
+      ]
+    },
+    {
+      "id": "REQ-NBR-16",
+      "section": "Требования к соседям",
+      "statement": "При переносе денежных данных из продуктов с наградами или внутренними единицами потребления адаптер не восстанавливает из изменяемого плана фактическую цену, валюту, финансирование или периоды начислений: в исходной модели этих сведений нет. Цена в документации не подтверждает оплаченную `PriceVersion`. Покрытие, оплату и идентификатор провайдера переносят только при наличии исходных данных. Исторические строки повторно не начисляют, неполную историю помечают как `legacy-unanchored`.",
+      "sources": [
+        "SRC-110",
+        "SRC-140",
+        "SRC-165",
+        "SRC-215"
+      ]
+    },
+    {
+      "id": "REQ-OUT-01",
+      "section": "Вне границ",
+      "statement": "Сервис тарифов и прав управляет правами доступа, квотами и составом прав по тарифному плану. Денежная версия цены относится к Billium.",
+      "sources": [
+        "SRC-002",
+        "SRC-016"
+      ]
+    },
+    {
+      "id": "REQ-OUT-02",
+      "section": "Вне границ",
+      "statement": "Координатор в приложении-хосте управляет последовательностью шагов покупки по соглашению.",
+      "sources": [
+        "SRC-002",
+        "SRC-012"
+      ]
+    },
+    {
+      "id": "REQ-OUT-03",
+      "section": "Вне границ",
+      "statement": "Корзиной, розничным заказом, розничными ценами и акциями управляет система заказов. Billium принимает зафиксированные условия заказа без переоценки.",
+      "sources": [
+        "SRC-002",
+        "SRC-025"
+      ]
+    },
+    {
+      "id": "REQ-OUT-04",
+      "section": "Вне границ",
+      "statement": "Главную книгу компании и двойную запись ведёт бухгалтерская система. Billium ограничивает свой регистр обязательствами и распределением оплат. Вопрос о главной книге внутри Billium можно рассматривать только для подтверждённого потребителя.",
+      "sources": [
+        "SRC-002",
+        "SRC-009",
+        "SRC-020"
+      ]
+    },
+    {
+      "id": "REQ-OUT-05",
+      "section": "Вне границ",
+      "statement": "Внутренние единицы потребления учитывает продукт, который их выпускает. Награды учитывает продукт с программой наград. Общего кошелька для этих остатков в Billium нет.",
+      "sources": [
+        "SRC-002",
+        "SRC-009",
+        "SRC-034"
+      ]
+    },
+    {
+      "id": "REQ-OUT-06",
+      "section": "Вне границ",
+      "statement": "Интеграции с платёжными провайдерами и кассами реализуются во внешних драйверах. Billium использует их контракты.",
+      "sources": [
+        "SRC-002",
+        "SRC-009"
+      ]
+    },
+    {
+      "id": "REQ-OUT-07",
+      "section": "Вне границ",
+      "statement": "Лицензиями и их жизненным циклом управляет отдельный сервис лицензирования.",
+      "sources": [
+        "SRC-002",
+        "SRC-013"
+      ]
+    },
+    {
+      "id": "REQ-OUT-08",
+      "section": "Вне границ",
+      "statement": "Код адаптера между системой розничных заказов и Billium сопровождается в репозитории системы заказов.",
+      "sources": [
+        "SRC-009",
+        "SRC-013"
+      ]
+    },
+    {
+      "id": "REQ-OUT-09",
+      "section": "Вне границ",
+      "statement": "Выплаты правообладателям, кредиторские обязательства перед ними и роялти выходят за границы Billium. Выделение отдельного сервиса расчётов с правообладателями требует отдельного решения.",
+      "sources": [
+        "SRC-002",
+        "SRC-030"
+      ]
+    },
+    {
+      "id": "REQ-OUT-10",
+      "section": "Вне границ",
+      "statement": "Использование измеряют прикладные счётчики. Квоты резервирует сервис тарифов и прав. Billium не резервирует единицы потребления и не создаёт денежных начислений внутри операции списания единиц.",
+      "sources": [
+        "SRC-025",
+        "SRC-034"
+      ]
+    },
+    {
+      "id": "REQ-OUT-11",
+      "section": "Вне границ",
+      "statement": "Provisioning и fulfilment — хост продукта; сбой ресурса не меняет завершённую оплату",
+      "sources": [
+        "SRC-012",
+        "SRC-025"
+      ]
+    },
+    {
+      "id": "REQ-OUT-12",
+      "section": "Вне границ",
+      "statement": "Расчёты с гостями и фискализацию продаж в зале ведут ресторанная система и её фискальный модуль. Гостевой счёт не является выставленным через Billium счётом за программное обеспечение.",
+      "sources": [
+        "SRC-002"
+      ]
+    },
+    {
+      "id": "REQ-OUT-13",
+      "section": "Вне границ",
+      "statement": "Tenancy и изоляция, аутентификация, хранилище и очереди приходят от хоста",
+      "sources": [
+        "SRC-016"
+      ]
+    },
+    {
+      "id": "REQ-OUT-14",
+      "section": "Вне границ",
+      "statement": "Проект не создаёт универсальное платёжное или финансовое ядро, общий кошелёк, общий счётчик потребления или общий пакет для представления денег.",
+      "sources": [
+        "SRC-006",
+        "SRC-009",
+        "SRC-020"
+      ]
+    },
+    {
+      "id": "REQ-OUT-15",
+      "section": "Вне границ",
+      "statement": "Владелец подтверждает продавцов и их реквизиты, платность пакетов, налоговые и фискальные профили, первого платного потребителя, платёжного провайдера первого запуска и условия совместной продажи финансового и ресторанного ПО. Он также определяет валюты и цены.",
+      "sources": [
+        "SRC-002",
+        "SRC-009",
+        "SRC-016",
+        "SRC-031"
+      ]
+    },
+    {
+      "id": "REQ-OUT-16",
+      "section": "Вне границ",
+      "statement": "Billium не является глобальным налоговым движком: налоговый результат приходит snapshot-ом с policy/version ref от владельца правил по seller/product",
+      "sources": [
+        "SRC-057"
+      ]
+    },
+    {
+      "id": "REQ-OUT-17",
+      "section": "Вне границ",
+      "statement": "Продавец ПО выставляет счета за программное обеспечение. При покупке товара в магазине на сайте владельца расчёты с покупателем ведёт отдельный продавец. Для этих продаж различаются учётные данные платёжного провайдера, основание платежа и документы.",
+      "sources": [
+        "SRC-109"
+      ]
+    },
+    {
+      "id": "REQ-OUT-18",
+      "section": "Вне границ",
+      "statement": "Себестоимость провайдера (float cost telemetry), внутренние eval-нагрузки и отдельные provider-попытки не являются денежными фактами Billium: rating — только по принятым billable фактам и frozen `PriceVersion`",
+      "sources": [
+        "SRC-143",
+        "SRC-146",
+        "SRC-219"
+      ]
+    },
+    {
+      "id": "REQ-OUT-19",
+      "section": "Вне границ",
+      "statement": "Billium не управляет жизненным циклом ресурсов хоста: не регистрирует providers модулей, не запускает их миграции, не создаёт БД; платёжный или долговой статус сам не выбирает удаление ресурса — это отдельное право и policy хоста",
+      "sources": [
+        "SRC-054",
+        "SRC-203",
+        "SRC-205"
+      ]
+    }
+  ]
+}

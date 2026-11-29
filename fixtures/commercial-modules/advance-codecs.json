@@ -1,0 +1,19 @@
+{
+  "id": "commercial-modules/advance-codecs/1",
+  "owner": "contracts/rating",
+  "decision": "D56",
+  "layer": "wire-codec-only",
+  "cases": [
+    {
+      "base": "fixtures/vectors/rating/contracts/price-fixed.json",
+      "chargeTiming": "advance",
+      "quantityBasis": "fixed"
+    },
+    {
+      "base": "fixtures/vectors/rating/contracts/price.json",
+      "chargeTiming": "advance",
+      "quantityBasis": "approved_snapshot"
+    }
+  ],
+  "expectation": "Кодек rating.price.v1 принимает предоплату при фиксированной цене или при утверждённом количестве. Сценарий проверяет только разбор контракта."
+}

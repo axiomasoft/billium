@@ -1,0 +1,23 @@
+{
+  "schema": "payment.execute.v1",
+  "commandKey": "afc2e214-3056-46d9-8be8-ed0aea1fbe69",
+  "installationRef": "billing-demo",
+  "environment": "test",
+  "sellerRef": "seller-42",
+  "operationRef": "payment-invoice-108",
+  "operationKind": "charge",
+  "source": {
+    "context": "invoicing",
+    "intentRef": "collect-invoice-108"
+  },
+  "executionProfile": "remote-billium",
+  "routingEpoch": 1,
+  "merchantAccountRef": "merchant-rub",
+  "money": {
+    "amount": "1490.00",
+    "currency": "RUB"
+  },
+  "bindingRevision": "merchant-rub/rev-3",
+  "requestedAt": "2026-12-01T10:00:00Z",
+  "digest": "sha256:92da7bd2b3cd9a646a591a8c175d1d945cbde038c1de3309a14094cc82ebbc29"
+}

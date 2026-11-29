@@ -1,0 +1,64 @@
+{
+  "zones": [
+    {
+      "id": "spec",
+      "paths": ["specs/**", "scripts/spec/**"],
+      "layers": ["lint", "derived", "conformance"]
+    },
+    {
+      "id": "fixtures",
+      "paths": ["fixtures/**"],
+      "layers": ["lint", "derived", "conformance"]
+    },
+    {
+      "id": "conformance",
+      "paths": ["conformance/**", "scripts/test/server-http.sh"],
+      "layers": ["conformance"]
+    },
+    {
+      "id": "php-contracts",
+      "paths": ["packages/contracts/**", "conformance/adapters/php/**", "docs/contracts/examples/**"],
+      "layers": ["php", "conformance"]
+    },
+    {
+      "id": "php-core",
+      "paths": ["packages/core/**", "packages/core/modules/**", "packages/core/database/**", "packages/core/config/**", "scripts/db/**", "scripts/lint/test-discovery.py", "scripts/lint/tests/**", "composer.json", "composer.lock", "packman.json", "phpstan.neon", "pint.json", "rector.php", "phpunit.xml", "tests/**"],
+      "layers": ["php", "conformance"]
+    },
+    {
+      "id": "php-server",
+      "paths": ["packages/server/**", "tests/minimal-host/server/**", "scripts/smoke/server-install.sh", "scripts/smoke/server-consumers.sh", "scripts/drills/server-restore.sh", "docs/operations/server.md", "docs/guide/server.md", "specs/server/server-readiness.json"],
+      "layers": ["derived", "php", "conformance"]
+    },
+    {
+      "id": "dart-contracts",
+      "paths": ["packages/contracts-dart/**", "conformance/adapters/dart/**", "docs/contracts/examples/**"],
+      "layers": ["dart", "conformance"]
+    },
+    {
+      "id": "php-derived",
+      "paths": ["packages/*/src/**", "packages/core/modules/*/src/**", "packman.json"],
+      "layers": ["derived"]
+    },
+    {
+      "id": "p9-integration",
+      "paths": [
+        "docs/import/**",
+        "docs/operations/integration-readiness.md",
+        "docs/contracts/external-import-v1.md",
+        "docs/contracts/consumer-contract-kit.md",
+        "conformance/integration-readiness.json",
+        "conformance/import/migration-drill-manifest.json",
+        "scripts/import/**",
+        "scripts/test/consumer-contract.sh",
+        "scripts/drills/integration-migration.sh"
+      ],
+      "layers": ["lint", "php", "conformance"]
+    },
+    {
+      "id": "toolchain",
+      "paths": ["docker/**", "compose.yaml", "scripts/ci.sh", "scripts/ci/**", ".github/**"],
+      "layers": ["lint", "derived", "php", "dart", "conformance"]
+    }
+  ]
+}

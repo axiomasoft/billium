@@ -1,0 +1,70 @@
+{
+  "schema": "usage.metric.v1",
+  "sellerRef": "seller-42",
+  "metricRef": "api-requests",
+  "metricVersion": "api-requests/2",
+  "unit": "call",
+  "quantityPrecision": "decimal_24_9/1",
+  "sourceSelection": {
+    "sources": [
+      "request-log"
+    ],
+    "filters": [
+      {
+        "field": "billable",
+        "operator": "equals",
+        "value": "true"
+      }
+    ]
+  },
+  "model": {
+    "id": "additive_sum",
+    "version": 1
+  },
+  "extraction": {
+    "kind": "decimal_field",
+    "field": "quantity"
+  },
+  "groupingDimensions": [
+    "region"
+  ],
+  "attributionPolicy": {
+    "id": "immutable_host_snapshot",
+    "version": 2,
+    "mappingRef": "mapping-api-108",
+    "attribution": {
+      "customerRef": "customer-108",
+      "billingAccountRef": "account-108",
+      "subjectRef": "workspace-108",
+      "componentRef": "api-requests",
+      "agreementRef": "agreement-108",
+      "agreementRevision": 1,
+      "attributionVersion": "host_snapshot/1",
+      "effectiveAt": "2026-12-01T00:00:00Z"
+    }
+  },
+  "effectiveCutoffPolicy": {
+    "id": "event_at",
+    "version": 1
+  },
+  "correctionPolicy": {
+    "id": "replace_same_fact_revision",
+    "version": 2,
+    "maxRevision": 3
+  },
+  "latePolicy": {
+    "id": "original_period_adjustment",
+    "version": 1
+  },
+  "finalityPolicy": {
+    "id": "source_watermark",
+    "version": 1
+  },
+  "billableStream": {
+    "mode": "normalized_net_billable",
+    "policy": "exclusive_commercial_basis/1",
+    "commercialBasisRef": "api-request-units",
+    "normalizationRef": "api-net-requests"
+  },
+  "digest": "sha256:899d11e379404483a466cb47fa2311995c1345dbd52d34f837cc91fcc91493c5"
+}
