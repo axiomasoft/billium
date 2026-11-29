@@ -6,8 +6,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 umask 077
 
 php_runner=()
-if command -v php8.4 >/dev/null 2>&1 || [[ -n "${PHP84_BIN:-}" ]]; then
-    php_runner=(bin/php84)
+if command -v php8.6 >/dev/null 2>&1 || [[ -n "${PHP86_BIN:-}" ]]; then
+    php_runner=(bin/php86)
 fi
 
 exec "${php_runner[@]}" python3 - "$@" <<'PY'
@@ -109,8 +109,8 @@ started = utc_now()
 probe = [
     "php", "-r",
     'require "tests/bootstrap.php"; '
-    'if (PHP_MAJOR_VERSION !== 8 || PHP_MINOR_VERSION !== 4) { '
-    'fwrite(STDERR, "PHP 8.4 required\n"); exit(1); } '
+    'if (PHP_VERSION_ID < 80600 || PHP_VERSION_ID >= 90000) { '
+    'fwrite(STDERR, "PHP 8.6 or newer in the PHP 8 series is required\n"); exit(1); } '
     'Billium\\Core\\Tests\\TestEnvironment::preflight(); '
     '$db = Billium\\Core\\Tests\\TestEnvironment::pdo(); '
     'echo json_encode(["php" => PHP_VERSION, "postgresql" => $db->getAttribute(PDO::ATTR_SERVER_VERSION)], JSON_THROW_ON_ERROR), PHP_EOL;',

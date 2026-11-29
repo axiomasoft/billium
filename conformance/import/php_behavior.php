@@ -34,7 +34,7 @@ require __DIR__.'/ImportBehaviorHost.php';
 
 /**
  * PHP sole-writer behavioral conformance runner for external.import.v1.
- * Evaluates IM-01..IM-17 against real PostgreSQL 16 and emits observed JSON outcomes for oracle comparison.
+ * Evaluates IM-01..IM-17 against real PostgreSQL 19 and emits observed JSON outcomes for oracle comparison.
  */
 final readonly class ImportBehaviorCorpusRunner
 {

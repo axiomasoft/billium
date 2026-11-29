@@ -130,7 +130,7 @@ def run_php(binary, consumer, document):
         "BILLIUM_MONOREPO_ROOT": str(ROOT),
     }
     env.pop("BILLIUM_ARCHIVE_ROOT", None)
-    result = subprocess.run([os.environ.get("PHP84_BIN", "php"), str(binary)], input=json.dumps(document).encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=consumer, env=env, check=False)
+    result = subprocess.run([os.environ.get("PHP86_BIN") or "php", str(binary)], input=json.dumps(document).encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=consumer, env=env, check=False)
     if result.returncode != 0:
         fail(result.stderr.decode()[-2000:])
     return json.loads(result.stdout)

@@ -78,7 +78,7 @@ final readonly class Readiness
                 return 'billium.server.database_incompatible';
             }
             $version = $database->scalar("SELECT current_setting('server_version_num')::integer", [], false);
-            if (! is_int($version) || $version < 160000) {
+            if (! is_int($version) || $version < 190000) {
                 return 'billium.server.database_incompatible';
             }
         } catch (InvalidArgumentException|PDOException) {
@@ -100,6 +100,7 @@ final readonly class Readiness
 
             return match ($finding->code) {
                 'billium.database.unavailable' => 'billium.server.database_unavailable',
+                'billium.database.incompatible' => 'billium.server.database_incompatible',
                 default => 'billium.server.modules_incompatible',
             };
         }

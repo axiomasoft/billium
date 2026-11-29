@@ -59,7 +59,7 @@
       "properties": {
         "php": {
           "type": "string",
-          "pattern": "^8\\.4\\."
+          "pattern": "^8\\.([4-9]|[1-9][0-9]+)\\."
         },
         "postgres": {
           "type": "string",

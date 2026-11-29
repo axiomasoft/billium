@@ -88,7 +88,7 @@ final readonly class LoopbackHost implements Authenticator, AuthorizationVerdict
 
     public const string SELLER = 'seller-a';
 
-    public const string NAMESPACE = 'source-a';
+    public const string DEFAULT_NAMESPACE = 'source-a';
 
     /** @var list<string> */
     public const array OPERATIONS = ['root-a', 'root-b', 'after-drain'];
@@ -132,7 +132,7 @@ final readonly class LoopbackHost implements Authenticator, AuthorizationVerdict
             }
         });
         $app->instance(CallerContext::class, new FixedCallerContext(new Caller(self::SELLER, 'test', self::INSTALLATION,
-            'fixture-host', ['remote-billium', 'embedded-commerz'], [self::NAMESPACE])));
+            'fixture-host', ['remote-billium', 'embedded-commerz'], [self::DEFAULT_NAMESPACE])));
         $app->make(Kernel::class)->bootstrap();
 
         if ($this->profile === 'execution') {
@@ -194,7 +194,7 @@ final readonly class LoopbackHost implements Authenticator, AuthorizationVerdict
         ), $sources);
 
         return new ExecutionContext(self::INSTALLATION, 'test', $seller, $principal->principalRef,
-            sourceAuthorities: $grants, intentOwnerNamespace: $seller === self::SELLER ? self::NAMESPACE : 'source-b',
+            sourceAuthorities: $grants, intentOwnerNamespace: $seller === self::SELLER ? self::DEFAULT_NAMESPACE : 'source-b',
             executionAuthorities: ['remote-billium']);
     }
 
@@ -327,7 +327,7 @@ final readonly class LoopbackHost implements Authenticator, AuthorizationVerdict
 
     public static function scope(): ExecutionScope
     {
-        return new ExecutionScope(self::INSTALLATION, self::SELLER, 'test', self::NAMESPACE);
+        return new ExecutionScope(self::INSTALLATION, self::SELLER, 'test', self::DEFAULT_NAMESPACE);
     }
 
     public static function database(Application $app, bool $owner = false): Connection
@@ -407,7 +407,7 @@ final readonly class LoopbackHost implements Authenticator, AuthorizationVerdict
     {
         // The P5 relay fixture authenticates the dispatch journal independently of the ledger database.
         $app->instance(CallerContext::class, new FixedCallerContext(new Caller(self::SELLER, 'test', self::INSTALLATION,
-            'fixture-host', ['remote-billium'], [self::NAMESPACE])));
+            'fixture-host', ['remote-billium'], [self::DEFAULT_NAMESPACE])));
         $path = $this->directory.'/provider.journal';
         $refs = self::database($app)->table('billium_outbox_command')->orderBy('id')->pluck('command_ref');
         foreach ($refs as $ref) {

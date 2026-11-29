@@ -104,7 +104,7 @@ final class BridgeHost implements Authenticator, AuthorizationVerdict, Financial
 
     public const string OTHER_SELLER = 'seller-b';
 
-    public const string NAMESPACE = 'source-a';
+    public const string DEFAULT_NAMESPACE = 'source-a';
 
     public const string OTHER_NAMESPACE = 'source-b';
 
@@ -146,7 +146,7 @@ final class BridgeHost implements Authenticator, AuthorizationVerdict, Financial
             self::INSTALLATION,
             'bridge-host',
             ['remote-billium', 'standalone-billium'],
-            [self::NAMESPACE],
+            [self::DEFAULT_NAMESPACE],
         );
     }
 
@@ -289,7 +289,7 @@ final class BridgeHost implements Authenticator, AuthorizationVerdict, Financial
         return $app->make(DatabaseManager::class)->connection($owner ? 'server_owner' : 'server_runtime');
     }
 
-    public static function scope(string $seller = self::SELLER, string $namespace = self::NAMESPACE): ExecutionScope
+    public static function scope(string $seller = self::SELLER, string $namespace = self::DEFAULT_NAMESPACE): ExecutionScope
     {
         return new ExecutionScope(self::INSTALLATION, $seller, 'test', $namespace);
     }
@@ -582,7 +582,7 @@ final class BridgeHost implements Authenticator, AuthorizationVerdict, Financial
     public function seedObligations(Application $app, string $seller, array $items): void
     {
         $prior = $this->caller;
-        $this->caller = new Caller($seller, 'test', self::INSTALLATION, 'bridge-ledger-seed', ['remote-billium', 'standalone-billium'], [$seller === self::SELLER ? self::NAMESPACE : self::OTHER_NAMESPACE]);
+        $this->caller = new Caller($seller, 'test', self::INSTALLATION, 'bridge-ledger-seed', ['remote-billium', 'standalone-billium'], [$seller === self::SELLER ? self::DEFAULT_NAMESPACE : self::OTHER_NAMESPACE]);
         try {
             $ledger = $app->make(Ledger::class);
             $account = new BillingAccountScope($seller, 'test', 'billing-main');
@@ -669,7 +669,7 @@ final class BridgeHost implements Authenticator, AuthorizationVerdict, Financial
             $seller,
             $principal->principalRef,
             sourceAuthorities: $grants,
-            intentOwnerNamespace: $seller === self::SELLER ? self::NAMESPACE : self::OTHER_NAMESPACE,
+            intentOwnerNamespace: $seller === self::SELLER ? self::DEFAULT_NAMESPACE : self::OTHER_NAMESPACE,
             executionAuthorities: ['remote-billium'],
         );
     }

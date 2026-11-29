@@ -45,7 +45,7 @@ _spec.loader.exec_module(check_report)
 
 
 def php_command(*args: Any) -> list[str]:
-    return [os.environ.get("PHP84_BIN", "php"), *map(str, args)]
+    return [os.environ.get("PHP86_BIN") or "php", *map(str, args)]
 
 
 def reserve_port() -> int:

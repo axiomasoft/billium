@@ -201,6 +201,16 @@ final readonly class BilliumCompatibilityDoctorCheck implements DoctorCheck
         try {
             $connection = $this->databases->connection($connectionName);
             $connection->getPdo();
+            if ($connection->getDriverName() === 'pgsql' && (int) $connection->getServerVersion() < 19) {
+                $findings[] = DoctorFinding::error(
+                    code: 'billium.database.incompatible',
+                    message: 'PostgreSQL 19 or newer is required.',
+                    remediation: 'Upgrade the configured PostgreSQL server to version 19 or newer.',
+                    evidence: ['connection' => $connectionName],
+                );
+
+                return null;
+            }
             $ran = $connection->getSchemaBuilder()->hasTable('migrations')
                 ? array_values(array_map(
                     static fn (mixed $value): string => is_string($value) || is_int($value) ? (string) $value : '',

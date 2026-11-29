@@ -10,9 +10,12 @@ use Billium\Core\Data\Modules\MigrationIdentity;
 use Billium\Core\Diagnostics\BilliumCompatibilityDoctorCheck;
 use Billium\Core\Internal\Modules\ModuleCatalog;
 use Illuminate\Config\Repository;
+use Illuminate\Database\DatabaseManager;
+use Illuminate\Database\PostgresConnection;
 use Packman\Doctor\Data\DoctorContext;
 use Packman\Doctor\Data\DoctorFinding;
 use Packman\Doctor\Enums\CheckStatus;
+use PDO;
 use PHPUnit\Framework\TestCase;
 
 final class BilliumCompatibilityDoctorCheckTest extends TestCase
@@ -114,6 +117,30 @@ final class BilliumCompatibilityDoctorCheckTest extends TestCase
         $findings = $this->check(self::config(), ports: true, checkpoints: false)->run(new DoctorContext);
 
         self::assertSame(['billium.modules.compatibility'], self::codes($findings));
+    }
+
+    public function test_doctor_rejects_postgresql_older_than_nineteen(): void
+    {
+        $pdo = $this->createStub(PDO::class);
+        $connection = $this->createMock(PostgresConnection::class);
+        $connection->method('getDriverName')->willReturn('pgsql');
+        $connection->method('getServerVersion')->willReturn('18.7');
+        $connection->method('getPdo')->willReturn($pdo);
+        $connection->expects($this->never())->method('getSchemaBuilder');
+        $databases = $this->createStub(DatabaseManager::class);
+        $databases->method('getDefaultConnection')->willReturn('pgsql');
+        $databases->method('getConnections')->willReturn([]);
+        $databases->method('connection')->willReturn($connection);
+        $check = new BilliumCompatibilityDoctorCheck(
+            new Repository(['app' => ['key' => self::KEY], 'billium' => self::config()]),
+            ModuleCatalog::packaged(),
+            databases: $databases,
+        );
+
+        $findings = $check->run(new DoctorContext(production: true));
+
+        self::assertSame(['billium.database.incompatible'], self::codes($findings));
+        self::assertSame(CheckStatus::Error, $findings[0]->status);
     }
 
     /** @return array<string, mixed> */

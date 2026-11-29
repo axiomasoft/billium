@@ -1,8 +1,8 @@
 # Среда разработки
 
-Вся проверка воспроизводимо идёт в Docker-образе `toolchain`: PHP 8.4, Composer, Dart SDK 3.13.5 и закреплённые
+Вся проверка воспроизводимо идёт в Docker-образе `toolchain`: PHP 8.6.0, Composer 2.11.3, Dart SDK 3.14.1, Python 3.15.2 и закреплённые
 инструменты Python (`docker/toolchain/requirements.txt`). `compose.yaml` запускает его с `UID:GID` пользователя
-хоста, поэтому созданные в контейнере файлы остаются вашими. В Compose также есть PostgreSQL 16 с раздельными ролями
+хоста, поэтому созданные в контейнере файлы остаются вашими. В Compose также есть PostgreSQL 19.0 с раздельными ролями
 владельца (фикстуры и миграции) и непривилегированной рабочей ролью; пароли — одноразовые тестовые значения.
 
 ## Первый запуск
@@ -38,7 +38,7 @@ docker compose run --rm toolchain bash scripts/smoke/consumer-install.sh php
 
 ## Тестовая база данных
 
-`scripts/db/preflight.php` падает, если нет pdo_pgsql, версия PostgreSQL ниже 16, у рабочей роли небезопасные права, нет
+`scripts/db/preflight.php` падает, если нет pdo_pgsql, версия PostgreSQL ниже 19, у рабочей роли небезопасные права, нет
 учётных данных владельца или рабочей роли, или имя базы не оканчивается на `_test`.
 
 `scripts/db/prepare-worker-template.php` мигрирует шаблонную базу `billium_worker_schema_test`. Воркер параллельного

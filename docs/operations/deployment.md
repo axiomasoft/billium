@@ -4,7 +4,7 @@
 
 ## Подключение к PostgreSQL
 
-Нужен PostgreSQL 16 или новее.
+Нужен PostgreSQL 19 или новее.
 
 ```php
 'pgsql' => [
@@ -29,7 +29,7 @@
 
 | Режим | Назначение | Требования |
 |:--- |:--- |:--- |
-| Прямое подключение к PostgreSQL 16+ (порт `5432`) | Обязательно для `packman:schema:migrate` и любого DDL | Опции выше. Базовые миграции создают таблицы с нуля; индекс на живой таблице строится через `OnlineDdl` с собственным `lock_timeout`. |
+| Прямое подключение к PostgreSQL 19+ (порт `5432`) | Обязательно для `packman:schema:migrate` и любого DDL | Опции выше. Базовые миграции создают таблицы с нуля; индекс на живой таблице строится через `OnlineDdl` с собственным `lock_timeout`. |
 | PgBouncer ≥ 1.21, `pool_mode = transaction` (порт `6432`) | Поддерживается для рабочего трафика | С `ATTR_DISABLE_PREPARES => true` настройка `max_prepared_statements` не нужна; с нативными prepare — `max_prepared_statements >= 200`. **Миграции через пулер не запускать.** |
 | PgBouncer < 1.21 | Только с `ATTR_DISABLE_PREPARES => true` | Старый PgBouncer не умеет отслеживать именованные prepared statements между серверными соединениями. |
 

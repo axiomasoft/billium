@@ -5,7 +5,7 @@
     "license": "proprietary",
     "version": "0.1.0",
     "require": {
-        "php": "^8.4",
+        "php": "^8.6",
         "axiomasoft/billium-contracts": "^0.1"
     },
     "autoload": {

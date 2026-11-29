@@ -84,7 +84,7 @@ billium.consumer.contract.report.v1`, `evidence_class = consumer-contract`) и �
 - `boundary = double` — `FaultInjectingPaymentDrivers` (`provider-double`) и `TransportFaultAdapter`
   (`transport-contract`), только для разработки. Не может дать `localRequiredSuiteComplete`, `externalReady` или
   `rolloutGatePassed`.
-- `boundary = loopback` — реальные PHP 8.4 + PostgreSQL + HTTP loopback-производитель + эталонный потребитель. Даёт
+- `boundary = loopback` — реальные PHP 8.6 + PostgreSQL 19 + HTTP loopback-производитель + эталонный потребитель. Даёт
   `localRequiredSuiteComplete = true`, когда проходят все `CT-01…CT-20`, оставляя `externalReady = false` и
   `rolloutGatePassed = false`.
 - `boundary = external-runtime` — прогон против независимого развёртывания потребителя (`--consumer-cmd`).

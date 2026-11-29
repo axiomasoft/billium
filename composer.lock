@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b0181f85ac1bffb10dee76ac5d4f10d8",
+    "content-hash": "d306b35a9e332de94c383af1d484742d",
     "packages": [
         {
             "name": "axiomasoft/billium-contracts",
@@ -12,19 +12,19 @@
             "dist": {
                 "type": "path",
                 "url": "packages/contracts",
-                "reference": "35067fb696e43983ea8d11241dbee4b1ebf905af"
+                "reference": "d0e36dce19d4b429d3ca36ce7a51148288696028"
             },
             "require": {
                 "axiomasoft/packman": "^0.1",
                 "brick/math": "~0.15.0 || ~0.16.0 || ~0.17.0 || ~0.18.0 || ~0.19.0 || ~0.20.0 || ^1.0",
                 "brick/money": "^0.15",
                 "ext-mbstring": "*",
-                "php": "^8.4"
+                "php": "^8.6"
             },
             "type": "library",
             "extra": {
                 "billium": {
-                    "spec_rev": "2026-10"
+                    "spec_rev": "2026-12"
                 },
                 "packman": {
                     "schema-version": 1,
@@ -62,7 +62,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/core",
-                "reference": "287dc8f2616c511615419919bc135b72dd16addc"
+                "reference": "9368e914b68efbfdf8a70dea4b9e63deddf9bde5"
             },
             "require": {
                 "axiomasoft/billium-contracts": "^0.1",
@@ -71,7 +71,7 @@
                 "axiomasoft/packman-schema": "^0.1.1",
                 "ext-pdo_pgsql": "*",
                 "laravel/framework": "^13.0",
-                "php": "^8.4"
+                "php": "^8.6"
             },
             "replace": {
                 "axiomasoft/billium-collection": "self.version",
@@ -6306,7 +6306,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/server",
-                "reference": "b8972fc5983de52705ea47b484a44df700002a7a"
+                "reference": "e02e6ffd7fd8681d018e30e7c716108a097a9f9e"
             },
             "require": {
                 "axiomasoft/billium-contracts": "^0.1",
@@ -6314,7 +6314,7 @@
                 "axiomasoft/billium-ledger": "^0.1",
                 "axiomasoft/packman": "^0.1.1",
                 "laravel/framework": "^13.0",
-                "php": "^8.4"
+                "php": "^8.6"
             },
             "suggest": {
                 "axiomasoft/billium-collection": "Core module for collection commands when enabled.",
@@ -6369,9 +6369,10 @@
             "dist": {
                 "type": "path",
                 "url": "packages/testkit",
-                "reference": "30d5324bf1365a967bdebc169d0d4035ac9ae44f"
+                "reference": "44019ec140f6b3f7b6968a765508adda98fd7919"
             },
             "require": {
+                "axiomasoft/billium-collection": "^0.1",
                 "axiomasoft/billium-contracts": "^0.1",
                 "axiomasoft/billium-core": "^0.1",
                 "axiomasoft/billium-documents": "^0.1",
@@ -6379,7 +6380,7 @@
                 "axiomasoft/billium-platform": "^0.1",
                 "axiomasoft/packman": "^0.1",
                 "laravel/framework": "^13.0",
-                "php": "^8.4"
+                "php": "^8.6"
             },
             "type": "library",
             "extra": {
@@ -6390,8 +6391,10 @@
                     "stability": "dev",
                     "owns": [
                         "Accounting",
+                        "Coordinator",
                         "Documents",
                         "Drivers",
+                        "Faults",
                         "Fiscal",
                         "Fixtures",
                         "Oracles",
@@ -9190,11 +9193,11 @@
         },
         {
             "name": "phpstan/phpstan",
-            "version": "2.3.5",
+            "version": "2.3.7",
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpstan/phpstan/zipball/645a1bd6bead15fc1b8474137467961d0fa30a79",
-                "reference": "645a1bd6bead15fc1b8474137467961d0fa30a79",
+                "url": "https://api.github.com/repos/phpstan/phpstan/zipball/90c91c2498849ab8cc4e873864bbf1cb2bf6ea12",
+                "reference": "90c91c2498849ab8cc4e873864bbf1cb2bf6ea12",
                 "shasum": ""
             },
             "require": {
@@ -9250,7 +9253,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-03T12:14:22+00:00"
+            "time": "2026-11-19T10:31:11+00:00",
+            "published-time": "2026-11-19T10:31:27+00:00"
         },
         {
             "name": "phpstan/phpstan-strict-rules",
@@ -11420,8 +11424,8 @@
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
-        "php": "^8.4"
+        "php": "^8.6"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }

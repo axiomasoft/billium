@@ -284,7 +284,7 @@ def signature(result: dict) -> dict:
 
 
 def php_command(*args: str) -> list[str]:
-    return [os.environ.get("PHP84_BIN", "php"), *args]
+    return [os.environ.get("PHP86_BIN") or "php", *args]
 
 
 def invoke(command: list[str], document: dict, cwd: Path, env: dict | None = None) -> dict:

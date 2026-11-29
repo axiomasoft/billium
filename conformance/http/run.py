@@ -135,7 +135,7 @@ def correlate(directory, inputs):
 
 
 def php_command(*args):
-    return [os.environ.get("PHP84_BIN", "php"), *map(str, args)]
+    return [os.environ.get("PHP86_BIN") or "php", *map(str, args)]
 
 
 class Stand:

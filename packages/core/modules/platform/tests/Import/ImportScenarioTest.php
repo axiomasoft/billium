@@ -37,7 +37,7 @@ use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Product-agnostic external import adversarial scenario & N-process concurrency matrix:
- * covers IM-01..IM-17 with real PostgreSQL 16 and the advisory barrier stand (no transaction wrappers).
+ * covers IM-01..IM-17 with real PostgreSQL 19 and the advisory barrier stand (no transaction wrappers).
  */
 #[Group('pg')]
 final class ImportScenarioTest extends PlatformTestCase

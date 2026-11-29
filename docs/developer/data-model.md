@@ -1,6 +1,6 @@
 # Модель данных
 
-Схема — PostgreSQL 16, 151 таблица в восьми потоках миграций модулей: `platform`, `ledger`, `usage`, `rating`,
+Схема — PostgreSQL 19, 151 таблица в восьми потоках миграций модулей: `platform`, `ledger`, `usage`, `rating`,
 `schedule`, `documents`, `execution` и `collection`. DDL — `packages/core/database/migrations/<поток>/`, реестр
 владения — `ownedTables` в [`specs/modules.json`](../../specs/modules.json). Как менять схему — [migrations.md](migrations.md).
 

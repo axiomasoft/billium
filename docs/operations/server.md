@@ -32,7 +32,7 @@ php artisan billium:server:metrics
 | `readiness` | Воркер прошёл проверку. Перед допуском и отправкой ядро ещё раз проверяет конкретную операцию, драйвер и полномочия. |
 | `composition_unavailable`, `modules_incompatible`, `modules_not_accepting` | Включённую композицию, применённые миграции, ключ подписи feed и жизненный цикл модулей. |
 | `auth_unavailable`, `limits_invalid` | Аутентификацию хоста, контекст инсталляции и продавца, допуск продавца, авторизацию и HTTP-лимиты. |
-| `database_unavailable`, `database_incompatible`, `database_role_invalid` | PostgreSQL 16+, доступный на запись primary и рабочую роль. Миграции применяются отдельной ролью владельца. |
+| `database_unavailable`, `database_incompatible`, `database_role_invalid` | PostgreSQL 19+, доступный на запись primary и рабочую роль. Миграции применяются отдельной ролью владельца. |
 | `session_quarantined` | Кэш токена процесса, поколения развёртывания и подключения, свидетельства активации и состояние сессии. |
 | `execution_ports_unavailable`, `outgoing_disabled`, `execution_unqualified` | Привязки полномочий, egress и драйверов, флаг исходящих вызовов, квалификацию драйвера и `ExecutionReadiness` хоста; точное совпадение замороженного драйвера, ревизии мерчанта, возможностей и покрытия действий. |
 

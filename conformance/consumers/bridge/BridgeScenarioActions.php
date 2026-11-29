@@ -135,7 +135,7 @@ final readonly class BridgeScenarioActions
     {
         $operation = (string) ($args['operation'] ?? 'root-a');
         $seller = (string) ($args['seller'] ?? BridgeHost::SELLER);
-        $namespace = $seller === BridgeHost::SELLER ? BridgeHost::NAMESPACE : BridgeHost::OTHER_NAMESPACE;
+        $namespace = $seller === BridgeHost::SELLER ? BridgeHost::DEFAULT_NAMESPACE : BridgeHost::OTHER_NAMESPACE;
         $mode = ResponseMode::from((string) ($args['mode'] ?? 'success'));
         $account = (string) ($args['account'] ?? 'account-a');
         $action = (string) ($args['action'] ?? 'dispatch');
@@ -189,7 +189,7 @@ final readonly class BridgeScenarioActions
             if (! $payload instanceof PaymentObservation) {
                 continue;
             }
-            $namespace = $payload->sellerRef === BridgeHost::SELLER ? BridgeHost::NAMESPACE : BridgeHost::OTHER_NAMESPACE;
+            $namespace = $payload->sellerRef === BridgeHost::SELLER ? BridgeHost::DEFAULT_NAMESPACE : BridgeHost::OTHER_NAMESPACE;
             $finScope = new FinancialScope($payload->installationRef, $payload->sellerRef, $payload->environment, $namespace, $payload->sourceAuthority);
             $message = [
                 'schema' => $row->command_schema,
@@ -215,7 +215,7 @@ final readonly class BridgeScenarioActions
             );
         }
 
-        $this->host->setCaller(new Caller(BridgeHost::SELLER, 'test', BridgeHost::INSTALLATION, 'bridge-relay', ['remote-billium'], [BridgeHost::NAMESPACE]));
+        $this->host->setCaller(new Caller(BridgeHost::SELLER, 'test', BridgeHost::INSTALLATION, 'bridge-relay', ['remote-billium'], [BridgeHost::DEFAULT_NAMESPACE]));
         $this->app->instance(IncomingCommandAuthenticator::class, new readonly class($grants) implements IncomingCommandAuthenticator
         {
             /** @param array<string, RuntimeSourceGrant> $grants */
@@ -225,7 +225,7 @@ final readonly class BridgeScenarioActions
             {
                 $payloadObj = is_object($message['payload']) ? $message['payload'] : (object) $message['payload'];
                 $seller = (string) ($payloadObj->sellerRef ?? BridgeHost::SELLER);
-                $ns = $seller === BridgeHost::SELLER ? BridgeHost::NAMESPACE : BridgeHost::OTHER_NAMESPACE;
+                $ns = $seller === BridgeHost::SELLER ? BridgeHost::DEFAULT_NAMESPACE : BridgeHost::OTHER_NAMESPACE;
                 $scope = new FinancialScope(BridgeHost::INSTALLATION, $seller, 'test', $ns, 'remote-billium');
                 $binding = FactualCommandBinding::digest($destinationRef, $message, $scope);
 
@@ -268,7 +268,7 @@ final readonly class BridgeScenarioActions
             ->whereIn('status', ['parked_dependency', 'parked_gap', 'ready'])
             ->update(['next_attempt_at' => new DateTimeImmutable('-1 second')]);
 
-        $this->host->setCaller(new Caller(BridgeHost::SELLER, 'test', BridgeHost::INSTALLATION, 'bridge-drainer', ['standalone-billium', 'remote-billium'], [BridgeHost::NAMESPACE]));
+        $this->host->setCaller(new Caller(BridgeHost::SELLER, 'test', BridgeHost::INSTALLATION, 'bridge-drainer', ['standalone-billium', 'remote-billium'], [BridgeHost::DEFAULT_NAMESPACE]));
         $partitions = $db->table('billium_feed_partition')->where('state', 'active')->pluck('id')->all();
         $console = $this->app->make(ConsoleKernel::class);
         if ($partitions === []) {
@@ -577,7 +577,7 @@ final readonly class BridgeScenarioActions
         $cursorSequence = (int) ($args['cursorSequence'] ?? 2);
         $authority = 'standalone-billium';
 
-        $this->host->setCaller(new Caller(BridgeHost::SELLER, 'test', BridgeHost::INSTALLATION, 'bridge-bootstrap', [$authority], [BridgeHost::NAMESPACE]));
+        $this->host->setCaller(new Caller(BridgeHost::SELLER, 'test', BridgeHost::INSTALLATION, 'bridge-bootstrap', [$authority], [BridgeHost::DEFAULT_NAMESPACE]));
         $codec = new Codec;
         $envelopeArr = [
             'schema' => 'payment.observation.v1',

@@ -373,8 +373,8 @@ final class TestEnvironment
             }
         } while (true);
 
-        if ((int) $runtime->query("SELECT current_setting('server_version_num')")->fetchColumn() < 160000) {
-            throw new RuntimeException('PostgreSQL 16 or newer is required');
+        if ((int) $runtime->query("SELECT current_setting('server_version_num')")->fetchColumn() < 190000) {
+            throw new RuntimeException('PostgreSQL 19 or newer is required');
         }
         if ($runtime->query('SELECT current_user')->fetchColumn() === $owner->query('SELECT current_user')->fetchColumn()) {
             throw new RuntimeException('Runtime and fixture owner must be different roles');

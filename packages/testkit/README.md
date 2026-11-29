@@ -11,7 +11,7 @@
 квалифицирует живого провайдера, fencing хоста в production или физическое восстановление PITR. Денежным состоянием
 по-прежнему владеет PHP-ядро; оракул не вызывает рабочий reducer для расчёта ожидаемых сумм.
 
-Запуск — в toolchain PHP 8.4+ с изолированной тестовой базой PostgreSQL:
+Запуск — в toolchain PHP 8.6+ с изолированной тестовой базой PostgreSQL:
 
 ```bash
 vendor/bin/pest packages/testkit/tests

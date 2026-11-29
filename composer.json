@@ -36,7 +36,7 @@
         }
     ],
     "require": {
-        "php": "^8.4",
+        "php": "^8.6",
         "axiomasoft/billium-contracts": "^0.1",
         "axiomasoft/billium-core": "^0.1",
         "axiomasoft/packman": "^0.1",
@@ -53,7 +53,7 @@
         "laravel/pint": "^1.32",
         "orchestra/testbench": "^11.3",
         "pestphp/pest": "^5.2",
-        "phpstan/phpstan": "^2.2.16 <2.3.6",
+        "phpstan/phpstan": "^2.3.7",
         "phpstan/phpstan-strict-rules": "^2.0.12",
         "rector/rector": "^2.6"
     },

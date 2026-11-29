@@ -147,7 +147,7 @@ def run_codec_slice(adapter: str, root: Path, schemas: Schemas, spec_dir: Path, 
 
 def run_php_behavior_slice(selected_ids: list[str], root: Path) -> tuple[list[dict[str, Any]], list[str], dict[str, Any]]:
     golden_matrix = load_golden_matrix()
-    php_bin = os.environ.get("PHP84_BIN", "php")
+    php_bin = os.environ.get("PHP86_BIN") or "php"
     cmd = [php_bin, str(HERE / "php_behavior.php"), *selected_ids]
     proc = subprocess.run(
         cmd,

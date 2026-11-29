@@ -157,7 +157,7 @@ bootstrapMode, snapshotSourceKey?, retentionPolicyRef}`.
 
 ## Изоляция контрактных пакетов
 
-- PHP (`packages/contracts`) зависит только от PHP 8.4, `ext-mbstring`, Packman и `brick/money`/`brick/math`;
+- PHP (`packages/contracts`) зависит только от PHP 8.6, `ext-mbstring`, Packman и `brick/money`/`brick/math`;
   не импортирует `Billium\Core`, `Billium\Server`, `Illuminate\*`, `PDO` и SDK провайдеров.
 - Dart (`packages/contracts-dart`) зависит только от `crypto`; не импортирует `dart:io`, `dart:ffi`, HTTP- и
   DB-клиенты и никогда не пишет денежное состояние.

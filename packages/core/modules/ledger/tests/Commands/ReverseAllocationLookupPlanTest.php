@@ -19,9 +19,14 @@ final class ReverseAllocationLookupPlanTest extends LedgerTestCase
 
     public function test_the_original_allocation_is_read_through_the_receipt_ref_index(): void
     {
-        $this->obligation('o1', 10000);
-        $this->payWith();
+        // Other allocations in the same seller scope make filtering by receipt selective.
+        $otherAllocations = 256;
+        $obligation = $this->obligation('o1', 10000 + $otherAllocations);
+        $payment = $this->payWith(captured: 10000 + $otherAllocations);
         $this->allocateFrom('a1', 'o1', '100.00')->orThrow();
+        for ($i = 1; $i <= $otherAllocations; $i++) {
+            $this->allocate($obligation, $payment, null, 1, 'plan-allocation-'.$i);
+        }
         $lookup = null;
         $this->application()->make(Dispatcher::class)->listen(QueryExecuted::class, static function (QueryExecuted $query) use (&$lookup): void {
             if ($lookup === null && str_contains($query->sql, '"a"."receipt_ref" = ?')) {
@@ -35,9 +40,7 @@ final class ReverseAllocationLookupPlanTest extends LedgerTestCase
         $owner = $this->owner();
         $owner->beginTransaction();
         try {
-            // The fixture table is tiny; forbidding the sequential scan shows whether a lookup index exists at all, and
-            // fresh statistics keep the planner from preferring an equally cheap seller-prefix walk of another index.
-            $owner->statement('ANALYZE billium_allocation');
+            $owner->statement('ANALYZE billium_allocation, billium_obligation');
             $owner->statement('SET LOCAL enable_seqscan = off');
             $explain = $owner->selectOne('EXPLAIN (FORMAT JSON) '.$lookup->sql, $lookup->bindings);
         } finally {

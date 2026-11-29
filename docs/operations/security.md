@@ -52,7 +52,7 @@
 ## Проверки
 
 ```bash
-# тесты безопасности и приватности (PostgreSQL 16)
+# тесты безопасности и приватности (PostgreSQL 19)
 docker compose run --rm -u 0:0 toolchain vendor/bin/pest --filter=BillingSecurity
 
 # цепочка поставки, лицензии и блокирующие условия релиза

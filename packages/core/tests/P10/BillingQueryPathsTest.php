@@ -234,7 +234,7 @@ final class BillingQueryPathsTest extends ExecutionTestCase
                     SELECT o.installation_ref, o.seller_ref, o.environment, o.intent_owner_namespace, o.source_context,
                            'plan-intent-' || n, 'capture', 'plan-op-' || n, o.root_operation_ref, o.economic_digest,
                            o.binding->>'canonicalizationVersion', o.binding, 100, o.currency, o.currency_exponent, 'plan-rcpt-' || n
-                    FROM public.billium_execution_operation o CROSS JOIN generate_series(1, 40) n WHERE o.operation_ref = 'root-a';
+                    FROM public.billium_execution_operation o CROSS JOIN generate_series(1, 400) n WHERE o.operation_ref = 'root-a';
                     INSERT INTO public.billium_execution_operation
                         (installation_ref, seller_ref, environment, operation_ref, root_operation_ref, kind, source_context, binding,
                          binding_digest, business_intent_ref, intent_owner_namespace, merchant_revision_ref, merchant_account_ref,
@@ -244,7 +244,7 @@ final class BillingQueryPathsTest extends ExecutionTestCase
                            o.source_context, o.binding, o.binding_digest, o.business_intent_ref, o.intent_owner_namespace,
                            o.merchant_revision_ref, o.merchant_account_ref, o.driver_id, o.driver_contract_version,
                            o.capability_digest, 100, o.currency, o.currency_exponent, 'admitted', 0, o.economic_digest, o.created_at
-                    FROM public.billium_execution_operation o CROSS JOIN generate_series(1, 40) n WHERE o.operation_ref = 'root-a';
+                    FROM public.billium_execution_operation o CROSS JOIN generate_series(1, 400) n WHERE o.operation_ref = 'root-a';
                     INSERT INTO public.billium_execution_attempt
                         (installation_ref, seller_ref, environment, attempt_ref, operation_ref, provider_reference, provider_id,
                          merchant_account_ref, request_digest)
@@ -279,7 +279,7 @@ final class BillingQueryPathsTest extends ExecutionTestCase
             );
             $this->assertIndexedPlan(
                 'SELECT id, attempt_ref FROM public.billium_execution_attempt WHERE installation_ref = ? AND environment = ? AND provider_id = ? AND merchant_account_ref = ? AND provider_reference = ? LIMIT 1',
-                [self::INSTALLATION, 'test', $providerId, 'account-a', 'prov-ref-plan-op-40'],
+                [self::INSTALLATION, 'test', $providerId, 'account-a', 'prov-ref-plan-op-400'],
                 ['billium_execution_provider_reference'],
             );
             $digest = self::text($this->value("SELECT business_identity_digest FROM public.billium_execution_business_binding WHERE business_intent_ref = 'intent-a' LIMIT 1"));

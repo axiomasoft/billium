@@ -24,8 +24,8 @@ done
 [[ "$scenario" == stale-snapshot-clone ]] || usage
 
 php_runner=()
-if command -v php8.4 >/dev/null 2>&1 || [[ -n "${PHP84_BIN:-}" ]]; then
-    php_runner=(bin/php84)
+if command -v php8.6 >/dev/null 2>&1 || [[ -n "${PHP86_BIN:-}" ]]; then
+    php_runner=(bin/php86)
 fi
 export PACKMAN_TEST_DESTRUCTIVE_OPT_IN=1
 exec "${php_runner[@]}" python3 - "$report" "$scenario" <<'PY'
@@ -67,8 +67,9 @@ if report.suffix != ".json":
 
 run = Path(tempfile.mkdtemp(prefix="server-restore-", dir=report.parent))
 php = subprocess.check_output(["php", "-r", "echo PHP_VERSION;"], text=True)
-if not php.startswith("8.4."):
-    sys.exit("server-restore: expected PHP 8.4")
+major, minor = map(int, php.split(".")[:2])
+if major != 8 or minor < 6:
+    sys.exit("server-restore: PHP 8.6 or newer in the PHP 8 series is required")
 
 started = utc_now()
 steps = []

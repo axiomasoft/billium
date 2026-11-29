@@ -31,7 +31,7 @@ flowchart LR
     changes --> lint[Layer lint] & derived[Layer derived] & dart[Layer dart] & toolchain[Toolchain image]
     changes --> quality["Quality ×3<br/>Pint · Rector · Packman contracts"]
     changes --> analyse["Analyse ×2<br/>composer validate · PHPStan"]
-    analyse --> unit["Unit ×2<br/>PHP 8.4 · 8.5, SQLite"]
+    analyse --> unit["Unit<br/>PHP 8.6, SQLite"]
     analyse --> pg["PostgreSQL ×8 шардов"]
     analyse --> serial[PostgreSQL serial]
     analyse --> smoke["Smoke ×2<br/>consumer · server install"]
@@ -47,7 +47,7 @@ flowchart LR
 | Quality | `php-pint`, `php-rector`, `php-contracts` | Стиль, рефакторинг и дрейф контрактов блокируют слияние, но не тесты. |
 | Workflow lint | actionlint, zizmor | Проверка самого workflow, закреплённых actions и прав. |
 | Layer lint / derived / dart | `ci.sh --layer …` | Проверки Python и Dart без базы данных. |
-| Unit | `php-unit` (Pest без группы `pg`, SQLite) | PHP 8.4 — поддерживаемая версия; PHP 8.5 заранее показывает будущие поломки. |
+| Unit | `php-unit` (Pest без группы `pg`, SQLite) | Проверяет PHP 8.6. Покрытие собирается с Xdebug. |
 | PostgreSQL shard 1–8 | `php-pg` с `BILLIUM_TEST_SHARD=i/8` | Тесты группы `pg` распределены по времени выполнения. |
 | PostgreSQL serial | `php-pg-serial` | Эти тесты читают горизонт транзакций всего кластера и должны идти одни. |
 | Smoke | `php-smoke-consumer`, `php-smoke-server` | Установка пакетов в пустые проекты. |
@@ -79,7 +79,7 @@ PACKMAN_TEST_DESTRUCTIVE_OPT_IN=1 PACKMAN_TEST_DB_PER_PROCESS=1 \
 таблицу счётчиков и самые медленные тесты (`scripts/ci/test-report.py`) и выгружает отчёты; задача `Test report`
 объединяет их.
 
-Покрытие (pcov, `BILLIUM_TEST_COVERAGE=1`) считается на push в `main` и при ручном запуске; в pull request оно
+Покрытие (Xdebug, `BILLIUM_TEST_COVERAGE=1`) считается на push в `main` и при ручном запуске; в pull request оно
 пропускается. `scripts/ci/merge-coverage.php` объединяет файлы `.cov` задач
 штатным merger-ом php-code-coverage. Артефакт `coverage` содержит `clover.xml` и HTML-отчёт, сводка показывает итоги
 по строкам, методам и классам.

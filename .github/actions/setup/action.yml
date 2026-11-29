@@ -7,10 +7,10 @@ description: >-
 inputs:
   php-version:
     description: PHP version; empty skips PHP and Composer.
-    default: "8.4"
+    default: "8.6"
   coverage:
-    description: Coverage driver for setup-php (none or pcov).
-    default: none
+    description: Enable Xdebug coverage for PHP tests.
+    default: "false"
   python:
     description: Install Python and the toolchain requirements.
     default: "false"
@@ -39,15 +39,44 @@ runs:
         fi
         git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$PACKMAN_REF" "$url" packman
 
+    - name: Install stable PHP 8.6
+      if: inputs.php-version == '8.6'
+      shell: bash
+      run: |
+        # setup-php 2.40.0 predates the PHP 8.6 stable release.
+        sudo add-apt-repository -y ppa:ondrej/php
+        sudo apt-get install -y --no-install-recommends \
+          php8.6-{cli,dev,bcmath,curl,gmp,intl,mbstring,pgsql,sqlite3,xml,zip}
+        php8.6 -r 'exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 6 && PHP_EXTRA_VERSION === "" ? 0 : 1);'
+
     - name: Set up PHP
       if: inputs.php-version != ''
       uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
       with:
         php-version: ${{ inputs.php-version }}
-        extensions: bcmath, intl, gmp, zip, pdo_pgsql, pdo_sqlite
+        extensions: bcmath, intl, gmp, mbstring, pcntl, zip, pdo_pgsql, pdo_sqlite
         ini-values: memory_limit=1G
-        coverage: ${{ inputs.coverage }}
-        tools: composer:v2
+        coverage: none
+        tools: composer:2.11.3
+
+    - name: Build Xdebug for PHP 8.6
+      if: inputs.php-version != '' && inputs.coverage == 'true'
+      shell: bash
+      run: |
+        # Xdebug 3.6 is the first release series with PHP 8.6 support.
+        source_dir="$(mktemp -d "$RUNNER_TEMP/xdebug.XXXXXX")"
+        cd "$source_dir"
+        curl --fail --silent --show-error --location --retry 3 \
+          https://xdebug.org/files/xdebug-3.6.0alpha1.tgz --output xdebug.tgz
+        echo '5f464dfbba2f2aec384f9a10cb42cbfb2b3c07274b70491c46080b707271fcde  xdebug.tgz' | sha256sum --check
+        tar -xzf xdebug.tgz --strip-components=1
+        phpize
+        ./configure --enable-xdebug --with-php-config="$(command -v php-config)"
+        make -j"$(nproc)"
+        sudo install -m 0644 modules/xdebug.so "$(php-config --extension-dir)/xdebug.so"
+        echo zend_extension=xdebug.so | sudo tee /etc/php/8.6/cli/conf.d/99-billium-xdebug.ini >/dev/null
+        XDEBUG_MODE=coverage php -r 'exit(extension_loaded("xdebug") && in_array("coverage", xdebug_info("mode"), true) ? 0 : 1);'
+        echo XDEBUG_MODE=coverage >> "$GITHUB_ENV"
 
     - name: Locate the Composer cache
       if: inputs.php-version != ''
@@ -73,7 +102,7 @@ runs:
       if: inputs.python == 'true'
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        python-version: "3.13"
+        python-version: "3.15.2"
         cache: pip
         cache-dependency-path: billium/docker/toolchain/requirements.txt
 
@@ -105,6 +134,16 @@ runs:
         path: ~/.pub-cache
         key: pub-${{ runner.os }}-${{ steps.dart-version.outputs.version }}-${{ hashFiles('billium/**/pubspec.yaml') }}
         restore-keys: pub-${{ runner.os }}-${{ steps.dart-version.outputs.version }}-
+
+    - name: Install PostgreSQL 19 client tools
+      if: inputs.postgres == 'true'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends postgresql-common
+        sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+        sudo apt-get install -y --no-install-recommends postgresql-client-19
+        echo /usr/lib/postgresql/19/bin >> "$GITHUB_PATH"
 
     - name: Start PostgreSQL
       if: inputs.postgres == 'true'

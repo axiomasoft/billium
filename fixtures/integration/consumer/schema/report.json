@@ -100,7 +100,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "php": { "type": "string", "pattern": "^8\\.4\\." },
+        "php": { "type": "string", "pattern": "^8\\.([4-9]|[1-9][0-9]+)\\." },
         "postgres": { "type": "string", "pattern": "^PostgreSQL (1[6-9]|[2-9][0-9])\\." }
       }
     },
