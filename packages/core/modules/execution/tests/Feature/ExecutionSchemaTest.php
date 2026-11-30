@@ -8,6 +8,7 @@ use Billium\Contracts\Data\Currency;
 use Billium\Contracts\Data\Money;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\ExecutionTestCase;
@@ -101,9 +102,9 @@ class ExecutionSchemaTest extends ExecutionTestCase
 
             return self::receipt();
         });
-        self::assertSame(31, $this->rows('pg_tables', "schemaname='public' AND tablename LIKE 'billium_execution_%'"));
+        self::assertSame(31, $this->rows('pg_tables', "schemaname='".BilliumSchema::current()."' AND tablename LIKE 'billium_execution_%'"));
         self::assertSame(1, $this->rows('migrations', "migration='2026_12_01_700001_create_billium_execution_runtime'"));
-        self::assertSame(1, $this->rows('pg_tables', "schemaname='public' AND tablename='billium_financial_session'"));
+        self::assertSame(1, $this->rows('pg_tables', "schemaname='".BilliumSchema::current()."' AND tablename='billium_financial_session'"));
     }
 
     public function test_store_uses_current_root_and_one_attempt_with_sql_scope_and_immutability_guards(): void

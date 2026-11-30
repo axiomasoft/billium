@@ -6,6 +6,7 @@ namespace Billium\Testkit\Restore;
 
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Data\Runtime\AccountCoverage;
 use Billium\Core\Data\Runtime\FinancialScope;
 use Billium\Core\Data\Runtime\NamespaceDisposition;
@@ -62,29 +63,29 @@ final readonly class RestoreCoverageInspector
         $this->retirement();
         $ticket = $this->retiredTicket->claims;
         $owned = ['installation_ref' => $scope->installationRef, 'seller_ref' => $scope->sellerRef, 'environment' => $scope->environment];
-        $operations = $db->table('billium_execution_operation')->where($owned)->where('intent_owner_namespace', $scope->intentOwnerNamespace)->where('merchant_account_ref', $account);
+        $operations = $db->table(BilliumSchema::qualify('billium_execution_operation'))->where($owned)->where('intent_owner_namespace', $scope->intentOwnerNamespace)->where('merchant_account_ref', $account);
         $provider = array_values(array_filter(new DurableJournal($this->path)->records(), static fn (object $r): bool => $r instanceof ProviderRecord && get_object_vars($r->request->binding->scope) === get_object_vars($scope) && $r->request->binding->merchantAccountRef === $account));
         if ($provider === [] || get_object_vars($scope) !== get_object_vars($ticket->scope)) {
             throw self::refused('Provider scope has no authenticated inventory');
         }
         foreach ($provider as $r) {
             $op = (clone $operations)->where('operation_ref', $r->request->permit->operationRef)->first();
-            $attempt = $db->table('billium_execution_attempt')->where($owned)->where('attempt_ref', $r->request->permit->attemptRef)->first();
+            $attempt = $db->table(BilliumSchema::qualify('billium_execution_attempt'))->where($owned)->where('attempt_ref', $r->request->permit->attemptRef)->first();
             if ($op === null || $op->binding_digest !== $this->binding($r) || $attempt === null || $attempt->provider_reference !== $r->request->providerReference
                 || $attempt->operation_ref !== $op->operation_ref || $attempt->request_digest !== $r->request->permit->immutableRequestDigest || $attempt->state !== 'succeeded') {
                 throw self::refused('Provider inventory contains an unresolved original identity');
             }
         }
-        if ($db->table('billium_execution_provider_work')->where($owned)->whereNotIn('state', ['processed'])->exists()) {
+        if ($db->table(BilliumSchema::qualify('billium_execution_provider_work'))->where($owned)->whereNotIn('state', ['processed'])->exists()) {
             throw self::refused('Raw provider custody awaits financial review');
         }
-        $report = $db->table('billium_execution_reconciliation_run')->where($owned)->where('run_ref', $this->run)->first();
+        $report = $db->table(BilliumSchema::qualify('billium_execution_reconciliation_run'))->where($owned)->where('run_ref', $this->run)->first();
         if ($report === null || $report->state !== 'complete' || $report->completeness_watermark === null || $report->inventory_digest === null
-            || $db->table('billium_execution_recon_item')->where('run_id', $report->id)->distinct()->count('operation_ref') !== count($provider)) {
+            || $db->table(BilliumSchema::qualify('billium_execution_recon_item'))->where('run_id', $report->id)->distinct()->count('operation_ref') !== count($provider)) {
             throw self::refused('Qualified paginated inventory is incomplete');
         }
-        $binding = $db->table('billium_execution_recon_binding')->where('run_id', $report->id)->sole();
-        $watermark = $db->table('billium_execution_recon_page')->where('run_id', $report->id)->whereNull('cursor_out')->value('complete_through');
+        $binding = $db->table(BilliumSchema::qualify('billium_execution_recon_binding'))->where('run_id', $report->id)->sole();
+        $watermark = $db->table(BilliumSchema::qualify('billium_execution_recon_page'))->where('run_id', $report->id)->whereNull('cursor_out')->value('complete_through');
         $through = new DateTimeImmutable(self::text($watermark));
         if ($report->merchant_account_ref !== $account || new DateTimeImmutable(self::text($report->recovery_horizon)) > $this->horizon
             || $binding->workflow !== 'inventory' || $binding->owner_namespace !== $scope->intentOwnerNamespace || $binding->source_authority !== $provider[0]->request->binding->executionProfile
@@ -93,7 +94,7 @@ final readonly class RestoreCoverageInspector
             || json_decode(self::text($report->unresolved), true, flags: JSON_THROW_ON_ERROR) !== []) {
             throw self::refused('Qualified inventory cannot attest the requested account, lineage and complete horizon');
         }
-        $commands = $db->table('billium_execution_observation_emission')->where($owned)->whereIn('operation_ref', (clone $operations)->select('operation_ref'))->pluck('command_ref')->all();
+        $commands = $db->table(BilliumSchema::qualify('billium_execution_observation_emission'))->where($owned)->whereIn('operation_ref', (clone $operations)->select('operation_ref'))->pluck('command_ref')->all();
         $receipts = [];
         foreach (new DurableJournal($this->path.'.receiver')->records() as $event) {
             if ($event instanceof JournalEvent && $event->kind === 'applied' && $event->data['database'] === $this->receiverDatabase && in_array($event->data['receipt'], $commands, true)) {
@@ -103,7 +104,7 @@ final readonly class RestoreCoverageInspector
         if (count($receipts) !== count($commands) || count($commands) !== count($provider)) {
             throw self::refused('The independent receiver has incomplete application receipts');
         }
-        $import = $db->table('billium_execution_original_identity_import')->where($owned)->where('intent_owner_namespace', $scope->intentOwnerNamespace)->sole();
+        $import = $db->table(BilliumSchema::qualify('billium_execution_original_identity_import'))->where($owned)->where('intent_owner_namespace', $scope->intentOwnerNamespace)->sole();
         $namespace = $provider[0]->request->capabilities->details->lookupNamespace;
         $selection = new FinancialScope($scope->installationRef, $scope->sellerRef, $scope->environment, $scope->intentOwnerNamespace, $provider[0]->request->binding->executionProfile);
 

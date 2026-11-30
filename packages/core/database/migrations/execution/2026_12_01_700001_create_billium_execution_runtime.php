@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -1191,6 +1192,31 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_merchant_credential_revision');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_admission_conflict');
         RuntimeGrants::grant('EXECUTE', 'FUNCTION billium_lock_execution_merchant_revision(p_ids bigint[], p_seller text, p_environment text, p_shared boolean)');
+
+        BilliumRls::groupA(DB::connection($this->getConnection()), [
+            'billium_execution_namespace',
+            'billium_execution_capability_snapshot',
+            'billium_execution_merchant_revision',
+            'billium_execution_business_binding',
+            'billium_execution_operation',
+            'billium_execution_operation_revision',
+            'billium_execution_capacity',
+            'billium_execution_reservation',
+            'billium_execution_attempt',
+            'billium_execution_provider_fact',
+            'billium_execution_discrepancy',
+            'billium_execution_observation_partition',
+            'billium_execution_observation_emission',
+            'billium_execution_authorization',
+            'billium_execution_reconciliation_run',
+            'billium_execution_repair_receipt',
+            'billium_execution_dispatch_work',
+            'billium_execution_provider_evidence',
+            'billium_execution_provider_work',
+            'billium_execution_merchant_lifecycle_event',
+            'billium_execution_merchant_credential_revision',
+            'billium_execution_admission_conflict',
+        ]);
     }
 
     public function down(): never

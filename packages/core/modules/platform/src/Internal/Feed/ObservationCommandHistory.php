@@ -19,7 +19,7 @@ final class ObservationCommandHistory
     {
         $key = (new Codec)->canonicalize(['billium.qualified-command', $scope->installationRef, $command['commandRef']]);
         $db->selectOne('SELECT pg_advisory_xact_lock(hashtextextended(?,0))', [$key]);
-        $original = $db->table('billium_feed_observation_command')->where('installation_ref', $scope->installationRef)
+        $original = $db->table(BilliumSchema::qualify('billium_feed_observation_command'))->where('installation_ref', $scope->installationRef)
             ->where('command_ref', $command['commandRef'])->where('disposition', 'received')->first();
         if ($original === null || ($original->binding_digest === $command['bindingDigest'] && $original->intent_owner_namespace === $scope->intentOwnerNamespace
             && is_string($original->payload) && (new Codec)->canonicalize($original->payload) === (new Codec)->canonicalize($body))) {

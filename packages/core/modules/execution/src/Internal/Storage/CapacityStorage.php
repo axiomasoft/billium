@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Billium\Execution\Internal\Storage;
 
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Data\AuthorizationRecord;
 use Billium\Execution\Data\CapacitySnapshot;
 use Billium\Execution\Data\Reservation;
@@ -60,7 +61,7 @@ final readonly class CapacityStorage
         }
         $row = ['authorization_ref' => $authorizationRecord->authorizationRef, 'root_operation_ref' => $authorizationRecord->rootOperationRef, 'authorized_minor' => $authorizationRecord->authorized->minor, 'released_minor' => $authorizationRecord->released->minor, 'currency' => $authorizationRecord->authorized->currency->code, 'provider_expires_at' => ExecutionRows::nullableStamp($authorizationRecord->providerExpiresAt), 'expiry_evidence_ref' => $authorizationRecord->expiryEvidenceRef, 'release_evidence_ref' => $authorizationRecord->releaseEvidenceRef, 'state' => $authorizationRecord->state, 'revision' => $authorizationRecord->revision];
         if ($current === null) {
-            $this->tables->database($transactionContext)->table('billium_execution_authorization')->insert($this->tables->callerScope($transactionContext) + $row);
+            $this->tables->database($transactionContext)->table(BilliumSchema::qualify('billium_execution_authorization'))->insert($this->tables->callerScope($transactionContext) + $row);
         } else {
             unset($row['authorization_ref'],$row['root_operation_ref'],$row['currency']);
             if ($this->tables->callerQuery('authorization', $transactionContext)->where('authorization_ref', $authorizationRecord->authorizationRef)->where('revision', $expectedRevision)->update($row) !== 1) {
@@ -71,7 +72,7 @@ final readonly class CapacityStorage
 
     public function insertHeldReservation(TransactionContext $transactionContext, Reservation $reservation, CapacitySnapshot $expected): void
     {
-        $this->tables->database($transactionContext)->table('billium_execution_reservation')->insert($this->tables->callerScope($transactionContext) + ['reservation_ref' => $reservation->reservationRef, 'root_operation_ref' => $reservation->rootOperationRef, 'operation_ref' => $reservation->operationRef, 'kind' => $reservation->kind->value, 'requested_minor' => $reservation->requested->minor, 'currency' => $reservation->requested->currency->code, 'state' => 'held']);
+        $this->tables->database($transactionContext)->table(BilliumSchema::qualify('billium_execution_reservation'))->insert($this->tables->callerScope($transactionContext) + ['reservation_ref' => $reservation->reservationRef, 'root_operation_ref' => $reservation->rootOperationRef, 'operation_ref' => $reservation->operationRef, 'kind' => $reservation->kind->value, 'requested_minor' => $reservation->requested->minor, 'currency' => $reservation->requested->currency->code, 'state' => 'held']);
         $column = match ($reservation->kind) {
             EffectKind::Capture => 'held_capture_minor',EffectKind::VoidAuthorization => 'held_void_minor',EffectKind::Refund => 'held_refund_minor',default => throw new LogicException('Invalid reservation kind')
         };

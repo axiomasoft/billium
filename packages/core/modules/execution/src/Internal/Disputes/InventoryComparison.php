@@ -7,6 +7,7 @@ namespace Billium\Execution\Internal\Disputes;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Contracts\ExecutionStore;
 use Billium\Execution\Data\OperationRecord;
 use Billium\Execution\Internal\Reconciliation\ReconciliationJournal;
@@ -58,7 +59,7 @@ final readonly class InventoryComparison
     {
         $db = $this->journal->db($ctx);
         $case = 'review:'.substr(ExecutionCodec::digest([$w->scope, $w->source, $w->merchant->revisionRef, $w->currency, $factRef, $code]), 7);
-        $last = $db->table('billium_execution_recon_review')->where($w->scopeFields())->where('owner_namespace', $w->scope->intentOwnerNamespace)
+        $last = $db->table(BilliumSchema::qualify('billium_execution_recon_review'))->where($w->scopeFields())->where('owner_namespace', $w->scope->intentOwnerNamespace)
             ->where('source_authority', $w->source)->where('case_ref', $case)->orderByDesc('id')->first();
         if ($consistent && ($last === null || $last->status === 'resolved')) {
             return null;
@@ -72,7 +73,7 @@ final readonly class InventoryComparison
         }
         $basisDigest = ExecutionCodec::digest($basis);
         $event = 'comparison:'.substr(ExecutionCodec::digest([$case, $basisDigest, $observed, $consistent]), 7);
-        $db->table('billium_execution_recon_review')->insertOrIgnore($w->scopeFields() + [
+        $db->table(BilliumSchema::qualify('billium_execution_recon_review'))->insertOrIgnore($w->scopeFields() + [
             'owner_namespace' => $w->scope->intentOwnerNamespace, 'source_authority' => $w->source, 'merchant_account_ref' => $w->merchant->merchantAccountRef,
             'revision_ref' => $w->merchant->revisionRef, 'currency' => $w->currency, 'root_ref' => $root, 'case_ref' => $case, 'event_ref' => $event,
             'status' => $consistent ? 'resolved' : 'open', 'code' => $code, 'evidence_ref' => $evidenceRef, 'source_digest' => $sourceDigest,

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -190,6 +191,12 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_collection_notification');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_collection_host_signal');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_collection_manual_intervention');
+
+        BilliumRls::groupB(DB::connection($this->getConnection()), [
+            'billium_collection_notification',
+            'billium_collection_host_signal',
+            'billium_collection_manual_intervention',
+        ]);
     }
 
     public function down(): never

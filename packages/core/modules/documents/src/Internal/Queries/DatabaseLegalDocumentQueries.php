@@ -6,6 +6,9 @@ namespace Billium\Documents\Internal\Queries;
 
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Documents\Contracts\LegalDocumentQueries;
 use Billium\Documents\Data\DocumentNumberJournalEntry;
 use Billium\Documents\Data\DocumentScope;
@@ -13,6 +16,8 @@ use Billium\Documents\Data\LegalDocumentView;
 use Billium\Documents\Enums\DocumentType;
 use Billium\Documents\Internal\Services\DatabaseLegalDocumentIssuer;
 use Billium\Documents\Internal\Support\RowCast;
+use Closure;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Packman\Attributes\Internal;
 
@@ -30,11 +35,11 @@ final readonly class DatabaseLegalDocumentQueries implements LegalDocumentQuerie
         $caller = $this->callers->current();
         RowCast::assertScope($caller, $scope);
 
-        $row = $this->databases->connection($this->options->connection)->table('billium_document_legal')
+        $row = $this->inScope($caller, static fn (Connection $db): mixed => $db->table(BilliumSchema::qualify('billium_document_legal'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('legal_document_ref', $legalDocumentRef)
-            ->first();
+            ->first());
 
         return $row === null ? null : DatabaseLegalDocumentIssuer::hydrate($row);
     }
@@ -44,13 +49,13 @@ final readonly class DatabaseLegalDocumentQueries implements LegalDocumentQuerie
         $caller = $this->callers->current();
         RowCast::assertScope($caller, $scope);
 
-        $row = $this->databases->connection($this->options->connection)->table('billium_document_legal')
+        $row = $this->inScope($caller, static fn (Connection $db): mixed => $db->table(BilliumSchema::qualify('billium_document_legal'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('document_type', $documentType->value)
             ->where('economic_ref', $economicRef)
             ->where('document_revision', $documentRevision)
-            ->first();
+            ->first());
 
         return $row === null ? null : DatabaseLegalDocumentIssuer::hydrate($row);
     }
@@ -61,13 +66,13 @@ final readonly class DatabaseLegalDocumentQueries implements LegalDocumentQuerie
         $caller = $this->callers->current();
         RowCast::assertScope($caller, $scope);
 
-        $rows = $this->databases->connection($this->options->connection)->table('billium_document_number_journal')
+        $rows = $this->inScope($caller, static fn (Connection $db) => $db->table(BilliumSchema::qualify('billium_document_number_journal'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('series_ref', $seriesRef)
             ->where('period_key', $periodKey)
             ->orderBy('id')
-            ->get();
+            ->get());
 
         $out = [];
         foreach ($rows as $row) {
@@ -85,5 +90,27 @@ final readonly class DatabaseLegalDocumentQueries implements LegalDocumentQuerie
         }
 
         return $out;
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(Connection): T  $read
+     * @return T
+     */
+    private function inScope(Caller $caller, Closure $read): mixed
+    {
+        $db = $this->databases->connection($this->options->connection);
+        if ($db->transactionLevel() > 0) {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read($db);
+        }
+
+        return $db->transaction(static function () use ($db, $caller, $read): mixed {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read($db);
+        });
     }
 }

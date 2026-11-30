@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Billium\Ledger\Internal\Receipts;
 
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Ledger\Data\Runtime\LedgerReceipt;
 use Billium\Ledger\Internal\InvoiceStatus;
 use Billium\Ledger\Internal\Repositories\LedgerRepository;
@@ -74,7 +75,7 @@ final readonly class AllocationReceiptWriter
         }
         $caller = $context->caller();
         $states = [];
-        foreach ($connection->table('billium_invoice')->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
+        foreach ($connection->table(BilliumSchema::qualify('billium_invoice'))->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
             ->whereIn('id', $ids)->orderBy('id')->get(['id', 'invoice_ref', 'status', 'total_minor', 'allocated_minor', 'credited_minor', 'revision']) as $row) {
             $states[self::int($row->id)] = [
                 'ref' => is_string($row->invoice_ref) ? $row->invoice_ref : throw new LogicException('Expected an invoice reference'),

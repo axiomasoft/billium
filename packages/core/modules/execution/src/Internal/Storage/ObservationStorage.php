@@ -6,6 +6,7 @@ namespace Billium\Execution\Internal\Storage;
 
 use Billium\Contracts\Contracts\Codec;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Data\ExecutionScope;
 use Billium\Execution\Data\FrozenBinding;
 use Billium\Execution\Data\ObservationEmission;
@@ -67,7 +68,7 @@ final readonly class ObservationStorage
         }
 
         $this->tables->requireLock($transactionContext, $op->rootOperationRef);
-        $this->tables->database($transactionContext)->table('billium_execution_observation_emission')->insert(ExecutionTables::scope($observationEmission->scope) + ['emission_ref' => $observationEmission->emissionRef, 'source_authority' => $observationEmission->sourceAuthority, 'source_lineage' => $observationEmission->sourceLineage, 'partition_ref' => $observationEmission->partitionRef, 'source_sequence' => $observationEmission->sourceSequence, 'root_operation_ref' => $op->rootOperationRef, 'operation_ref' => $observationEmission->operationRef, 'operation_revision' => $observationEmission->operationRevision, 'command_ref' => $observationEmission->commandRef, 'event_id' => $observationEmission->eventId, 'payload_digest' => $observationEmission->payloadDigest, 'payload' => ExecutionCodec::encode($observationEmission->payload), 'command_row_id' => $observationEmission->commandRowId]);
+        $this->tables->database($transactionContext)->table(BilliumSchema::qualify('billium_execution_observation_emission'))->insert(ExecutionTables::scope($observationEmission->scope) + ['emission_ref' => $observationEmission->emissionRef, 'source_authority' => $observationEmission->sourceAuthority, 'source_lineage' => $observationEmission->sourceLineage, 'partition_ref' => $observationEmission->partitionRef, 'source_sequence' => $observationEmission->sourceSequence, 'root_operation_ref' => $op->rootOperationRef, 'operation_ref' => $observationEmission->operationRef, 'operation_revision' => $observationEmission->operationRevision, 'command_ref' => $observationEmission->commandRef, 'event_id' => $observationEmission->eventId, 'payload_digest' => $observationEmission->payloadDigest, 'payload' => ExecutionCodec::encode($observationEmission->payload), 'command_row_id' => $observationEmission->commandRowId]);
     }
 
     public function bindEmissionCommandRow(TransactionContext $transactionContext, string $commandRef, int $commandRowId): void
@@ -85,7 +86,7 @@ final readonly class ObservationStorage
     {
         $map = ['schema' => 'billium.execution.observation-partition.v1', 'installationRef' => $executionScope->installationRef, 'sellerRef' => $executionScope->sellerRef, 'environment' => $executionScope->environment, 'sourceAuthority' => $sourceAuthority, 'sourceLineage' => $lineage, 'rootOperationRef' => $rootRef];
         $part = 'execution-charge:'.hash('sha256', (new Codec)->canonicalize((object) $map));
-        $this->tables->database($transactionContext)->table('billium_execution_observation_partition')->insertOrIgnore(ExecutionTables::scope($executionScope) + ['source_authority' => $sourceAuthority, 'source_lineage' => $lineage, 'root_operation_ref' => $rootRef, 'partition_ref' => $part]);
+        $this->tables->database($transactionContext)->table(BilliumSchema::qualify('billium_execution_observation_partition'))->insertOrIgnore(ExecutionTables::scope($executionScope) + ['source_authority' => $sourceAuthority, 'source_lineage' => $lineage, 'root_operation_ref' => $rootRef, 'partition_ref' => $part]);
         $r = $this->tables->query('observation_partition', $executionScope, $transactionContext)->where('source_authority', $sourceAuthority)->where('source_lineage', $lineage)->where('root_operation_ref', $rootRef)->first() ?? throw new LogicException('Partition absent');
 
         return new ObservationPartition(ExecutionRows::integer($r->id), $executionScope, $sourceAuthority, $lineage, $rootRef, ExecutionRows::text($r->partition_ref), ExecutionRows::integer($r->last_sequence));

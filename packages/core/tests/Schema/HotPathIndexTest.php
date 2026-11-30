@@ -95,8 +95,9 @@ final class HotPathIndexTest extends ExecutionTestCase
     /** @param list<string> $fragments */
     private function assertIndex(string $name, array $fragments): void
     {
-        $catalog = self::text($this->value("SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = ?", [$name]));
-        $rebuilt = self::text($this->value("SELECT pg_get_indexdef(c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = ?", [$name]));
+        $schema = BilliumSchema::current();
+        $catalog = self::text($this->value('SELECT indexdef FROM pg_indexes WHERE schemaname = ? AND indexname = ?', [$schema, $name]));
+        $rebuilt = self::text($this->value('SELECT pg_get_indexdef(c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ? AND c.relname = ?', [$schema, $name]));
         foreach ([...$fragments, $name] as $fragment) {
             self::assertStringContainsString($fragment, $catalog, $name);
             self::assertStringContainsString($fragment, $rebuilt, $name);

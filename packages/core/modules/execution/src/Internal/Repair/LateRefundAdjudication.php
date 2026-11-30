@@ -7,6 +7,7 @@ namespace Billium\Execution\Internal\Repair;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Contracts\ExecutionStore;
 use Billium\Execution\Data\ProviderFact;
 use Billium\Execution\Data\RecoveryAction;
@@ -36,7 +37,7 @@ final readonly class LateRefundAdjudication
     {
         $root = $action->rootOperationRef;
         $evidence = $action->evidenceRefs[0];
-        $work = $db->table('billium_execution_recon_item')->where(['review_ref' => $review->event_ref, 'evidence_ref' => $evidence,
+        $work = $db->table(BilliumSchema::qualify('billium_execution_recon_item'))->where(['review_ref' => $review->event_ref, 'evidence_ref' => $evidence,
             'root_ref' => $root, 'kind' => 'refund', 'disposition' => 'held_discrepancy', 'source_digest' => $review->source_digest])->value('work_ref');
         $input = is_string($work) ? $this->store->providerWork($work, $ctx) : null;
         if ($review->provenance !== 'original_provider_inventory' || $input === null || $input->state !== 'processed' || $input->resultRef === null
@@ -57,7 +58,7 @@ final readonly class LateRefundAdjudication
             || ! $capacity->financialHold || ExecutionCodec::differs($frontier, $late)) {
             $this->refuse();
         }
-        $discrepancy = $db->table('billium_execution_discrepancy')->where($route)->where(['discrepancy_ref' => $input->resultRef,
+        $discrepancy = $db->table(BilliumSchema::qualify('billium_execution_discrepancy'))->where($route)->where(['discrepancy_ref' => $input->resultRef,
             'root_operation_ref' => $root, 'operation_ref' => $op, 'exposure->reason' => 'over_refund'])->whereJsonContains('evidence_refs', $evidence)
             ->where('exposure->overRefunded->minor', $late->refundedTotal->minor - $late->capturedTotal->minor)->exists();
         $original = $this->store->operation($action->scope, $root, $ctx);
@@ -73,7 +74,7 @@ final readonly class LateRefundAdjudication
         $release = $this->store->factForEvidence($ctx, $released->releaseEvidenceRef, $op)?->snapshot;
         $terminal = $release?->kind === EffectKind::Refund && $release->operationAmount?->minor === 0
             && in_array($release->normalizedStatus, ['failed', 'declined', 'no_effect'], true);
-        if (! $terminal && ! $db->table('billium_execution_certified_absence')->where($route)->where('evidence_ref', $released->releaseEvidenceRef)
+        if (! $terminal && ! $db->table(BilliumSchema::qualify('billium_execution_certified_absence'))->where($route)->where('evidence_ref', $released->releaseEvidenceRef)
             ->where('attempt_ref', $this->store->attemptForOperation($action->scope, $op, $ctx)?->attemptRef)->exists()) {
             $this->refuse();
         }

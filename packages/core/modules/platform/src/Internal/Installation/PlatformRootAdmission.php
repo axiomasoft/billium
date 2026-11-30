@@ -189,7 +189,7 @@ final readonly class PlatformRootAdmission implements RootAdmission
     {
         $context->assertActive();
         $row = $this->db($context)->selectOne(
-            'INSERT INTO '.BilliumSchema::current().'.billium_money_commit_log (kind, session_epoch) VALUES (?, ?) RETURNING commit_no',
+            'SELECT '.BilliumSchema::qualify('billium_append_money_commit').'(?::text, ?::bigint) AS commit_no',
             [$kind, $context->sessionEpoch()],
         );
 

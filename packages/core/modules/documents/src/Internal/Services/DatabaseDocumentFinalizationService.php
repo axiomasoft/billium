@@ -10,6 +10,7 @@ use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
@@ -34,9 +35,11 @@ use Billium\Documents\Internal\DocumentReceipt;
 use Billium\Documents\Internal\Reducers\AttachSnapshotDecision;
 use Billium\Documents\Internal\Reducers\DocumentSnapshotAssembler;
 use Billium\Documents\Internal\Reducers\FinalizationStateReducer;
+use Billium\Documents\Internal\Support\DocumentRls;
 use Billium\Documents\Internal\Support\RowCast;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use LogicException;
 use Packman\Attributes\Internal;
@@ -116,7 +119,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                 $db = $this->databases->connection($context->connectionName());
                 $now = self::nowUtc();
 
-                $existing = $db->table('billium_document_finalization')
+                $existing = $db->table(BilliumSchema::qualify('billium_document_finalization'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('finalization_ref', $command->finalizationRef)
@@ -134,7 +137,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                     ]);
                 }
 
-                $id = $db->table('billium_document_finalization')->insertGetId([
+                $id = $db->table(BilliumSchema::qualify('billium_document_finalization'))->insertGetId([
                     'seller_ref' => $caller->sellerRef,
                     'environment' => $caller->environment,
                     'finalization_ref' => $command->finalizationRef,
@@ -160,7 +163,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                     'updated_at' => $now,
                 ]);
 
-                $db->table('billium_document_finalization_event')->insert([
+                $db->table(BilliumSchema::qualify('billium_document_finalization_event'))->insert([
                     'seller_ref' => $caller->sellerRef,
                     'environment' => $caller->environment,
                     'finalization_id' => $id,
@@ -200,7 +203,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                 $db = $this->databases->connection($context->connectionName());
                 $now = self::nowUtc();
 
-                $row = $db->table('billium_document_finalization')
+                $row = $db->table(BilliumSchema::qualify('billium_document_finalization'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('finalization_ref', $finalizationRef)
@@ -220,7 +223,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                     return new DocumentReceipt('documents.finalization.started', ['id' => $rowId]);
                 }
 
-                $affected = $db->table('billium_document_finalization')
+                $affected = $db->table(BilliumSchema::qualify('billium_document_finalization'))
                     ->where('id', $rowId)
                     ->where('state', FinalizationState::Draft->value)
                     ->where('finalization_revision', $rev)
@@ -234,7 +237,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                     throw new ProblemException(ProblemCode::ValidationInvalid, 'billium.documents.finalization_state_conflict');
                 }
 
-                $db->table('billium_document_finalization_event')->insert([
+                $db->table(BilliumSchema::qualify('billium_document_finalization_event'))->insert([
                     'seller_ref' => $caller->sellerRef,
                     'environment' => $caller->environment,
                     'finalization_id' => $rowId,
@@ -283,7 +286,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                 $db = $this->databases->connection($context->connectionName());
                 $now = self::nowUtc();
 
-                $current = $db->table('billium_document_finalization')
+                $current = $db->table(BilliumSchema::qualify('billium_document_finalization'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('finalization_ref', $command->finalizationRef)
@@ -326,7 +329,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                     termsSnapshot: $command->termsSnapshot,
                 );
 
-                $affected = $db->table('billium_document_finalization')
+                $affected = $db->table(BilliumSchema::qualify('billium_document_finalization'))
                     ->where('id', $currentId)
                     ->whereIn('state', [FinalizationState::Draft->value, FinalizationState::Finalizing->value])
                     ->where('finalization_revision', $currentRev)
@@ -341,7 +344,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                 }
 
                 $nextRev = $currentRev + 1;
-                $newId = $db->table('billium_document_finalization')->insertGetId([
+                $newId = $db->table(BilliumSchema::qualify('billium_document_finalization'))->insertGetId([
                     'seller_ref' => $caller->sellerRef,
                     'environment' => $caller->environment,
                     'finalization_ref' => $command->finalizationRef,
@@ -367,7 +370,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                     'updated_at' => $now,
                 ]);
 
-                $db->table('billium_document_finalization_event')->insert([
+                $db->table(BilliumSchema::qualify('billium_document_finalization_event'))->insert([
                     [
                         'seller_ref' => $caller->sellerRef,
                         'environment' => $caller->environment,
@@ -412,11 +415,16 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
         // Tx 1: CAS draft -> finalizing (or idempotent reuse of finalizing revision).
         $finalizing = $this->startFinalization($scope, $finalizationRef);
 
-        $row = $this->databases->connection($this->options->connection)->table('billium_document_finalization')
-            ->where('id', $finalizing->id)
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->first();
+        $row = DocumentRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static fn (Connection $db): ?stdClass => $db->table(BilliumSchema::qualify('billium_document_finalization'))
+                ->where('id', $finalizing->id)
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->first(),
+        );
 
         if ($row === null) {
             throw new ProblemException(ProblemCode::ReferenceUnknown, 'billium.documents.finalization_not_found');
@@ -489,7 +497,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                 $db = $this->databases->connection($context->connectionName());
                 $now = self::nowUtc();
 
-                $target = $db->table('billium_document_finalization')
+                $target = $db->table(BilliumSchema::qualify('billium_document_finalization'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('finalization_ref', $command->finalizationRef)
@@ -503,7 +511,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                 $targetView = self::hydrate($target);
                 $targetConvention = TaxConvention::from(RowCast::str($target->tax_convention, 'tax_convention'));
 
-                $latest = $db->table('billium_document_finalization')
+                $latest = $db->table(BilliumSchema::qualify('billium_document_finalization'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('finalization_ref', $command->finalizationRef)
@@ -533,7 +541,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                 }
 
                 if ($decision->action === AttachSnapshotDecision::ACTION_STALE) {
-                    $db->table('billium_document_finalization_event')->insert([
+                    $db->table(BilliumSchema::qualify('billium_document_finalization_event'))->insert([
                         'seller_ref' => $caller->sellerRef,
                         'environment' => $caller->environment,
                         'finalization_id' => $decision->viewId,
@@ -554,7 +562,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                 $approvedSnapshotDigest = $decision->approvedSnapshotDigest
                     ?? throw new LogicException('Attach decision missing approvedSnapshotDigest');
 
-                $affected = $db->table('billium_document_finalization')
+                $affected = $db->table(BilliumSchema::qualify('billium_document_finalization'))
                     ->where('id', $targetView->id)
                     ->where('state', FinalizationState::Finalizing->value)
                     ->where('finalization_revision', $command->finalizationRevision)
@@ -572,7 +580,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                     ]);
 
                 if ($affected === 0) {
-                    $db->table('billium_document_finalization_event')->insert([
+                    $db->table(BilliumSchema::qualify('billium_document_finalization_event'))->insert([
                         'seller_ref' => $caller->sellerRef,
                         'environment' => $caller->environment,
                         'finalization_id' => $latestId,
@@ -590,7 +598,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
                     ]);
                 }
 
-                $db->table('billium_document_finalization_event')->insert([
+                $db->table(BilliumSchema::qualify('billium_document_finalization_event'))->insert([
                     'seller_ref' => $caller->sellerRef,
                     'environment' => $caller->environment,
                     'finalization_id' => $targetView->id,
@@ -627,18 +635,25 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
     {
         $caller = $this->callers->current();
         RowCast::assertScope($caller, $scope);
-        $query = $this->databases->connection($this->options->connection)->table('billium_document_finalization')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('finalization_ref', $finalizationRef);
+        $row = DocumentRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static function (Connection $db) use ($caller, $finalizationRef, $finalizationRevision): ?stdClass {
+                $query = $db->table(BilliumSchema::qualify('billium_document_finalization'))
+                    ->where('seller_ref', $caller->sellerRef)
+                    ->where('environment', $caller->environment)
+                    ->where('finalization_ref', $finalizationRef);
 
-        if ($finalizationRevision !== null) {
-            $query->where('finalization_revision', $finalizationRevision);
-        } else {
-            $query->orderByDesc('finalization_revision');
-        }
+                if ($finalizationRevision !== null) {
+                    $query->where('finalization_revision', $finalizationRevision);
+                } else {
+                    $query->orderByDesc('finalization_revision');
+                }
 
-        $row = $query->first();
+                return $query->first();
+            },
+        );
 
         return $row === null ? null : self::hydrate($row);
     }
@@ -648,16 +663,19 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
     {
         $caller = $this->callers->current();
         RowCast::assertScope($caller, $scope);
-        $db = $this->databases->connection($this->options->connection);
-
-        $rows = $db->table('billium_document_finalization_event as e')
-            ->join('billium_document_finalization as f', 'f.id', '=', 'e.finalization_id')
-            ->where('e.seller_ref', $caller->sellerRef)
-            ->where('e.environment', $caller->environment)
-            ->where('f.finalization_ref', $finalizationRef)
-            ->orderBy('e.id')
-            ->select('e.*')
-            ->get();
+        $rows = DocumentRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static fn (Connection $db) => $db->table(BilliumSchema::qualify('billium_document_finalization_event').' as e')
+                ->join(BilliumSchema::qualify('billium_document_finalization').' as f', 'f.id', '=', 'e.finalization_id')
+                ->where('e.seller_ref', $caller->sellerRef)
+                ->where('e.environment', $caller->environment)
+                ->where('f.finalization_ref', $finalizationRef)
+                ->orderBy('e.id')
+                ->select('e.*')
+                ->get(),
+        );
 
         $events = [];
         foreach ($rows as $row) {
@@ -745,11 +763,17 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
 
     private function requireById(int $id, string $sellerRef, string $environment): DocumentFinalizationView
     {
-        $row = $this->databases->connection($this->options->connection)->table('billium_document_finalization')
-            ->where('id', $id)
-            ->where('seller_ref', $sellerRef)
-            ->where('environment', $environment)
-            ->first();
+        $row = DocumentRls::forValues(
+            $this->databases,
+            $this->options->connection,
+            $sellerRef,
+            $environment,
+            static fn (Connection $db): ?stdClass => $db->table(BilliumSchema::qualify('billium_document_finalization'))
+                ->where('id', $id)
+                ->where('seller_ref', $sellerRef)
+                ->where('environment', $environment)
+                ->first(),
+        );
 
         if ($row === null) {
             throw new LogicException('Committed finalization row not found');
@@ -780,7 +804,7 @@ final readonly class DatabaseDocumentFinalizationService implements DocumentFina
             body: function (TransactionContext $context) use ($sellerRef, $environment, $finalizationId, $revision, $eventKind, $inputDigest, $details): DocumentReceipt {
                 $this->runner->assertCurrent($context, 'documents');
                 $this->databases->connection($context->connectionName())
-                    ->table('billium_document_finalization_event')
+                    ->table(BilliumSchema::qualify('billium_document_finalization_event'))
                     ->insert([
                         'seller_ref' => $sellerRef,
                         'environment' => $environment,

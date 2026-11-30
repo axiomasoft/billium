@@ -97,7 +97,7 @@ final readonly class LedgerRepository
                 $p->duePolicyVersion, $p->sourcePolicyRef, $p->sourcePolicySnapshotDigest, $p->collectionEligibleAt?->format('Y-m-d\TH:i:s.uP'), $digest], 'ledger.obligation');
         }
         if ($command instanceof AmendObligationDuePolicy) {
-            $id = $connection->table('billium_obligation')->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
+            $id = $connection->table(BilliumSchema::qualify('billium_obligation'))->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
                 ->where('billing_account_ref', $command->scope->billingAccountRef)->where('obligation_ref', $command->obligationRef)->value('id');
             if ($id === null) {
                 throw new ProblemException(ProblemCode::ReferenceUnknown, 'unknown obligation');
@@ -110,7 +110,7 @@ final readonly class LedgerRepository
                 $p->collectionEligibleAt?->format('Y-m-d\TH:i:s.uP'), 'due-policy:'.hash('sha256', $command->commandKey), $digest], 'ledger.obligation_due_policy');
         }
         if ($command instanceof AdjustObligation) {
-            $query = $connection->table('billium_obligation')->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)->where('obligation_ref', $command->obligationRef);
+            $query = $connection->table(BilliumSchema::qualify('billium_obligation'))->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)->where('obligation_ref', $command->obligationRef);
             $before = $query->first(['id', 'billed_invoice_id']);
             if ($before === null) {
                 throw new ProblemException(ProblemCode::ReferenceUnknown, 'unknown obligation');
@@ -130,9 +130,9 @@ final readonly class LedgerRepository
         if ($command instanceof RecordCustomerCredit) {
             return $this->call($connection, 'record_customer_credit', [...$prefix, $command->money->currency->code, $command->creditRef, $command->sourceRef, $command->money->minor, $digest], 'ledger.customer_credit');
         }
-        $intentQuery = $connection->table('billium_settlement_intent')->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)->where('business_intent_ref', $command->businessIntentRef);
+        $intentQuery = $connection->table(BilliumSchema::qualify('billium_settlement_intent'))->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)->where('business_intent_ref', $command->businessIntentRef);
         $intentId = $intentQuery->value('id');
-        $targets = $connection->table('billium_obligation')->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)->whereIn('obligation_ref', $command->obligationRefs)->pluck('id', 'obligation_ref');
+        $targets = $connection->table(BilliumSchema::qualify('billium_obligation'))->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)->whereIn('obligation_ref', $command->obligationRefs)->pluck('id', 'obligation_ref');
         $ids = [];
         foreach ($command->obligationRefs as $ref) {
             if (! isset($targets[$ref])) {

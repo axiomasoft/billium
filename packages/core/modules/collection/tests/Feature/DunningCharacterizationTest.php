@@ -15,7 +15,7 @@ use Billium\Collection\Enums\DeclineCategory;
 use Billium\Collection\Enums\DunningCaseStatus;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
-use Billium\Core\Configuration\BilliumOptions;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\P7\Support\CollectionTestCase;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -38,8 +38,8 @@ final class DunningCharacterizationTest extends CollectionTestCase
 
         // Simulate external settlement reducing current_open_minor to 0 before terminal decline arrives.
         $this->application()->make(DatabaseManager::class)
-            ->connection($this->application()->make(BilliumOptions::class)->connection)
-            ->table('billium_collection_dunning_case')
+            ->connection('billium_owner')
+            ->table(BilliumSchema::qualify('billium_collection_dunning_case'))
             ->where('case_ref', 'case-zero-open')
             ->increment('case_revision', 1, ['current_open_minor' => 0]);
 

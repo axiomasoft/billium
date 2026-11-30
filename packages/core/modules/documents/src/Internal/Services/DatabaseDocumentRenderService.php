@@ -13,6 +13,7 @@ use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\OperationSpec;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Documents\Contracts\DocumentRenderer;
@@ -33,10 +34,12 @@ use Billium\Documents\Data\StoreRenderBlob;
 use Billium\Documents\Enums\RenderState;
 use Billium\Documents\Internal\Canonical\CanonicalJson;
 use Billium\Documents\Internal\DocumentReceipt;
+use Billium\Documents\Internal\Support\DocumentRls;
 use Billium\Documents\Internal\Support\RowCast;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use LogicException;
 use Packman\Attributes\Internal;
@@ -88,11 +91,16 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
         RowCast::bounded($command->rendererVersion, 'rendererVersion', 64);
         RowCast::bounded($command->rendererDigest, 'rendererDigest');
 
-        $legalRow = $this->databases->connection($this->options->connection)->table('billium_document_legal')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('legal_document_ref', $command->legalDocumentRef)
-            ->first();
+        $legalRow = DocumentRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static fn (Connection $db): ?stdClass => $db->table(BilliumSchema::qualify('billium_document_legal'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('legal_document_ref', $command->legalDocumentRef)
+                ->first(),
+        );
 
         if ($legalRow === null) {
             throw new ProblemException(ProblemCode::ReferenceUnknown, 'billium.documents.legal_document_not_found');
@@ -138,7 +146,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                 $db = $this->databases->connection($context->connectionName());
                 $now = self::nowUtc();
 
-                $byKey = $db->table('billium_document_render_request')
+                $byKey = $db->table(BilliumSchema::qualify('billium_document_render_request'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('render_key_digest', $renderKeyDigest)
@@ -150,7 +158,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                     ]);
                 }
 
-                $byRef = $db->table('billium_document_render_request')
+                $byRef = $db->table(BilliumSchema::qualify('billium_document_render_request'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('render_request_ref', $command->renderRequestRef)
@@ -160,7 +168,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                     throw new ProblemException(ProblemCode::ValidationInvalid, 'billium.documents.render_request_conflict');
                 }
 
-                $maxRevRaw = $db->table('billium_document_render_request')
+                $maxRevRaw = $db->table(BilliumSchema::qualify('billium_document_render_request'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('legal_document_id', $legalId)
@@ -172,7 +180,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
 
                 // Supersede older incomplete render requests when a new render revision is requested.
                 if ($nextRev > 1) {
-                    $db->table('billium_document_render_request')
+                    $db->table(BilliumSchema::qualify('billium_document_render_request'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('legal_document_id', $legalId)
@@ -185,7 +193,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                         ]);
                 }
 
-                $id = $db->table('billium_document_render_request')->insertGetId([
+                $id = $db->table(BilliumSchema::qualify('billium_document_render_request'))->insertGetId([
                     'seller_ref' => $caller->sellerRef,
                     'environment' => $caller->environment,
                     'render_request_ref' => $command->renderRequestRef,
@@ -258,7 +266,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                 $db = $this->databases->connection($context->connectionName());
                 $now = self::nowUtc();
 
-                $req = $db->table('billium_document_render_request')
+                $req = $db->table(BilliumSchema::qualify('billium_document_render_request'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('render_request_ref', $renderRequestRef)
@@ -278,7 +286,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                 }
 
                 $attempt = RowCast::integer($req->attempt, 'attempt') + 1;
-                $db->table('billium_document_render_request')
+                $db->table(BilliumSchema::qualify('billium_document_render_request'))
                     ->where('id', $reqId)
                     ->update([
                         'state' => RenderState::Rendering->value,
@@ -310,11 +318,16 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
 
         $this->assertAssetsAllowed($caller->sellerRef, $caller->environment, $reqId, $requestedAssets, $allowedAssetPrefixes);
 
-        $legalRow = $this->databases->connection($this->options->connection)->table('billium_document_legal')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('legal_document_ref', $reqView->legalDocumentRef)
-            ->first();
+        $legalRow = DocumentRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static fn (Connection $db): ?stdClass => $db->table(BilliumSchema::qualify('billium_document_legal'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('legal_document_ref', $reqView->legalDocumentRef)
+                ->first(),
+        );
 
         if ($legalRow === null) {
             throw new ProblemException(ProblemCode::ReferenceUnknown, 'billium.documents.legal_document_not_found');
@@ -446,7 +459,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                 $db = $this->databases->connection($context->connectionName());
                 $now = self::nowUtc();
 
-                $target = $db->table('billium_document_render_request')
+                $target = $db->table(BilliumSchema::qualify('billium_document_render_request'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('render_request_ref', $command->renderRequestRef)
@@ -471,7 +484,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                     && RowCast::optStr($target->blob_ref, 'blob_ref') === $command->blobRef
                     && RowCast::optStr($target->output_digest, 'output_digest') === $command->outputDigest
                 ) {
-                    $db->table('billium_document_render_blob')
+                    $db->table(BilliumSchema::qualify('billium_document_render_blob'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('blob_ref', $command->blobRef)
@@ -485,7 +498,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                     ]);
                 }
 
-                $latest = $db->table('billium_document_render_request')
+                $latest = $db->table(BilliumSchema::qualify('billium_document_render_request'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('legal_document_id', $legalDocId)
@@ -503,7 +516,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                     || $latestRev !== $command->renderRevision;
 
                 if ($isStale) {
-                    $db->table('billium_document_render_blob')
+                    $db->table(BilliumSchema::qualify('billium_document_render_blob'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('blob_ref', $command->blobRef)
@@ -518,7 +531,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                 }
 
                 // Do not mark ready unless the blob row is already stored and still attachable.
-                $blobRow = $db->table('billium_document_render_blob')
+                $blobRow = $db->table(BilliumSchema::qualify('billium_document_render_blob'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('blob_ref', $command->blobRef)
@@ -535,7 +548,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                     $redacted,
                 );
 
-                $affected = $db->table('billium_document_render_request')
+                $affected = $db->table(BilliumSchema::qualify('billium_document_render_request'))
                     ->where('id', $targetId)
                     ->whereIn('state', [RenderState::Pending->value, RenderState::Rendering->value])
                     ->where('render_revision', $command->renderRevision)
@@ -551,7 +564,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                     ]);
 
                 if ($affected === 0) {
-                    $db->table('billium_document_render_blob')
+                    $db->table(BilliumSchema::qualify('billium_document_render_blob'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('blob_ref', $command->blobRef)
@@ -566,12 +579,12 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                 }
 
                 $attachedRows = $db->select(
-                    "UPDATE billium_document_render_blob SET status = 'attached', render_request_id = ?, updated_at = ? WHERE seller_ref = ? AND environment = ? AND blob_ref = ? AND status NOT IN ('deleting', 'deleted') RETURNING id",
+                    BilliumSchema::sql("UPDATE {schema}.billium_document_render_blob SET status = 'attached', render_request_id = ?, updated_at = ? WHERE seller_ref = ? AND environment = ? AND blob_ref = ? AND status NOT IN ('deleting', 'deleted') RETURNING id"),
                     [$targetId, $now, $caller->sellerRef, $caller->environment, $command->blobRef],
                 );
 
                 if ($attachedRows === []) {
-                    $blockedExists = $db->table('billium_document_render_blob')
+                    $blockedExists = $db->table(BilliumSchema::qualify('billium_document_render_blob'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('blob_ref', $command->blobRef)
@@ -619,31 +632,36 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
 
         $this->assertOutsideTransaction();
 
-        $db = $this->databases->connection($this->options->connection);
+        $row = DocumentRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static function (Connection $db) use ($caller, $command): ?stdClass {
+                $legalExists = $db->table(BilliumSchema::qualify('billium_document_legal'))
+                    ->where('seller_ref', $caller->sellerRef)
+                    ->where('environment', $caller->environment)
+                    ->where('legal_document_ref', $command->legalDocumentRef)
+                    ->exists();
 
-        $legalExists = $db->table('billium_document_legal')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('legal_document_ref', $command->legalDocumentRef)
-            ->exists();
+                if (! $legalExists) {
+                    throw new ProblemException(ProblemCode::AuthDenied, 'billium.documents.render_not_in_scope');
+                }
 
-        if (! $legalExists) {
-            throw new ProblemException(ProblemCode::AuthDenied, 'billium.documents.render_not_in_scope');
-        }
+                $query = $db->table(BilliumSchema::qualify('billium_document_render_request'))
+                    ->where('seller_ref', $caller->sellerRef)
+                    ->where('environment', $caller->environment)
+                    ->where('legal_document_ref', $command->legalDocumentRef)
+                    ->where('template_id', $command->templateId)
+                    ->where('locale', $command->locale)
+                    ->where('state', RenderState::Ready->value);
 
-        $query = $db->table('billium_document_render_request')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('legal_document_ref', $command->legalDocumentRef)
-            ->where('template_id', $command->templateId)
-            ->where('locale', $command->locale)
-            ->where('state', RenderState::Ready->value);
+                if ($command->renderRequestRef !== null) {
+                    $query->where('render_request_ref', $command->renderRequestRef);
+                }
 
-        if ($command->renderRequestRef !== null) {
-            $query->where('render_request_ref', $command->renderRequestRef);
-        }
-
-        $row = $query->orderByDesc('render_revision')->first();
+                return $query->orderByDesc('render_revision')->first();
+            },
+        );
         if ($row === null) {
             throw new ProblemException(ProblemCode::ReferenceUnknown, 'billium.documents.render_not_ready');
         }
@@ -748,12 +766,17 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
             throw new ProblemException(ProblemCode::CapabilityUnsupported, 'billium.documents.storage_unbound');
         }
 
-        $candidates = $this->databases->connection($this->options->connection)->table('billium_document_render_blob')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->whereIn('status', ['orphaned', 'deleting'])
-            ->orderBy('id')
-            ->get();
+        $candidates = DocumentRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static fn (Connection $db) => $db->table(BilliumSchema::qualify('billium_document_render_blob'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->whereIn('status', ['orphaned', 'deleting'])
+                ->orderBy('id')
+                ->get(),
+        );
 
         $deleted = [];
         $skippedPinned = 0;
@@ -784,7 +807,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                     body: function (TransactionContext $context) use ($caller, $blobId, $blobRef, $asOfUtc): DocumentReceipt {
                         $this->runner->assertCurrent($context, 'documents');
                         $rows = $this->databases->connection($context->connectionName())->select(
-                            "UPDATE billium_document_render_blob SET status = 'deleting', updated_at = ? WHERE id = ? AND seller_ref = ? AND environment = ? AND status = 'orphaned' AND (retention_pinned_until IS NULL OR retention_pinned_until <= ?) RETURNING id",
+                            BilliumSchema::sql("UPDATE {schema}.billium_document_render_blob SET status = 'deleting', updated_at = ? WHERE id = ? AND seller_ref = ? AND environment = ? AND status = 'orphaned' AND (retention_pinned_until IS NULL OR retention_pinned_until <= ?) RETURNING id"),
                             [self::nowUtc(), $blobId, $caller->sellerRef, $caller->environment, $asOfUtc],
                         );
 
@@ -824,7 +847,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                 body: function (TransactionContext $context) use ($caller, $blobId, $blobRef): DocumentReceipt {
                     $this->runner->assertCurrent($context, 'documents');
                     $rows = $this->databases->connection($context->connectionName())->select(
-                        "UPDATE billium_document_render_blob SET status = 'deleted', updated_at = ? WHERE id = ? AND seller_ref = ? AND environment = ? AND status = 'deleting' RETURNING id",
+                        BilliumSchema::sql("UPDATE {schema}.billium_document_render_blob SET status = 'deleted', updated_at = ? WHERE id = ? AND seller_ref = ? AND environment = ? AND status = 'deleting' RETURNING id"),
                         [self::nowUtc(), $blobId, $caller->sellerRef, $caller->environment],
                     );
 
@@ -943,7 +966,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                 $this->runner->assertCurrent($context, 'documents');
                 $now = self::nowUtc();
                 $this->databases->connection($context->connectionName())
-                    ->table('billium_document_render_blob')
+                    ->table(BilliumSchema::qualify('billium_document_render_blob'))
                     ->insertOrIgnore([
                         'seller_ref' => $sellerRef,
                         'environment' => $environment,
@@ -980,7 +1003,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
             body: function (TransactionContext $context) use ($sellerRef, $environment, $reqId, $redacted): DocumentReceipt {
                 $this->runner->assertCurrent($context, 'documents');
                 $db = $this->databases->connection($context->connectionName());
-                $existing = $db->table('billium_document_render_request')
+                $existing = $db->table(BilliumSchema::qualify('billium_document_render_request'))
                     ->where('id', $reqId)
                     ->where('seller_ref', $sellerRef)
                     ->where('environment', $environment)
@@ -990,7 +1013,7 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
                         RowCast::jsonObject($existing->redacted_diagnostics, 'redacted_diagnostics'),
                         $redacted,
                     );
-                    $db->table('billium_document_render_request')
+                    $db->table(BilliumSchema::qualify('billium_document_render_request'))
                         ->where('id', $reqId)
                         ->update([
                             'state' => RenderState::Failed->value,
@@ -1006,11 +1029,17 @@ final readonly class DatabaseDocumentRenderService implements DocumentRenderServ
 
     private function requireRenderById(int $id, string $sellerRef, string $environment): DocumentRenderView
     {
-        $row = $this->databases->connection($this->options->connection)->table('billium_document_render_request')
-            ->where('id', $id)
-            ->where('seller_ref', $sellerRef)
-            ->where('environment', $environment)
-            ->first();
+        $row = DocumentRls::forValues(
+            $this->databases,
+            $this->options->connection,
+            $sellerRef,
+            $environment,
+            static fn (Connection $db): ?stdClass => $db->table(BilliumSchema::qualify('billium_document_render_request'))
+                ->where('id', $id)
+                ->where('seller_ref', $sellerRef)
+                ->where('environment', $environment)
+                ->first(),
+        );
 
         if ($row === null) {
             throw new LogicException('Committed render request row not found');

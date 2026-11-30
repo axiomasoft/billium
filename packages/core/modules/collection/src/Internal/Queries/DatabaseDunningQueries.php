@@ -21,6 +21,11 @@ use Billium\Collection\Enums\RecurringOwnerStatus;
 use Billium\Collection\Internal\Support\RowCast;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
+use Closure;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use LogicException;
 use Override;
@@ -43,13 +48,13 @@ final readonly class DatabaseDunningQueries implements DunningQueries
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($policyRef, 'policyRef');
 
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_dunning_policy')
+        $row = $this->inScope($caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_dunning_policy'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('policy_ref', $policyRef)
             ->where('policy_version', $policyVersion)
-            ->first();
+            ->first());
 
         return $row === null ? null : self::hydratePolicy($row);
     }
@@ -61,13 +66,13 @@ final readonly class DatabaseDunningQueries implements DunningQueries
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($policyRef, 'policyRef');
 
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_dunning_policy')
+        $row = $this->inScope($caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_dunning_policy'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('policy_ref', $policyRef)
             ->orderByDesc('policy_version')
-            ->first();
+            ->first());
 
         return $row === null ? null : self::hydratePolicy($row);
     }
@@ -80,13 +85,13 @@ final readonly class DatabaseDunningQueries implements DunningQueries
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($policyRef, 'policyRef');
 
-        $rows = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_dunning_policy')
+        $rows = $this->inScope($caller, static fn (Connection $db) => $db
+            ->table(BilliumSchema::qualify('billium_collection_dunning_policy'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('policy_ref', $policyRef)
             ->orderBy('policy_version')
-            ->get();
+            ->get());
 
         $out = [];
         foreach ($rows as $row) {
@@ -103,13 +108,13 @@ final readonly class DatabaseDunningQueries implements DunningQueries
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($componentRef, 'componentRef');
 
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_recurring_owner')
+        $row = $this->inScope($caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_recurring_owner'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('component_ref', $componentRef)
             ->where('status', RecurringOwnerStatus::Active->value)
-            ->first();
+            ->first());
 
         return $row === null ? null : self::hydrateRecurringOwner($row);
     }
@@ -121,12 +126,12 @@ final readonly class DatabaseDunningQueries implements DunningQueries
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($caseRef, 'caseRef');
 
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_dunning_case')
+        $row = $this->inScope($caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_dunning_case'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('case_ref', $caseRef)
-            ->first();
+            ->first());
 
         return $row === null ? null : self::hydrateCase($row);
     }
@@ -138,13 +143,13 @@ final readonly class DatabaseDunningQueries implements DunningQueries
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($obligationRef, 'obligationRef');
 
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_dunning_case')
+        $row = $this->inScope($caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_dunning_case'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('obligation_ref', $obligationRef)
             ->where('collection_generation', $collectionGeneration)
-            ->first();
+            ->first());
 
         return $row === null ? null : self::hydrateCase($row);
     }
@@ -157,14 +162,14 @@ final readonly class DatabaseDunningQueries implements DunningQueries
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($caseRef, 'caseRef');
 
-        $rows = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_step')
+        $rows = $this->inScope($caller, static fn (Connection $db) => $db
+            ->table(BilliumSchema::qualify('billium_collection_step'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('dunning_case_id', ParentIdLookup::dunningCase($caller->sellerRef, $caller->environment, $caseRef))
             ->where('case_ref', $caseRef)
             ->orderBy('step_no')
-            ->get();
+            ->get());
 
         $out = [];
         foreach ($rows as $row) {
@@ -181,12 +186,12 @@ final readonly class DatabaseDunningQueries implements DunningQueries
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($stepRef, 'stepRef');
 
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_step')
+        $row = $this->inScope($caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_step'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('step_ref', $stepRef)
-            ->first();
+            ->first());
 
         return $row === null ? null : self::hydrateStep($row);
     }
@@ -199,14 +204,14 @@ final readonly class DatabaseDunningQueries implements DunningQueries
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($caseRef, 'caseRef');
 
-        $rows = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_case_policy_migration')
+        $rows = $this->inScope($caller, static fn (Connection $db) => $db
+            ->table(BilliumSchema::qualify('billium_collection_case_policy_migration'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('dunning_case_id', ParentIdLookup::dunningCase($caller->sellerRef, $caller->environment, $caseRef))
             ->where('case_ref', $caseRef)
             ->orderBy('to_case_revision')
-            ->get();
+            ->get());
 
         $out = [];
         foreach ($rows as $row) {
@@ -384,5 +389,27 @@ final readonly class DatabaseDunningQueries implements DunningQueries
             updatedAt: RowCast::utcDateTime($row->updated_at, 'updated_at'),
             stepDigest: RowCast::str($row->step_digest, 'step_digest'),
         );
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(Connection): T  $read
+     * @return T
+     */
+    private function inScope(Caller $caller, Closure $read): mixed
+    {
+        $db = $this->databases->connection($this->options->connection);
+        if ($db->transactionLevel() > 0) {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read($db);
+        }
+
+        return $db->transaction(static function () use ($db, $caller, $read): mixed {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read($db);
+        });
     }
 }

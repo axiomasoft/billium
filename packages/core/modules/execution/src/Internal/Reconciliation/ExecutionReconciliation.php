@@ -8,6 +8,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Data\Runner\StoredOutcome;
 use Billium\Execution\Contracts\AdapterQualification;
 use Billium\Execution\Contracts\ExecutionStore;
@@ -64,7 +65,7 @@ final readonly class ExecutionReconciliation implements ReconciliationCommands
             $run = $this->journal->current($ctx, $window);
             $cursor = is_string($run->inventory_cursor) ? $run->inventory_cursor : null;
             $runId = ExecutionRows::integer($run->id);
-            $previousReport = $this->journal->db($ctx)->table('billium_execution_recon_page')->where('run_id', $runId)->orderBy('page_no')->value('report_ref');
+            $previousReport = $this->journal->db($ctx)->table(BilliumSchema::qualify('billium_execution_recon_page'))->where('run_id', $runId)->orderBy('page_no')->value('report_ref');
 
             return $window->receipt(ExecutionRows::text($run->state));
         });
@@ -132,7 +133,7 @@ final readonly class ExecutionReconciliation implements ReconciliationCommands
             if ($run->inventory_cursor !== $page->cursor || $run->state === 'complete') {
                 throw new ProblemException(ProblemCode::RecoveryRequired, 'Another worker advanced the inventory run');
             }
-            $pages = $this->journal->db($ctx)->table('billium_execution_recon_page')->where('run_id', $runId);
+            $pages = $this->journal->db($ctx)->table(BilliumSchema::qualify('billium_execution_recon_page'))->where('run_id', $runId);
             $old = (clone $pages)->where('cursor_in', $page->cursor)->first();
             $content = ExecutionCodec::digest($page->items);
             if ($old !== null) {

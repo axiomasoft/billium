@@ -318,7 +318,10 @@ final readonly class EventFeedReader implements EventFeed
             return $this->snapshot($selection, $contracts, $replay, $pin, $leaseRef, $snapshotRef, $wire, $commandLeaseKey, $commandLeaseToken);
         } catch (Throwable $error) {
             // A failed snapshot must not keep the tail pinned until the lease runs out.
-            $this->db->update('UPDATE '.BilliumSchema::current().".billium_feed_bootstrap_lease SET state = 'expired' WHERE lease_ref = ? AND state = 'active'", [$leaseRef]);
+            $this->db->transaction(function () use ($leaseRef): void {
+                RlsSessionContext::apply($this->db, ($this->callers)()->current());
+                $this->db->update('UPDATE '.BilliumSchema::current().".billium_feed_bootstrap_lease SET state = 'expired' WHERE lease_ref = ? AND state = 'active'", [$leaseRef]);
+            });
 
             throw $error;
         }
@@ -397,6 +400,7 @@ final readonly class EventFeedReader implements EventFeed
         $this->outsideTransaction();
         $this->validateSelection($selection);
         $this->db->transaction(function () use ($selection, $leaseRef, $snapshotDigest): void {
+            RlsSessionContext::apply($this->db, ($this->callers)()->current());
             self::barrier($this->db);
             $lease = $this->lease($selection, $leaseRef);
             if (Rows::field($lease, 'snapshot_digest') !== $snapshotDigest || ! is_string(Rows::field($lease, 'cursor_token'))) {
@@ -415,6 +419,7 @@ final readonly class EventFeedReader implements EventFeed
         $this->validateSelection($selection);
         [$position, $lease] = $this->tokens->verify($cursor, $selection->subscriptionRef, $selection->scope, $selection->selectionDigest);
         $this->db->transaction(function () use ($selection, $position, $lease): void {
+            RlsSessionContext::apply($this->db, ($this->callers)()->current());
             self::barrier($this->db);
             $this->retained($position, $this->floor());
             if ($lease !== null) {
@@ -429,6 +434,7 @@ final readonly class EventFeedReader implements EventFeed
         $this->outsideTransaction();
         $this->validateSelection($selection);
         $this->db->transaction(function () use ($selection): void {
+            RlsSessionContext::apply($this->db, ($this->callers)()->current());
             self::barrier($this->db);
             $this->db->update('UPDATE '.BilliumSchema::current().".billium_feed_bootstrap_lease SET state = 'expired' WHERE subscription_ref = ? AND state = 'active'", [$selection->subscriptionRef]);
             $this->db->update('UPDATE '.BilliumSchema::current().'.billium_feed_subscription SET closed_at = clock_timestamp() WHERE subscription_ref = ? AND closed_at IS NULL', [$selection->subscriptionRef]);
@@ -451,14 +457,18 @@ final readonly class EventFeedReader implements EventFeed
         $this->outsideTransaction();
         $this->validateSelection($selection);
         [$position] = $this->tokens->verify($cursor ?? $selection->cursor->token, $selection->subscriptionRef, $selection->scope, $selection->selectionDigest);
-        $row = $this->db->selectOne(BilliumSchema::sql(<<<'SQL'
-            SELECT h.xmin::text AS horizon,
-                (SELECT floor(extract(epoch FROM (clock_timestamp() - min(xact_start))))::bigint
-                 FROM pg_stat_activity WHERE backend_xmin::text::numeric = (h.xmin::text::numeric % 4294967296)) AS age,
-                (SELECT count(*) FROM {schema}.billium_outbox_event WHERE seller_ref = ? AND environment = ? AND source_scope::jsonb = ?::jsonb
-                 AND (tx_id,id) > (?::xid8,?::bigint) AND tx_id < h.xmin) AS pending
-            FROM (SELECT pg_snapshot_xmin(pg_current_snapshot()) AS xmin) h
-            SQL), [...self::partition($selection), $selection->scope->key(), $position->txId, $position->id]);
+        $row = $this->db->transaction(function () use ($selection, $position): mixed {
+            RlsSessionContext::apply($this->db, ($this->callers)()->current());
+
+            return $this->db->selectOne(BilliumSchema::sql(<<<'SQL'
+                SELECT h.xmin::text AS horizon,
+                    (SELECT floor(extract(epoch FROM (clock_timestamp() - min(xact_start))))::bigint
+                     FROM pg_stat_activity WHERE backend_xmin::text::numeric = (h.xmin::text::numeric % 4294967296)) AS age,
+                    (SELECT count(*) FROM {schema}.billium_outbox_event WHERE seller_ref = ? AND environment = ? AND source_scope::jsonb = ?::jsonb
+                     AND (tx_id,id) > (?::xid8,?::bigint) AND tx_id < h.xmin) AS pending
+                FROM (SELECT pg_snapshot_xmin(pg_current_snapshot()) AS xmin) h
+                SQL), [...self::partition($selection), $selection->scope->key(), $position->txId, $position->id]);
+        });
         $age = Rows::field($row, 'age');
 
         return ['safeHorizonTxId' => Rows::string(Rows::field($row, 'horizon')),

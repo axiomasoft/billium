@@ -12,10 +12,13 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Execution\Data\AttemptRecord;
 use Billium\Execution\Data\ExecutionScope;
 use Billium\Execution\Data\OperationRecord;
+use Closure;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\Query\Builder;
@@ -123,7 +126,7 @@ final class ExecutionTables
     {
         $this->assertScope($scope, $context);
 
-        $query = $this->database($context)->table('billium_execution_'.$table)->where(self::scope($scope));
+        $query = $this->database($context)->table(BilliumSchema::qualify('billium_execution_'.$table))->where(self::scope($scope));
         if ($table === 'operation') {
             $query->where('intent_owner_namespace', $scope->intentOwnerNamespace);
         } elseif ($table === 'attempt') {
@@ -135,7 +138,38 @@ final class ExecutionTables
 
     public function callerQuery(string $table, TransactionContext $context): Builder
     {
-        return $this->database($context)->table('billium_execution_'.$table)->where($this->callerScope($context));
+        return $this->database($context)->table(BilliumSchema::qualify('billium_execution_'.$table))->where($this->callerScope($context));
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @return T
+     */
+    public function withScope(ExecutionScope $scope, Closure $read, ?TransactionContext $context = null): mixed
+    {
+        $this->assertScope($scope, $context);
+        if ($context !== null) {
+            return $read();
+        }
+        $db = $this->database(null);
+        $caller = $this->caller();
+        if ($db->transactionLevel() > 0) {
+            RlsSessionContext::apply($db, $caller, [
+                'billium.intent_owner_namespace' => $scope->intentOwnerNamespace,
+            ]);
+
+            return $read();
+        }
+
+        return $db->transaction(static function () use ($db, $caller, $scope, $read): mixed {
+            RlsSessionContext::apply($db, $caller, [
+                'billium.intent_owner_namespace' => $scope->intentOwnerNamespace,
+            ]);
+
+            return $read();
+        });
     }
 
     /** @param list<string> $keys root operation refs or "table:id" row keys proven locked in this transaction */
@@ -167,23 +201,29 @@ final class ExecutionTables
 
     public function operation(ExecutionScope $scope, string $operationRef, ?TransactionContext $context = null): ?OperationRecord
     {
-        $row = $this->query('operation', $scope, $context)->where('operation_ref', $operationRef)->first();
+        return $this->withScope($scope, function () use ($scope, $operationRef, $context): ?OperationRecord {
+            $row = $this->query('operation', $scope, $context)->where('operation_ref', $operationRef)->first();
 
-        return $row === null ? null : ExecutionRecords::operation($row);
+            return $row === null ? null : ExecutionRecords::operation($row);
+        }, $context);
     }
 
     public function attempt(ExecutionScope $scope, string $attemptRef, ?TransactionContext $context = null): ?AttemptRecord
     {
-        $row = $this->query('attempt', $scope, $context)->where('attempt_ref', $attemptRef)->first();
+        return $this->withScope($scope, function () use ($scope, $attemptRef, $context): ?AttemptRecord {
+            $row = $this->query('attempt', $scope, $context)->where('attempt_ref', $attemptRef)->first();
 
-        return $row === null ? null : ExecutionRecords::attempt($row);
+            return $row === null ? null : ExecutionRecords::attempt($row);
+        }, $context);
     }
 
     public function attemptForOperation(ExecutionScope $scope, string $operationRef, ?TransactionContext $context = null): ?AttemptRecord
     {
-        $row = $this->query('attempt', $scope, $context)->where('operation_ref', $operationRef)->first();
+        return $this->withScope($scope, function () use ($scope, $operationRef, $context): ?AttemptRecord {
+            $row = $this->query('attempt', $scope, $context)->where('operation_ref', $operationRef)->first();
 
-        return $row === null ? null : ExecutionRecords::attempt($row);
+            return $row === null ? null : ExecutionRecords::attempt($row);
+        }, $context);
     }
 
     public function admittedOperation(TransactionContext $context, string $operationRef): OperationRecord

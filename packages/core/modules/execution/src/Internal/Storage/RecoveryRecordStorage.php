@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Billium\Execution\Internal\Storage;
 
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Data\ExecutionReceipt;
 use Billium\Execution\Data\ReconciliationRun;
 use Billium\Execution\Data\RecoveryAction;
@@ -21,7 +22,7 @@ final readonly class RecoveryRecordStorage
     {
         $this->tables->financial($transactionContext);
         $this->tables->assertScope($reconciliationRun->scope, $transactionContext);
-        $this->tables->database($transactionContext)->table('billium_execution_reconciliation_run')->insert(ExecutionTables::scope($reconciliationRun->scope) + $this->runRow($reconciliationRun));
+        $this->tables->database($transactionContext)->table(BilliumSchema::qualify('billium_execution_reconciliation_run'))->insert(ExecutionTables::scope($reconciliationRun->scope) + $this->runRow($reconciliationRun));
     }
 
     public function advanceReconciliationRun(TransactionContext $transactionContext, ReconciliationRun $reconciliationRun, string $expectedState): void
@@ -48,7 +49,7 @@ final readonly class RecoveryRecordStorage
         if ($recoveryAction->evidenceRefs === []) {
             ExecutionTables::refuse('Recovery requires evidence');
         }
-        $this->tables->database($transactionContext)->table('billium_execution_repair_receipt')->insert(ExecutionTables::scope($recoveryAction->scope) + ['repair_ref' => $recoveryAction->actionRef, 'root_operation_ref' => $recoveryAction->rootOperationRef, 'authorization_ref' => $recoveryAction->authorizationRef, 'reason' => $recoveryAction->reason, 'evidence_refs' => ExecutionCodec::encode($recoveryAction->evidenceRefs), 'before_digest' => $beforeDigest, 'after_digest' => $afterDigest, 'correction_refs' => ExecutionCodec::encode($correctionRefs), 'action_kind' => $recoveryAction->actionKind, 'intent_owner_namespace' => $recoveryAction->scope->intentOwnerNamespace]);
+        $this->tables->database($transactionContext)->table(BilliumSchema::qualify('billium_execution_repair_receipt'))->insert(ExecutionTables::scope($recoveryAction->scope) + ['repair_ref' => $recoveryAction->actionRef, 'root_operation_ref' => $recoveryAction->rootOperationRef, 'authorization_ref' => $recoveryAction->authorizationRef, 'reason' => $recoveryAction->reason, 'evidence_refs' => ExecutionCodec::encode($recoveryAction->evidenceRefs), 'before_digest' => $beforeDigest, 'after_digest' => $afterDigest, 'correction_refs' => ExecutionCodec::encode($correctionRefs), 'action_kind' => $recoveryAction->actionKind, 'intent_owner_namespace' => $recoveryAction->scope->intentOwnerNamespace]);
 
         return new ExecutionReceipt($recoveryAction->actionRef, $recoveryAction->actionRef, $recoveryAction->rootOperationRef, $recoveryAction->semanticDigest, 'recorded', false, $recoveryAction->evidenceRefs);
     }

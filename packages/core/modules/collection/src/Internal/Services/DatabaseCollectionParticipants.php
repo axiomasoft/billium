@@ -17,6 +17,7 @@ use Billium\Collection\Enums\RecurringOwnerMode;
 use Billium\Collection\Enums\RecurringOwnerStatus;
 use Billium\Collection\Internal\CollectionReceipt;
 use Billium\Collection\Internal\Queries\DatabaseDunningQueries;
+use Billium\Collection\Internal\Support\CollectionRls;
 use Billium\Collection\Internal\Support\RowCast;
 use Billium\Contracts\Data\Envelopes\CancelOperation;
 use Billium\Contracts\Enums\ProblemCode;
@@ -25,8 +26,10 @@ use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
+use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
@@ -80,8 +83,17 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
         if ($context !== null) {
             $this->runner->assertCurrent($context, 'execution');
         }
-        $row = $this->authorizations($scope, $context)->where(static fn (Builder $query): Builder => $query
-            ->where('operation_ref', $operationRef)->orWhere('business_intent_ref', $businessIntentRef))->first();
+        $caller = $this->assertExecutionScope($scope, $context);
+        $query = static fn (Connection $db): ?stdClass => $db->table(BilliumSchema::qualify('billium_collection_authorization'))
+            ->where('seller_ref', $scope->sellerRef)
+            ->where('environment', $scope->environment)
+            ->where('installation_ref', $scope->installationRef)
+            ->where(static fn (Builder $query): Builder => $query
+                ->where('operation_ref', $operationRef)->orWhere('business_intent_ref', $businessIntentRef))
+            ->first();
+        $row = $context === null
+            ? CollectionRls::inScope($this->databases, $this->options->connection, $caller, $query)
+            : $query($this->databases->connection($context->connectionName()));
         if ($row === null) {
             return null;
         }
@@ -118,7 +130,7 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
         $reason = $generation === $guard->cancellationGeneration ? 'collection_reservation_unavailable' : 'cancellation_generation_changed';
         if ($step->status === CollectionStepStatus::Authorized && $row->operation_ref === $operationRef && $row->business_digest === $businessDigest
             && $row->financial_epoch === $ctx->sessionEpoch() && $generation === $guard->cancellationGeneration
-            && ! $db->table('billium_collection_dispatch_permit')->where('step_id', $step->id)->exists()) {
+            && ! $db->table(BilliumSchema::qualify('billium_collection_dispatch_permit'))->where('step_id', $step->id)->exists()) {
             $verdict = $this->consents->evaluateChargeEligibility(new ConsentChargeEligibilityRequest(
                 $scope, RowCast::str($row->billing_account_ref, 'billing_account_ref'), $consentRef, RowCast::integer($row->consent_version, 'consent_version'),
                 RowCast::str($row->merchant_account_ref, 'merchant_account_ref'), RowCast::str($row->merchant_revision_ref, 'merchant_revision_ref'),
@@ -128,9 +140,9 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
             ), $ctx);
             $reason = $verdict->permitted ? null : ($verdict->denialCode ?? 'consent_refused');
             if ($reason === null) {
-                $binding = $db->table('billium_collection_consent_binding')->where('id', $row->consent_binding_id)->first();
-                $case = $db->table('billium_collection_dunning_case')->where('id', $row->case_id)->first();
-                $componentRef = $db->table('billium_collection_recurring_owner')->where('id', $row->recurring_owner_id)
+                $binding = $db->table(BilliumSchema::qualify('billium_collection_consent_binding'))->where('id', $row->consent_binding_id)->first();
+                $case = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))->where('id', $row->case_id)->first();
+                $componentRef = $db->table(BilliumSchema::qualify('billium_collection_recurring_owner'))->where('id', $row->recurring_owner_id)
                     ->where('seller_ref', $scope->sellerRef)->where('environment', $scope->environment)
                     ->where('status', RecurringOwnerStatus::Active->value)->where('owner_mode', RecurringOwnerMode::BilliumScheduler->value)->value('component_ref');
                 if ($binding === null || $case === null || $case->status !== 'active' || $case->active_step_no !== $step->stepNo
@@ -139,7 +151,7 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
                 } elseif (! is_string($componentRef)) {
                     $reason = 'collection_owner_changed';
                 } else {
-                    $dueOnly = $db->table('billium_collection_work')->where('step_id', $step->id)->value('automatic_due') === true;
+                    $dueOnly = $db->table(BilliumSchema::qualify('billium_collection_work'))->where('step_id', $step->id)->value('automatic_due') === true;
                     if ($this->obligations->lockCollectibleMinor($ctx, self::account($row), RowCast::str($row->obligation_ref, 'obligation_ref'),
                         $step->businessPaymentIntentRef, $currency, RowCast::str($binding->customer_ref, 'customer_ref'),
                         $componentRef, $dueOnly ? new DateTimeImmutable : null) < $amount) {
@@ -161,11 +173,11 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
             throw new ProblemException(ProblemCode::OperationFinancialHold, 'Collection dispatch authority changed');
         }
         $ref = 'collection-permit:'.hash('sha256', $plan->planDigest);
-        $db->table('billium_collection_dispatch_permit')->insert([
+        $db->table(BilliumSchema::qualify('billium_collection_dispatch_permit'))->insert([
             'step_id' => $step->id, 'permit_ref' => $ref, 'attempt_ref' => $decision->attemptRef,
             'lease_fence' => $decision->leaseFence, 'request_digest' => $decision->immutableRequestDigest,
         ]);
-        $db->table('billium_collection_step')->where('id', $step->id)->update([
+        $db->table(BilliumSchema::qualify('billium_collection_step'))->where('id', $step->id)->update([
             'status' => CollectionStepStatus::Dispatched->value, 'step_revision' => $step->stepRevision + 1,
             'updated_at' => RowCast::formatUtc(new DateTimeImmutable),
         ]);
@@ -199,7 +211,7 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
                 RowCast::str($row->execution_profile, 'execution_profile')),
         ), function (TransactionContext $ctx) use ($plan, $operationRef, $businessDigest): CollectionReceipt {
             [$db, $row, $step] = $this->locked($ctx, $plan);
-            $closure = $db->table('billium_collection_no_effect')->where('step_id', $step->id)->value('closure_ref');
+            $closure = $db->table(BilliumSchema::qualify('billium_collection_no_effect'))->where('step_id', $step->id)->value('closure_ref');
             if (is_string($closure)) {
                 return new CollectionReceipt('collection.step.cancelled', ['closureRef' => $closure]);
             }
@@ -232,8 +244,11 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
             'operationRef' => $operationRef,
         ]))->orThrow();
 
-        return RowCast::str($this->databases->connection($this->options->connection)->table('billium_collection_no_effect')
-            ->where('step_id', $row->step_id)->value('closure_ref'), 'closure_ref');
+        $caller = $this->callers->current();
+
+        return RowCast::str(CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_no_effect'))
+            ->where('step_id', $row->step_id)->value('closure_ref')), 'closure_ref');
     }
 
     /** @return array{scope: FinancialScope, operationRef: string}|null */
@@ -241,11 +256,12 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
     {
         $caller = $this->callers->current();
         RowCast::assertScope($caller, $command->scope);
-        $row = $this->databases->connection($this->options->connection)->table('billium_collection_authorization as a')
-            ->join('billium_collection_step as s', 's.id', '=', 'a.step_id')
+        $row = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_authorization').' as a')
+            ->join(BilliumSchema::qualify('billium_collection_step').' as s', 's.id', '=', 'a.step_id')
             ->where('a.installation_ref', $caller->installationRef)->where('a.seller_ref', $caller->sellerRef)
             ->where('a.environment', $caller->environment)->where('s.case_ref', $command->caseRef)->where('s.step_ref', $command->stepRef)
-            ->first(['a.intent_owner_namespace', 'a.execution_profile', 'a.operation_ref']);
+            ->first(['a.intent_owner_namespace', 'a.execution_profile', 'a.operation_ref']));
 
         return $row === null ? null : [
             'scope' => new FinancialScope($caller->installationRef, $caller->sellerRef, $caller->environment,
@@ -270,7 +286,7 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
         }
 
         $db = $this->databases->connection($ctx->connectionName());
-        $row = $db->table('billium_collection_authorization')->where('step_id', $step->id)->first();
+        $row = $db->table(BilliumSchema::qualify('billium_collection_authorization'))->where('step_id', $step->id)->first();
         if ($row === null) {
             return null;
         }
@@ -301,7 +317,7 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
             CollectionStepStatus::FailedTerminal => 'failed',
             default => throw new ProblemException(ProblemCode::OperationNotCancellable, 'Use the execution guard for an authorized step'),
         };
-        $customer = $db->table('billium_collection_consent_binding')->where('id', $row->consent_binding_id)->value('customer_ref');
+        $customer = $db->table(BilliumSchema::qualify('billium_collection_consent_binding'))->where('id', $row->consent_binding_id)->value('customer_ref');
         $open = $this->obligations->lockOutstandingMinor($ctx, self::account($row), RowCast::str($row->obligation_ref, 'obligation_ref'),
             $step->businessPaymentIntentRef, $step->currency, RowCast::str($customer, 'customer_ref'));
         $this->execution->lock($ctx, $plan);
@@ -362,7 +378,7 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
                 throw new LockPlanChanged('Collection guard lock set changed');
             }
         }
-        $step = $db->table('billium_collection_step')->where('id', $row->step_id)->first()
+        $step = $db->table(BilliumSchema::qualify('billium_collection_step'))->where('id', $row->step_id)->first()
             ?? throw new LockPlanChanged('Authorized collection step disappeared');
 
         return [$db, $row, DatabaseDunningQueries::hydrateStep($step)];
@@ -377,15 +393,15 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
             self::account($row), $step->businessPaymentIntentRef, 1, $authorization, $ref, $step->currency, 'collection_cancelled',
             new NoEffectProof($ctx->rootRef(), $step->businessPaymentIntentRef, 1, $authorization, $kind, $evidence),
         ));
-        $db->table('billium_collection_no_effect')->insert([
+        $db->table(BilliumSchema::qualify('billium_collection_no_effect'))->insert([
             'step_id' => $step->id, 'closure_ref' => $ref, 'ledger_receipt_ref' => RowCast::str($receipt->body()['receipt_ref'] ?? null, 'receipt_ref'),
             'evidence_ref' => $evidence, 'proof_kind' => $kind,
         ]);
         $now = RowCast::formatUtc(new DateTimeImmutable);
-        $db->table('billium_collection_step')->where('id', $step->id)->update([
+        $db->table(BilliumSchema::qualify('billium_collection_step'))->where('id', $step->id)->update([
             'status' => 'cancelled', 'step_revision' => $step->stepRevision + 1, 'terminal_at' => $now, 'updated_at' => $now,
         ]);
-        $db->table('billium_collection_dunning_case')->where('id', $step->dunningCaseId)->update([
+        $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))->where('id', $step->dunningCaseId)->update([
             'status' => 'cancelled', 'case_revision' => $db->raw('case_revision + 1'), 'active_step_no' => null,
             'next_attempt_at' => null, 'closed_reason' => 'collection_cancelled', 'closed_at' => $now, 'updated_at' => $now,
         ]);
@@ -395,7 +411,7 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
 
     private function assertUnsent(Connection $db, CollectionStepView $step): void
     {
-        if ($step->status !== CollectionStepStatus::Authorized || $db->table('billium_collection_dispatch_permit')->where('step_id', $step->id)->exists()) {
+        if ($step->status !== CollectionStepStatus::Authorized || $db->table(BilliumSchema::qualify('billium_collection_dispatch_permit'))->where('step_id', $step->id)->exists()) {
             throw new ProblemException(ProblemCode::OperationNotCancellable, 'Collection might have an external effect');
         }
     }
@@ -406,7 +422,7 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
             return null;
         }
         $id = RowCast::integer($authorization->recurring_owner_id, 'recurring_owner_id');
-        $revision = $db->table('billium_collection_recurring_owner')->where('id', $id)
+        $revision = $db->table(BilliumSchema::qualify('billium_collection_recurring_owner'))->where('id', $id)
             ->where('seller_ref', $authorization->seller_ref)->where('environment', $authorization->environment)
             ->where('status', RecurringOwnerStatus::Retired->value)->value('owner_revision');
         if ($revision === null) {
@@ -419,11 +435,22 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
 
     private function authorization(ExecutionScope $scope, string $ref, ?TransactionContext $context = null): stdClass
     {
-        return $this->authorizations($scope, $context)->where('intent_owner_namespace', $scope->intentOwnerNamespace)->where('authorization_ref', $ref)->first()
-            ?? throw new ProblemException(ProblemCode::ReferenceUnknown, 'Unknown collection authorization');
+        $caller = $this->assertExecutionScope($scope, $context);
+        $query = static fn (Connection $db): ?stdClass => $db->table(BilliumSchema::qualify('billium_collection_authorization'))
+            ->where('seller_ref', $scope->sellerRef)
+            ->where('environment', $scope->environment)
+            ->where('installation_ref', $scope->installationRef)
+            ->where('intent_owner_namespace', $scope->intentOwnerNamespace)
+            ->where('authorization_ref', $ref)
+            ->first();
+        $row = $context === null
+            ? CollectionRls::inScope($this->databases, $this->options->connection, $caller, $query)
+            : $query($this->databases->connection($context->connectionName()));
+
+        return $row ?? throw new ProblemException(ProblemCode::ReferenceUnknown, 'Unknown collection authorization');
     }
 
-    private function authorizations(ExecutionScope $scope, ?TransactionContext $ctx = null): Builder
+    private function assertExecutionScope(ExecutionScope $scope, ?TransactionContext $ctx = null): Caller
     {
         $caller = $ctx?->caller() ?? $this->callers->current();
         if ($scope->installationRef !== $caller->installationRef || $scope->sellerRef !== $caller->sellerRef
@@ -431,8 +458,7 @@ final readonly class DatabaseCollectionParticipants implements CollectionPartici
             throw new ProblemException(ProblemCode::AuthDenied, 'Collection scope is not authenticated');
         }
 
-        return $this->databases->connection($ctx?->connectionName() ?? $this->options->connection)->table('billium_collection_authorization')
-            ->where('seller_ref', $scope->sellerRef)->where('environment', $scope->environment)->where('installation_ref', $scope->installationRef);
+        return $caller;
     }
 
     /** @return list<LockRequest> */

@@ -7,6 +7,7 @@ namespace Billium\Execution\Internal\Reconciliation;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Data\Runner\StoredOutcome;
 use Billium\Execution\Contracts\AttemptWorker;
 use Billium\Execution\Contracts\EvidenceReducer;
@@ -51,7 +52,7 @@ final readonly class TargetedRecovery
             $this->journal->write($scope, $w->source, 'execution.read_lookup_result', function (TransactionContext $ctx) use ($w, $transport, $op, &$refs, &$works, &$reason): ExecutionReceipt {
                 $this->journal->current($ctx, $w);
                 $db = $this->journal->db($ctx);
-                $row = $db->table('billium_execution_provider_evidence')->where($w->scopeFields())->where('intent_owner_namespace', $w->scope->intentOwnerNamespace)
+                $row = $db->table(BilliumSchema::qualify('billium_execution_provider_evidence'))->where($w->scopeFields())->where('intent_owner_namespace', $w->scope->intentOwnerNamespace)
                     ->where('merchant_account_ref', $w->merchant->merchantAccountRef)->where('provider_id', $w->merchant->providerId)->where('evidence_ref', $transport)->first();
                 if ($row === null) {
                     throw new ProblemException(ProblemCode::RecoveryRequired, 'Missing immutable lookup custody');
@@ -66,7 +67,7 @@ final readonly class TargetedRecovery
                 if (is_string($evidenceRef)) {
                     $refs[] = $evidenceRef;
                 }
-                $works = $db->table('billium_execution_provider_work')->where($w->scopeFields())->whereIn('evidence_ref', $refs)
+                $works = $db->table(BilliumSchema::qualify('billium_execution_provider_work'))->where($w->scopeFields())->whereIn('evidence_ref', $refs)
                     ->where('operation_hint', $op->operationRef)->orderBy('id')->pluck('work_ref')->map(ExecutionRows::text(...))->all();
 
                 return $w->receipt('retained', $refs);
@@ -85,7 +86,7 @@ final readonly class TargetedRecovery
             $basis = $this->comparisons->basis($ctx, $w, $op->rootOperationRef);
             $now = $this->store->attempt($w->scope, (string) $w->attempt, $ctx) ?? throw new LogicException('Original attempt disappeared');
             if ($refs === []) {
-                $retained = $db->table('billium_execution_attempt')->where($w->scopeFields())->where('attempt_ref', $now->attemptRef)->value('finish_evidence_ref');
+                $retained = $db->table(BilliumSchema::qualify('billium_execution_attempt'))->where($w->scopeFields())->where('attempt_ref', $now->attemptRef)->value('finish_evidence_ref');
                 if (is_string($retained)) {
                     $refs[] = $retained;
                 }
@@ -100,9 +101,9 @@ final readonly class TargetedRecovery
             $observed = ['attemptRef' => $now->attemptRef, 'state' => $now->state->value, 'lookupState' => $reason, 'evidenceRefs' => $refs];
             $ref = $refs[0] ?? $now->attemptRef;
             $review = $this->comparisons->review($ctx, $w, $now->attemptRef, 'manual_required', $op->rootOperationRef, $ref, $digest, $basis, $observed, $state === 'complete');
-            $db->table('billium_execution_recon_page')->insertOrIgnore(['run_id' => $row->id, 'page_no' => 1, 'cursor_in' => null, 'cursor_out' => null,
+            $db->table(BilliumSchema::qualify('billium_execution_recon_page'))->insertOrIgnore(['run_id' => $row->id, 'page_no' => 1, 'cursor_in' => null, 'cursor_out' => null,
                 'report_ref' => $now->attemptRef, 'credential_version_ref' => $w->merchant->credentialVersionRef, 'source_digest' => $digest, 'items_digest' => $digest, 'complete_through' => null, 'item_count' => 1]);
-            $db->table('billium_execution_recon_item')->insertOrIgnore(['run_id' => $row->id, 'page_no' => 1, 'item_no' => 0, 'fact_ref' => $now->attemptRef,
+            $db->table(BilliumSchema::qualify('billium_execution_recon_item'))->insertOrIgnore(['run_id' => $row->id, 'page_no' => 1, 'item_no' => 0, 'fact_ref' => $now->attemptRef,
                 'provider_revision' => null, 'evidence_ref' => $ref, 'work_ref' => $works[0] ?? null, 'kind' => $op->kind->value,
                 'root_ref' => $op->rootOperationRef, 'operation_ref' => $op->operationRef, 'source_digest' => $digest, 'comparison_basis' => ExecutionCodec::encode($basis),
                 'observed' => ExecutionCodec::encode($observed), 'disposition' => $now->state->value, 'review_ref' => $review]);

@@ -8,6 +8,7 @@ use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Schedule\Data\Commands\EnsureOccurrence;
 use Billium\Schedule\Data\Commands\RegisterCorrectionChild;
 use Billium\Schedule\Data\OccurrenceReceipt;
@@ -15,6 +16,7 @@ use Billium\Schedule\Internal\Canonical;
 use Billium\Schedule\Internal\Errors\OccurrenceProblems;
 use Billium\Schedule\Internal\OccurrenceTime;
 use Billium\Schedule\Internal\Payload;
+use Closure;
 use DateTimeImmutable;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
@@ -40,36 +42,66 @@ final readonly class OccurrenceStore
     {
         $caller = $context?->caller() ?? $this->callers->current();
 
-        return $this->database($context)->table('billium_schedule_'.$table)
+        return $this->database($context)->table(BilliumSchema::qualify('billium_schedule_'.$table))
             ->where(['seller_ref' => $caller->sellerRef, 'environment' => $caller->environment]);
     }
 
     public function head(string $ref, ?TransactionContext $context = null): ?stdClass
     {
-        return $this->query(table: 'billing_schedule', context: $context)->where('schedule_ref', $ref)->first();
+        return $this->read($context, fn (): ?stdClass => $this->query(table: 'billing_schedule', context: $context)->where('schedule_ref', $ref)->first());
     }
 
     /** @return list<stdClass> */
     public function active(string $ref, ?TransactionContext $context = null): array
     {
-        $head = $this->head(ref: $ref, context: $context);
-        if ($head === null) {
-            return [];
-        }
+        return $this->read($context, function () use ($ref, $context): array {
+            $head = $this->head(ref: $ref, context: $context);
+            if ($head === null) {
+                return [];
+            }
 
-        return array_values($this->query(table: 'billing_occurrence', context: $context)
-            ->where('schedule_id', $head->id)->whereIn('state', ['planned', 'rated', 'obligated'])
-            ->orderBy('occurrence_ref')->get()->all());
+            return array_values($this->query(table: 'billing_occurrence', context: $context)
+                ->where('schedule_id', $head->id)->whereIn('state', ['planned', 'rated', 'obligated'])
+                ->orderBy('occurrence_ref')->get()->all());
+        });
     }
 
     public function occurrence(string $ref, ?TransactionContext $context = null, bool $activeOnly = true): ?stdClass
     {
-        $query = $this->query(table: 'billing_occurrence', context: $context)->where('occurrence_ref', $ref);
-        if ($activeOnly) {
-            $query->whereIn('state', ['planned', 'rated', 'obligated']);
+        return $this->read($context, function () use ($ref, $context, $activeOnly): ?stdClass {
+            $query = $this->query(table: 'billing_occurrence', context: $context)->where('occurrence_ref', $ref);
+            if ($activeOnly) {
+                $query->whereIn('state', ['planned', 'rated', 'obligated']);
+            }
+
+            return $query->orderByDesc('incarnation')->first();
+        });
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @return T
+     */
+    private function read(?TransactionContext $context, Closure $read): mixed
+    {
+        if ($context !== null) {
+            return $read();
+        }
+        $db = $this->database();
+        $caller = $this->callers->current();
+        if ($db->transactionLevel() > 0) {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read();
         }
 
-        return $query->orderByDesc('incarnation')->first();
+        return $db->transaction(static function () use ($db, $caller, $read): mixed {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read();
+        });
     }
 
     /** @param array<string, mixed> $evidence */
@@ -140,14 +172,14 @@ final readonly class OccurrenceStore
     /** @param array<string, mixed> $body */
     public function event(TransactionContext $context, string $kind, array $body): void
     {
-        $this->database($context)->table('billium_schedule_occurrence_outbox')->insert([
+        $this->database($context)->table(BilliumSchema::qualify('billium_schedule_occurrence_outbox'))->insert([
             ...$this->scope($context), 'event_kind' => $kind, 'body' => Canonical::encode((object) $body)]);
     }
 
     /** @param array<string, mixed> $detail */
     public function amendment(TransactionContext $context, stdClass $row, int $revision, string $kind, array $detail = []): void
     {
-        $this->database($context)->table('billium_schedule_occurrence_amendment')->insert([
+        $this->database($context)->table(BilliumSchema::qualify('billium_schedule_occurrence_amendment'))->insert([
             ...$this->scope($context), 'occurrence_ref' => $row->occurrence_ref, 'schedule_revision' => $revision,
             'kind' => $kind, 'detail' => Canonical::encode((object) $detail)]);
         if ($kind === 'amendment_required') {
@@ -170,7 +202,7 @@ final readonly class OccurrenceStore
 
     public function correctionHead(TransactionContext $context, string $parent): stdClass
     {
-        $this->database($context)->table('billium_schedule_correction_head')->insertOrIgnore([
+        $this->database($context)->table(BilliumSchema::qualify('billium_schedule_correction_head'))->insertOrIgnore([
             ...$this->scope($context), 'parent_occurrence_ref' => $parent]);
 
         return $this->query(table: 'correction_head', context: $context)->where('parent_occurrence_ref', $parent)->first()
@@ -179,7 +211,7 @@ final readonly class OccurrenceStore
 
     public function registerChild(TransactionContext $context, RegisterCorrectionChild $c, stdClass $parent, string $ref, string $digest): void
     {
-        $this->database($context)->table('billium_schedule_billing_correction')->insert([
+        $this->database($context)->table(BilliumSchema::qualify('billium_schedule_billing_correction'))->insert([
             ...$this->scope($context), 'correction_ref' => $ref, 'purpose' => 'correction',
             'parent_occurrence_id' => $parent->id, 'parent_occurrence_ref' => $c->parentOccurrenceRef,
             'original_period_ref' => 'period:'.$c->parentOccurrenceRef,

@@ -22,7 +22,7 @@ final class P4ModuleCompositionTest extends CompositionTestCase
         self::assertNotNull($this->owner()->scalar("SELECT to_regclass('".BilliumSchema::current().".billium_rating_price_version')::text"));
         self::assertInstanceOf(RatingQuoter::class, $this->application()->make(RatingQuoter::class));
         foreach (['billium_usage_fact', 'billium_schedule_billing_occurrence', 'billium_obligation'] as $table) {
-            self::assertNull($this->owner()->scalar("SELECT to_regclass('public.{$table}')::text"));
+            self::assertNull($this->owner()->scalar("SELECT to_regclass('".BilliumSchema::current().".{$table}')::text"));
         }
         self::assertSame(['platform', 'rating'], $this->owner()->table('billium_module_state')->orderBy('module_id')->pluck('module_id')->all());
     }

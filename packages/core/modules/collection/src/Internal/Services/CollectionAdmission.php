@@ -24,6 +24,7 @@ use Billium\Contracts\Data\Money;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Execution\Contracts\Collection\CollectionOriginLookup;
 use Billium\Execution\Contracts\Collection\RootIdentityStore;
@@ -121,8 +122,8 @@ final readonly class CollectionAdmission
         $scope = new BillingAccountScope($case->sellerRef, $case->environment, $case->billingAccountRef);
         $open = $this->obligations->lockCollectibleMinor($ctx, $scope, $case->obligationRef, $step->businessPaymentIntentRef,
             $case->currency, $binding->customerRef, $componentRef, $dueAsOf);
-        $pending = $db->table('billium_collection_authorization as a')
-            ->join('billium_collection_step as s', 's.id', '=', 'a.step_id')
+        $pending = $db->table(BilliumSchema::qualify('billium_collection_authorization').' as a')
+            ->join(BilliumSchema::qualify('billium_collection_step').' as s', 's.id', '=', 'a.step_id')
             ->where('a.seller_ref', $case->sellerRef)->where('a.environment', $case->environment)
             ->where('a.obligation_ref', $case->obligationRef)
             ->whereIn('s.status', ['authorized', 'dispatched', 'unknown'])->exists();
@@ -190,7 +191,7 @@ final readonly class CollectionAdmission
             $command->executionProfile, $command->routingEpoch, $ref, $basis, $authorization['policy_version'], null);
         $payload = self::paymentPayload((object) $authorization);
         $payment = self::decodePayment($payload);
-        $inserted = $db->table('billium_collection_authorization')->insertOrIgnore($authorization + [
+        $inserted = $db->table(BilliumSchema::qualify('billium_collection_authorization'))->insertOrIgnore($authorization + [
             'basis_digest' => $basis,
             'business_digest' => RootPaymentSemanticDigest::forCharge($scope, $payment, $merchant, $origin),
         ]);
@@ -204,7 +205,7 @@ final readonly class CollectionAdmission
         $this->outbox->record($ctx, new PreparedInternalCommand('collection.execute:'.hash('sha256', $basis), $step->businessPaymentIntentRef,
             'collection', 'collection.execute.v1', 'billium.command.v1',
             ['intentOwnerNamespace' => $scope->intentOwnerNamespace, 'payment' => $payload], ['execution']));
-        $db->table('billium_collection_work')->insert([
+        $db->table(BilliumSchema::qualify('billium_collection_work'))->insert([
             'step_id' => $stepId, 'seller_ref' => $scope->sellerRef, 'environment' => $scope->environment,
             'next_attempt_at' => $issuedAt, 'automatic_due' => $automaticDue,
         ]);
@@ -255,7 +256,7 @@ final readonly class CollectionAdmission
     {
         $periodStart = $issuedAt->setTimezone(new DateTimeZone('UTC'))->modify('first day of this month')->setTime(0, 0);
         $periodEnd = $periodStart->modify('first day of next month');
-        $sum = $db->table('billium_collection_authorization as a')->join('billium_collection_step as s', 's.id', '=', 'a.step_id')
+        $sum = $db->table(BilliumSchema::qualify('billium_collection_authorization').' as a')->join(BilliumSchema::qualify('billium_collection_step').' as s', 's.id', '=', 'a.step_id')
             ->where('a.seller_ref', $binding->sellerRef)->where('a.environment', $binding->environment)
             ->where('a.consent_ref', $binding->consentRef)->where('a.currency', $binding->capCurrency)
             ->where('a.issued_at', '>=', RowCast::formatUtc($periodStart))->where('a.issued_at', '<', RowCast::formatUtc($periodEnd))

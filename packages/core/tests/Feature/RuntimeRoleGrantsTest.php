@@ -135,11 +135,12 @@ final class RuntimeRoleGrantsTest extends DatabaseTestCase
             WHERE attrelid = pg_catalog.to_regclass(:relation) AND attnum > 0 AND NOT attisdropped
             ORDER BY attnum LIMIT 1
             SQL);
+        $schema = BilliumSchema::current();
         foreach (MigrationTables::ownership(dirname(__DIR__, 2).'/database/migrations') as $table => $module) {
             if ($module !== 'ledger') {
                 continue;
             }
-            $relation = 'public."'.str_replace('"', '""', $table).'"';
+            $relation = $schema.'."'.str_replace('"', '""', $table).'"';
             $column->execute(['relation' => $relation]);
             $identifier = $column->fetchColumn();
             self::assertIsString($identifier, $relation);
@@ -157,9 +158,9 @@ final class RuntimeRoleGrantsTest extends DatabaseTestCase
                 EXISTS (SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
                         WHERE a.grantee=0 AND a.privilege_type='EXECUTE') AS public_execute
             FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_roles r ON r.oid=p.proowner
-            WHERE n.nspname='public' AND p.proname LIKE 'billium_%' AND p.prosecdef
+            WHERE n.nspname=:schema AND p.proname LIKE 'billium_%' AND p.prosecdef
             SQL);
-        $query->execute();
+        $query->execute(['schema' => $schema]);
         $routines = $query->fetchAll(PDO::FETCH_ASSOC);
         self::assertNotEmpty($routines);
         $role = self::scalar($runtime, 'SELECT current_user');

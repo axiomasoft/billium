@@ -7,10 +7,13 @@ namespace Billium\Execution\Internal\Fiscal;
 use Billium\Contracts\Data\Currency;
 use Billium\Contracts\Data\Money;
 use Billium\Core\Configuration\BilliumOptions;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Execution\Data\ExecutionScope;
 use Billium\Execution\Data\Fiscal\FiscalActualEffect;
 use Billium\Execution\Enums\Fiscal\FiscalOperationKind;
 use Billium\Execution\Enums\Fiscal\FiscalReceiptKind;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Packman\Attributes\Internal;
 
@@ -31,7 +34,23 @@ final readonly class ActualEffectExtractor
     public function extractForRoot(ExecutionScope $scope, string $rootOperationRef, string $executionProfile): array
     {
         $db = $this->databases->connection($this->options->connection);
-        $operations = $db->table('billium_execution_operation')
+        if ($db->transactionLevel() > 0) {
+            return $this->extractFromConnection($db, $scope, $rootOperationRef, $executionProfile);
+        }
+
+        return $db->transaction(function () use ($db, $scope, $rootOperationRef, $executionProfile): array {
+            RlsSessionContext::applyForValues($db, $scope->installationRef, $scope->sellerRef, $scope->environment, [
+                'billium.intent_owner_namespace' => $scope->intentOwnerNamespace,
+            ]);
+
+            return $this->extractFromConnection($db, $scope, $rootOperationRef, $executionProfile);
+        });
+    }
+
+    /** @return list<FiscalActualEffect> */
+    private function extractFromConnection(Connection $db, ExecutionScope $scope, string $rootOperationRef, string $executionProfile): array
+    {
+        $operations = $db->table(BilliumSchema::qualify('billium_execution_operation'))
             ->where('installation_ref', $scope->installationRef)
             ->where('seller_ref', $scope->sellerRef)
             ->where('environment', $scope->environment)
@@ -54,7 +73,7 @@ final readonly class ActualEffectExtractor
             $opRef = FiscalJson::text($operation->operation_ref);
             $opKind = FiscalJson::text($operation->kind);
 
-            $facts = $db->table('billium_execution_provider_fact')
+            $facts = $db->table(BilliumSchema::qualify('billium_execution_provider_fact'))
                 ->where('installation_ref', $scope->installationRef)
                 ->where('seller_ref', $scope->sellerRef)
                 ->where('environment', $scope->environment)
@@ -104,7 +123,7 @@ final readonly class ActualEffectExtractor
                 continue;
             }
 
-            $discrepancy = $db->table('billium_execution_discrepancy')
+            $discrepancy = $db->table(BilliumSchema::qualify('billium_execution_discrepancy'))
                 ->where('installation_ref', $scope->installationRef)
                 ->where('seller_ref', $scope->sellerRef)
                 ->where('environment', $scope->environment)

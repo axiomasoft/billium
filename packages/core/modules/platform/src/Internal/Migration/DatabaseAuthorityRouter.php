@@ -7,6 +7,7 @@ namespace Billium\Platform\Internal\Migration;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Platform\Contracts\Migration\AuthorityRouter;
 use Billium\Platform\Data\Migration\ExecutionRoute;
 use Billium\Platform\Data\Migration\IntentBinding;
@@ -33,6 +34,7 @@ final readonly class DatabaseAuthorityRouter implements AuthorityRouter
     {
         $this->outsideTransaction();
         $this->db->transaction(function () use ($scope, $route, $existing): void {
+            $this->applyRls($scope);
             $this->routes($scope)->insert([
                 'scope_key' => $scope->key(), 'executor_ref' => $route->executorRef, 'routing_epoch' => $route->routingEpoch,
             ]);
@@ -53,6 +55,7 @@ final readonly class DatabaseAuthorityRouter implements AuthorityRouter
             self::conflict('A routing barrier requires the next epoch');
         }
         $this->db->transaction(function () use ($scope, $expected, $next): void {
+            $this->applyRls($scope);
             $row = $this->lockRoute($scope);
             $current = $this->route($row);
             if ($current->matches($next) && $row?->previous_executor_ref === $expected->executorRef) {
@@ -69,14 +72,21 @@ final readonly class DatabaseAuthorityRouter implements AuthorityRouter
 
     public function current(RoutingScope $scope): ExecutionRoute
     {
-        return $this->route($this->routes($scope)->first());
+        return $this->db->transaction(function () use ($scope): ExecutionRoute {
+            $this->applyRls($scope);
+
+            return $this->route($this->routes($scope)->first());
+        });
     }
 
     public function lookup(RoutingScope $scope, string $operationRef): ?IntentBinding
     {
-        $row = $this->intents($scope)->where('operation_ref', $operationRef)->first();
+        return $this->db->transaction(function () use ($scope, $operationRef): ?IntentBinding {
+            $this->applyRls($scope);
+            $row = $this->intents($scope)->where('operation_ref', $operationRef)->first();
 
-        return $row === null ? null : $this->binding($row);
+            return $row === null ? null : $this->binding($row);
+        });
     }
 
     public function reserve(RoutingScope $scope, IntentBinding $intent): IntentBinding
@@ -84,10 +94,18 @@ final readonly class DatabaseAuthorityRouter implements AuthorityRouter
         $this->outsideTransaction();
 
         return $this->db->transaction(function () use ($scope, $intent): IntentBinding {
+            $this->applyRls($scope);
             $current = $this->route($this->lockRoute($scope));
 
             return $this->store($scope, $intent, $current);
         });
+    }
+
+    private function applyRls(RoutingScope $scope): void
+    {
+        RlsSessionContext::applyForValues($this->db, $scope->installationRef, $scope->sellerRef, $scope->environment, [
+            'billium.intent_owner_namespace' => $scope->intentOwnerNamespace,
+        ]);
     }
 
     private function lockRoute(RoutingScope $scope): ?stdClass

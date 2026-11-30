@@ -12,9 +12,14 @@ trait UsesFreshProfileDatabase
 {
     private ?Closure $closeProfileDatabase = null;
 
+    protected function profileBootstrapSchema(): ?string
+    {
+        return null;
+    }
+
     protected function setUp(): void
     {
-        $this->closeProfileDatabase = TestEnvironment::openProfileDatabase();
+        $this->closeProfileDatabase = TestEnvironment::openProfileDatabase($this->profileBootstrapSchema());
         try {
             parent::setUp();
         } catch (Throwable $error) {

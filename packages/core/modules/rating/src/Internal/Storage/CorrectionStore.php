@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Billium\Rating\Internal\Storage;
 
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Rating\Data\Correction\PreparedCorrection;
 use Billium\Rating\Data\Correction\RatingCorrectionReceipt;
 use Billium\Rating\Data\Rating\PreparedRating;
@@ -27,24 +28,26 @@ final readonly class CorrectionStore
     /** @return list<string> */
     public function childObligations(string $parent, ?TransactionContext $context = null): array
     {
-        $caller = $context?->caller();
-        $query = $this->store->database($context)->table('billium_rating_correction AS c')
-            ->join('billium_rating_correction_booking AS b', 'b.correction_id', '=', 'c.id')
-            ->where('c.parent_occurrence_ref', $parent)->where('c.outcome', 'obligation')
-            ->whereNotNull('b.obligation_ref')->orderBy('c.correction_revision');
-        if ($caller !== null) {
-            $query->where('c.seller_ref', $caller->sellerRef)->where('c.environment', $caller->environment);
-        } else {
-            // The scoped query also enforces the authenticated caller on read-only preparation.
-            $query->whereIn('c.id', $this->store->query('correction')->select('id'));
-        }
+        return $this->store->read($context, function () use ($parent, $context): array {
+            $caller = $context?->caller();
+            $query = $this->store->database($context)->table(BilliumSchema::qualify('billium_rating_correction').' AS c')
+                ->join(BilliumSchema::qualify('billium_rating_correction_booking').' AS b', 'b.correction_id', '=', 'c.id')
+                ->where('c.parent_occurrence_ref', $parent)->where('c.outcome', 'obligation')
+                ->whereNotNull('b.obligation_ref')->orderBy('c.correction_revision');
+            if ($caller !== null) {
+                $query->where('c.seller_ref', $caller->sellerRef)->where('c.environment', $caller->environment);
+            } else {
+                // The scoped query also enforces the authenticated caller on read-only preparation.
+                $query->whereIn('c.id', $this->store->query('correction')->select('id'));
+            }
 
-        return array_values(array_map(RatingRows::text(...), $query->pluck('b.obligation_ref')->all()));
+            return array_values(array_map(RatingRows::text(...), $query->pluck('b.obligation_ref')->all()));
+        });
     }
 
     public function receipt(TransactionContext $context, stdClass $correction, string $currency): RatingCorrectionReceipt
     {
-        $booking = $this->store->database($context)->table('billium_rating_correction_booking')->where('correction_id', $correction->id)->first();
+        $booking = $this->store->database($context)->table(BilliumSchema::qualify('billium_rating_correction_booking'))->where('correction_id', $correction->id)->first();
         if ($booking === null) {
             throw new LogicException('Correction booking is missing');
         }
@@ -62,7 +65,7 @@ final readonly class CorrectionStore
         $c = $prepared->computation;
         $basisId = $this->store->insertBasis(context: $context, prepared: new PreparedRating(inputs: $prepared->inputs, draft: $c->correctedBasis),
             correctionRevision: $c->correctionRevision, predecessorBasisRef: $c->predecessorBasisRef);
-        $id = $this->store->database($context)->table('billium_rating_correction')->insertGetId([
+        $id = $this->store->database($context)->table(BilliumSchema::qualify('billium_rating_correction'))->insertGetId([
             'seller_ref' => $prepared->inputs->sellerRef, 'environment' => $prepared->inputs->environment,
             'correction_ref' => $childRef, 'correction_kind' => $prepared->command->kind->value,
             'parent_occurrence_ref' => $prepared->inputs->occurrenceRef, 'correction_revision' => $c->correctionRevision,
@@ -77,7 +80,7 @@ final readonly class CorrectionStore
 
     public function book(TransactionContext $context, int $id, ?string $obligation, ?string $creditNote, ?string $release): void
     {
-        $this->store->database($context)->table('billium_rating_correction_booking')->insert([
+        $this->store->database($context)->table(BilliumSchema::qualify('billium_rating_correction_booking'))->insert([
             'correction_id' => $id, 'obligation_ref' => $obligation, 'credit_note_ref' => $creditNote, 'release_policy' => $release]);
     }
 

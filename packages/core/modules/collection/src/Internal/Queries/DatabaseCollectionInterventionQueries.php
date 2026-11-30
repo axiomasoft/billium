@@ -18,6 +18,11 @@ use Billium\Collection\Internal\Support\RowCast;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
+use Closure;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Override;
 use Packman\Attributes\Internal;
@@ -39,12 +44,12 @@ final readonly class DatabaseCollectionInterventionQueries implements Collection
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($messageId, 'messageId');
 
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_notification')
+        $row = $this->inScope($caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_notification'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('message_id', $messageId)
-            ->first();
+            ->first());
 
         return $row === null ? null : self::hydrateNotification($row);
     }
@@ -64,8 +69,8 @@ final readonly class DatabaseCollectionInterventionQueries implements Collection
         RowCast::bounded($templateRef, 'templateRef');
         RowCast::bounded($templateRevision, 'templateRevision');
 
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_notification')
+        $row = $this->inScope($caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_notification'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('dunning_case_id', ParentIdLookup::dunningCase($caller->sellerRef, $caller->environment, $caseRef))
@@ -74,7 +79,7 @@ final readonly class DatabaseCollectionInterventionQueries implements Collection
             ->where('template_ref', $templateRef)
             ->where('template_revision', $templateRevision)
             ->where('recipient_channel', $channel->value)
-            ->first();
+            ->first());
 
         return $row === null ? null : self::hydrateNotification($row);
     }
@@ -86,14 +91,14 @@ final readonly class DatabaseCollectionInterventionQueries implements Collection
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($caseRef, 'caseRef');
 
-        $rows = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_notification')
+        $rows = $this->inScope($caller, static fn (Connection $db) => $db
+            ->table(BilliumSchema::qualify('billium_collection_notification'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('dunning_case_id', ParentIdLookup::dunningCase($caller->sellerRef, $caller->environment, $caseRef))
             ->where('case_ref', $caseRef)
             ->orderBy('id')
-            ->get();
+            ->get());
 
         $out = [];
         foreach ($rows as $row) {
@@ -110,14 +115,14 @@ final readonly class DatabaseCollectionInterventionQueries implements Collection
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($caseRef, 'caseRef');
 
-        $rows = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_host_signal')
+        $rows = $this->inScope($caller, static fn (Connection $db) => $db
+            ->table(BilliumSchema::qualify('billium_collection_host_signal'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('dunning_case_id', ParentIdLookup::dunningCase($caller->sellerRef, $caller->environment, $caseRef))
             ->where('case_ref', $caseRef)
             ->orderBy('id')
-            ->get();
+            ->get());
 
         $out = [];
         foreach ($rows as $row) {
@@ -134,12 +139,12 @@ final readonly class DatabaseCollectionInterventionQueries implements Collection
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($interventionRef, 'interventionRef');
 
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_manual_intervention')
+        $row = $this->inScope($caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_manual_intervention'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('intervention_ref', $interventionRef)
-            ->first();
+            ->first());
 
         return $row === null ? null : self::hydrateManualIntervention($row);
     }
@@ -151,14 +156,14 @@ final readonly class DatabaseCollectionInterventionQueries implements Collection
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($caseRef, 'caseRef');
 
-        $rows = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_manual_intervention')
+        $rows = $this->inScope($caller, static fn (Connection $db) => $db
+            ->table(BilliumSchema::qualify('billium_collection_manual_intervention'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('dunning_case_id', ParentIdLookup::dunningCase($caller->sellerRef, $caller->environment, $caseRef))
             ->where('case_ref', $caseRef)
             ->orderBy('id')
-            ->get();
+            ->get());
 
         $out = [];
         foreach ($rows as $row) {
@@ -255,5 +260,27 @@ final readonly class DatabaseCollectionInterventionQueries implements Collection
             paymentOutcomeMutated: false,
             unknownOutcomeCleared: false,
         );
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(Connection): T  $read
+     * @return T
+     */
+    private function inScope(Caller $caller, Closure $read): mixed
+    {
+        $db = $this->databases->connection($this->options->connection);
+        if ($db->transactionLevel() > 0) {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read($db);
+        }
+
+        return $db->transaction(static function () use ($db, $caller, $read): mixed {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read($db);
+        });
     }
 }

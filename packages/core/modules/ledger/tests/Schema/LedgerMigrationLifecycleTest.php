@@ -33,7 +33,7 @@ final class LedgerMigrationLifecycleTest extends LedgerTestCase
         self::assertSame('42703', self::sqlState(TestEnvironment::pdo(), 'SELECT '.BilliumSchema::current().'.billium_declare_settlement_intent(NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)'));
 
         // Like migrate:fresh, drop tables while retaining standalone functions; platform fixtures stay intact.
-        $tables = array_map(static fn (string $table): string => 'public."'.$table.'"', $ledger->ownedTables);
+        $tables = array_map(static fn (string $table): string => BilliumSchema::current().'."'.$table.'"', $ledger->ownedTables);
         $migrations = array_map(static fn (MigrationIdentity $migration): string => $migration->id, $ledger->migrationIdentities);
         for ($pass = 0; $pass < 2; $pass++) {
             $owner->getPdo()->exec('DROP TABLE '.implode(', ', $tables).' CASCADE');

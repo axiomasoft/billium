@@ -7,6 +7,7 @@ namespace Billium\Execution\Internal\Queries;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Contracts\ExecutionReconciliationQueries;
 use Billium\Execution\Data\ExecutionRecoveryQueuePage;
 use Billium\Execution\Data\ExecutionRecoveryQueueRow;
@@ -46,12 +47,12 @@ final readonly class DatabaseExecutionReconciliationQueries implements Execution
 
         return $this->reads->snapshot(function (Connection $db) use ($scope, $sourceAuthority, $state, $asOf, $limit, $cursor, $held, $context): ExecutionRecoveryQueuePage {
             // Seek due work in clock order and validate each candidate through its one original attempt.
-            $original = $db->table('billium_execution_attempt as a')
+            $original = $db->table(BilliumSchema::qualify('billium_execution_attempt').' as a')
                 ->whereColumn('a.attempt_ref', 'w.attempt_ref')->whereColumn('a.operation_ref', 'w.operation_ref')
-                ->join('billium_execution_operation as o', static function (JoinClause $join): void {
+                ->join(BilliumSchema::qualify('billium_execution_operation').' as o', static function (JoinClause $join): void {
                     self::joinScope($join, 'o', 'a');
                     $join->on('o.operation_ref', '=', 'a.operation_ref')->on('o.merchant_account_ref', '=', 'a.merchant_account_ref');
-                })->join('billium_execution_namespace as n', static function (JoinClause $join): void {
+                })->join(BilliumSchema::qualify('billium_execution_namespace').' as n', static function (JoinClause $join): void {
                     self::joinScope($join, 'n', 'o');
                     $join->on('n.intent_owner_namespace', '=', 'o.intent_owner_namespace');
                 })->where('o.intent_owner_namespace', $scope->intentOwnerNamespace)->where('o.binding->executionProfile', $sourceAuthority)->where('a.state', $state->value)
@@ -64,7 +65,7 @@ final readonly class DatabaseExecutionReconciliationQueries implements Execution
             if (! $held) {
                 $original->where('n.state', 'open');
             }
-            $query = $db->table('billium_execution_dispatch_work as w')->joinLateral($original, 'original')
+            $query = $db->table(BilliumSchema::qualify('billium_execution_dispatch_work').' as w')->joinLateral($original, 'original')
                 ->where('w.installation_ref', $scope->installationRef)->where('w.seller_ref', $scope->sellerRef)->where('w.environment', $scope->environment)
                 ->whereRaw("w.state IN ('due','leased')")->select('w.id', 'original.*', 'w.attempt_count', 'w.last_error_code', 'w.last_error_at');
             [$rows, $next] = $this->page($query, self::DUE, 'w.id', $asOf, $context, $limit, $cursor);
@@ -101,11 +102,11 @@ final readonly class DatabaseExecutionReconciliationQueries implements Execution
         $context = ExecutionCodec::digest([$due ? 'dueReview' : 'openDiscrepancies', $scope, $source, $status, $asOf->format('U.u')]);
 
         return $this->reads->snapshot(function (Connection $db) use ($scope, $source, $status, $asOf, $due, $context, $limit, $cursor): ExecutionReviewQueuePage {
-            $query = $db->table('billium_execution_recon_review as r')->select('r.*')
+            $query = $db->table(BilliumSchema::qualify('billium_execution_recon_review').' as r')->select('r.*')
                 ->where('r.installation_ref', $scope->installationRef)->where('r.seller_ref', $scope->sellerRef)->where('r.environment', $scope->environment)
                 ->where('r.owner_namespace', $scope->intentOwnerNamespace)->where('r.source_authority', $source)->where('r.status', $status)
                 ->whereNotExists(static function (Builder $q): void {
-                    $q->selectRaw('1')->from('billium_execution_recon_review as later')->whereColumn('later.id', '>', 'r.id');
+                    $q->selectRaw('1')->from(BilliumSchema::qualify('billium_execution_recon_review').' as later')->whereColumn('later.id', '>', 'r.id');
                     foreach ([...self::SCOPE_COLUMNS, 'owner_namespace', 'source_authority', 'case_ref'] as $key) {
                         $q->whereColumn('later.'.$key, 'r.'.$key);
                     }

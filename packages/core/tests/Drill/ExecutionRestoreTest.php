@@ -758,7 +758,7 @@ final class ExecutionRestoreTest extends ExecutionTestCase
         $db = $app->make(DatabaseManager::class)->connection();
         $barrier = new ProcessBarrier(new DurableJournal($path));
         $db->listen(static function (QueryExecuted $query) use ($barrier): void {
-            if (str_starts_with($query->sql, 'INSERT INTO '.BilliumSchema::current().'.billium_money_commit_log ')) {
+            if (str_starts_with($query->sql, 'SELECT '.BilliumSchema::qualify('billium_append_money_commit').'(')) {
                 $barrier->arrive('number-assigned');
                 $barrier->await('commit-allowed', 1, 25_000);
             }

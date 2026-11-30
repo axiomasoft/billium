@@ -11,6 +11,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
@@ -101,7 +102,7 @@ final readonly class PaymentProjection
     /** Releases a parked observation decided by a retry (applied, quarantined or superseded). */
     public function release(Connection $db, Caller $caller, ?int $parkId, ?int $inboxId, string $reason): void
     {
-        $open = $db->table('billium_observation_park')->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
+        $open = $db->table(BilliumSchema::qualify('billium_observation_park'))->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
             ->whereNull('released_at')->where(static function (Builder $query) use ($parkId, $inboxId): void {
                 $query->where('id', $parkId ?? 0)->orWhere('inbox_id', $inboxId ?? 0);
             })->exists();
@@ -121,15 +122,15 @@ final readonly class PaymentProjection
     private function charge(TransactionContext $context, Connection $db, Caller $caller, PaymentObservation $o, int $observedId, string $material, ?int $inboxId, bool $contradiction): HandlerOutcome
     {
         $read = static function () use ($db, $caller, $o, $observedId): array {
-            $observed = $db->table('billium_observed_payment')->where('id', $observedId)->first(['currency', 'provider_account_ref'])
+            $observed = $db->table(BilliumSchema::qualify('billium_observed_payment'))->where('id', $observedId)->first(['currency', 'provider_account_ref'])
                 ?? throw new LockPlanChanged('observed payment vanished');
-            $intent = $db->table('billium_settlement_intent')->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
+            $intent = $db->table(BilliumSchema::qualify('billium_settlement_intent'))->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
                 ->where('business_intent_ref', $o->businessIntentRef)->first(['id', 'billing_account_ref', 'currency', 'status']);
-            $payment = $db->table('billium_payment')->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
+            $payment = $db->table(BilliumSchema::qualify('billium_payment'))->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
                 ->where('source_authority', $o->sourceAuthority)->where('payment_ref', $o->operationRef)->first(['id', 'billing_account_ref', 'currency', 'settlement_intent_id', 'kind']);
             $targets = [];
             if ($intent !== null) {
-                foreach ($db->table('billium_settlement_target as t')->join('billium_obligation as o', 'o.id', '=', 't.obligation_id')
+                foreach ($db->table(BilliumSchema::qualify('billium_settlement_target').' as t')->join(BilliumSchema::qualify('billium_obligation').' as o', 'o.id', '=', 't.obligation_id')
                     ->where('t.seller_ref', $caller->sellerRef)->where('t.environment', $caller->environment)->where('t.settlement_intent_id', $intent->id)
                     ->orderBy('t.position')->get(['o.id', 'o.billed_invoice_id']) as $target) {
                     $targets[] = ['id' => self::int($target->id), 'invoice' => $target->billed_invoice_id === null ? null : self::int($target->billed_invoice_id)];
@@ -191,7 +192,7 @@ final readonly class PaymentProjection
         // An unseen older fact can still contradict the consistent history; only compatible history is stale.
         $exceptional = self::exceptional($db, $observedId, $o, $applied, $closed, $binding, $currency);
         if ($exceptional === null) {
-            $earlierPark = $db->table('billium_observation_park')->where('observed_payment_id', $observedId)
+            $earlierPark = $db->table(BilliumSchema::qualify('billium_observation_park'))->where('observed_payment_id', $observedId)
                 ->whereNull('released_at')->where('revision', '<', $revision)->orderBy('revision')->first(['revision']);
             if ($earlierPark !== null) {
                 return $this->park($db, $caller, $o, $observedId, $inboxId, 'operation_revision', (string) self::int($earlierPark->revision));
@@ -221,7 +222,7 @@ final readonly class PaymentProjection
     private function refund(TransactionContext $context, Connection $db, Caller $caller, PaymentObservation $o, int $observedId, string $material, ?int $inboxId): HandlerOutcome
     {
         $original = $o->originalPaymentRef ?? throw new LogicException('A refund names its original charge');
-        $payment = $db->table('billium_payment')->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
+        $payment = $db->table(BilliumSchema::qualify('billium_payment'))->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
             ->where('source_authority', $o->sourceAuthority)->where('payment_ref', $original)->where('kind', 'charge')->first(['id', 'billing_account_ref', 'currency']);
         if ($payment === null) {
             // Refund detail before its charge: observed and parked on the linkage, no ledger effect.
@@ -264,7 +265,7 @@ final readonly class PaymentProjection
         }
         $open = [];
         foreach ($targets as $target) {
-            $row = $db->table('billium_obligation')->where('id', $target['id'])->first(['open_minor', 'status']);
+            $row = $db->table(BilliumSchema::qualify('billium_obligation'))->where('id', $target['id'])->first(['open_minor', 'status']);
             $open[] = $row === null || $row->status === 'cancelled' ? 0 : max(0, self::int($row->open_minor));
         }
         $shares = $this->policy->allocate(new Money($available, Currency::of($o->currency)), $open);
@@ -281,11 +282,11 @@ final readonly class PaymentProjection
     /** @return array{revision: int, state: string|null, captured: int, refunded: int, allocated: int, hold: bool} */
     private function payment(Connection $db, int $id, int $observedId): array
     {
-        $row = $db->table('billium_payment')->where('id', $id)->first(['applied_revision', 'captured_minor', 'refunded_minor', 'allocated_minor', 'financial_hold'])
+        $row = $db->table(BilliumSchema::qualify('billium_payment'))->where('id', $id)->first(['applied_revision', 'captured_minor', 'refunded_minor', 'allocated_minor', 'financial_hold'])
             ?? throw new LockPlanChanged('payment vanished');
         $revision = self::int($row->applied_revision);
         // The latest observed state may already contradict the projection: use its immutable applied revision.
-        $state = $revision === 0 ? null : self::text($db->table('billium_observed_payment_revision')
+        $state = $revision === 0 ? null : self::text($db->table(BilliumSchema::qualify('billium_observed_payment_revision'))
             ->where('observed_payment_id', $observedId)->where('revision', $revision)->value('state'));
 
         return ['revision' => $revision, 'state' => $state, 'captured' => self::int($row->captured_minor), 'refunded' => self::int($row->refunded_minor),
@@ -300,7 +301,7 @@ final readonly class PaymentProjection
      */
     private static function exceptional(Connection $db, int $observedId, PaymentObservation $o, ?array $applied, bool $closed, bool $binding, string $currency): ?array
     {
-        $binding = $binding || $db->table('billium_observed_payment_revision')->where('observed_payment_id', $observedId)
+        $binding = $binding || $db->table(BilliumSchema::qualify('billium_observed_payment_revision'))->where('observed_payment_id', $observedId)
             ->where(static function (Builder $query) use ($currency, $o): void {
                 $query->where('currency', '<>', $currency)
                     ->orWhereRaw("coalesce(provider_account_ref, payload->>'providerAccountRef', ?) <> ?", [$o->providerAccountRef, $o->providerAccountRef]);
@@ -326,7 +327,7 @@ final readonly class PaymentProjection
         };
         if ($reason === null) {
             // Parked and unapplied facts constrain every candidate, even beyond its nearest neighbors.
-            $history = $db->table('billium_observed_payment_revision')->where('observed_payment_id', $observedId)
+            $history = $db->table(BilliumSchema::qualify('billium_observed_payment_revision'))->where('observed_payment_id', $observedId)
                 ->orderBy('revision')->get(['revision', 'state', 'captured_minor', 'refunded_minor']);
             // Nearest predecessors first, then nearest successors; retain ascending history for the pair check.
             $neighbors = $history->filter(static fn (object $row): bool => self::int($row->revision) < $o->operationRevision)->reverse()
@@ -398,7 +399,7 @@ final readonly class PaymentProjection
         }
         $invoiceOf = array_column($targets, 'invoice', 'id');
         foreach ($parts as $part) {
-            $obligation = $db->table('billium_obligation')->where('id', $part['obligation_id'])->first(['obligation_ref', 'revision'])
+            $obligation = $db->table(BilliumSchema::qualify('billium_obligation'))->where('id', $part['obligation_id'])->first(['obligation_ref', 'revision'])
                 ?? throw new LogicException('Allocated obligation vanished');
             $invoice = ($invoiceOf[$part['obligation_id']] ?? null) === null ? null : ($invoices[$invoiceOf[$part['obligation_id']]] ?? null);
             $this->writer->event($context, 'allocation.applied.v1', self::text($obligation->obligation_ref), self::int($obligation->revision), [

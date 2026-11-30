@@ -13,6 +13,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Contracts\Accounting\AccountingMapper;
 use Billium\Platform\Contracts\Import\ImportMonetaryPort;
@@ -74,31 +75,36 @@ final readonly class DatabaseImportReconciler implements ImportReconciler
             throw new ProblemException(ProblemCode::ValidationInvalid, 'Import batchId must be a bounded nonempty string');
         }
         $caller = ($this->callers)()->current();
-        $db = $this->connection();
+        [$batch, $records] = ImportRls::forCaller(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static function (Connection $db) use ($caller, $batchId): array {
+                $batch = $db->selectOne(
+                    'SELECT * FROM '.BilliumSchema::current().'.billium_import_batch '
+                    .'WHERE installation_ref = ? AND environment = ? AND seller_ref = ? AND batch_id = ?',
+                    [$caller->installationRef, $caller->environment, $caller->sellerRef, $batchId],
+                );
+                if (! is_object($batch)) {
+                    throw new ProblemException(ProblemCode::ReferenceUnknown, "Unknown import batch '{$batchId}' in current seller/environment scope");
+                }
+                $batchPk = self::intField($batch, 'id');
+                $records = ImportStagedRecordHydrator::objectRows($db->select(
+                    'SELECT * FROM '.BilliumSchema::current().'.billium_import_record WHERE batch_pk = ? ORDER BY id ASC',
+                    [$batchPk],
+                ));
 
-        $batch = $db->selectOne(
-            'SELECT * FROM '.BilliumSchema::current().'.billium_import_batch '
-            .'WHERE installation_ref = ? AND environment = ? AND seller_ref = ? AND batch_id = ?',
-            [$caller->installationRef, $caller->environment, $caller->sellerRef, $batchId],
+                return [$batch, $records];
+            },
         );
-        if (! is_object($batch)) {
-            throw new ProblemException(ProblemCode::ReferenceUnknown, "Unknown import batch '{$batchId}' in current seller/environment scope");
-        }
-
-        $batchPk = self::intField($batch, 'id');
+        $batchStatus = ImportBatchStatus::from(self::strField($batch, 'status'));
         $manifestDigest = self::strField($batch, 'manifest_digest');
         $expectedRecordCount = self::intField($batch, 'record_count');
         $expectedRecordsChecksum = self::strField($batch, 'records_checksum');
-        $batchStatus = ImportBatchStatus::from(self::strField($batch, 'status'));
         $rawManifestPayload = json_decode(self::strField($batch, 'manifest_payload'), true, 512, JSON_THROW_ON_ERROR);
         $declaredTotals = is_array($rawManifestPayload) && is_array($rawManifestPayload['totalsByCurrency'] ?? null)
             ? $rawManifestPayload['totalsByCurrency']
             : [];
-
-        $records = ImportStagedRecordHydrator::objectRows($db->select(
-            'SELECT * FROM '.BilliumSchema::current().'.billium_import_record WHERE batch_pk = ? ORDER BY id ASC',
-            [$batchPk],
-        ));
         $inventoryCheck = ImportStagedRecordHydrator::verifyStagedRowsInventory(
             $records,
             $expectedRecordCount,
@@ -153,7 +159,7 @@ final readonly class DatabaseImportReconciler implements ImportReconciler
         $monetary = ($this->monetaryPort)();
 
         foreach (array_chunk($records, self::LOOKUP_CHUNK_SIZE) as $chunk) {
-            $lookups = $this->resolveChunk($db, $chunk);
+            $lookups = $this->resolveChunk($caller, $chunk);
             foreach ($chunk as $position => $row) {
                 $sourceRecordId = self::strField($row, 'source_record_id');
                 $recordKind = ImportRecordKind::from(self::strField($row, 'record_kind'));
@@ -531,7 +537,7 @@ final readonly class DatabaseImportReconciler implements ImportReconciler
      * @param  list<object>  $chunk
      * @return array<int, array{mappingTargetRef: ?string, receiptStatus: ?ImportReceiptStatus}>
      */
-    private function resolveChunk(Connection $db, array $chunk): array
+    private function resolveChunk(Caller $caller, array $chunk): array
     {
         $mappingKeys = [];
         $receiptKeys = [];
@@ -571,36 +577,44 @@ final readonly class DatabaseImportReconciler implements ImportReconciler
             return [];
         }
 
-        $mappings = $db->select(
-            'SELECT k.ord, m.billium_target_ref '
-            .'FROM jsonb_to_recordset(?::jsonb) AS k('
-            .'ord integer, installation_ref text, environment text, seller_ref text, source_installation text, '
-            .'source_book text, source_record_id text, record_kind text, source_record_revision bigint) '
-            .'JOIN '.BilliumSchema::current().'.billium_import_mapping m '
-            .'ON m.installation_ref = k.installation_ref AND m.environment = k.environment AND m.seller_ref = k.seller_ref '
-            .'AND m.source_installation = k.source_installation AND m.source_book = k.source_book '
-            .'AND m.source_record_id = k.source_record_id AND m.record_kind = k.record_kind '
-            .'AND m.source_record_revision = k.source_record_revision',
-            [json_encode($mappingKeys, JSON_THROW_ON_ERROR)],
+        [$mappings, $receipts] = ImportRls::forCaller(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static function (Connection $db) use ($mappingKeys, $receiptKeys): array {
+                $mappings = $db->select(
+                    'SELECT k.ord, m.billium_target_ref '
+                    .'FROM jsonb_to_recordset(?::jsonb) AS k('
+                    .'ord integer, installation_ref text, environment text, seller_ref text, source_installation text, '
+                    .'source_book text, source_record_id text, record_kind text, source_record_revision bigint) '
+                    .'JOIN '.BilliumSchema::current().'.billium_import_mapping m '
+                    .'ON m.installation_ref = k.installation_ref AND m.environment = k.environment AND m.seller_ref = k.seller_ref '
+                    .'AND m.source_installation = k.source_installation AND m.source_book = k.source_book '
+                    .'AND m.source_record_id = k.source_record_id AND m.record_kind = k.record_kind '
+                    .'AND m.source_record_revision = k.source_record_revision',
+                    [json_encode($mappingKeys, JSON_THROW_ON_ERROR)],
+                );
+                $receipts = $db->select(
+                    'SELECT DISTINCT ON (k.ord) k.ord, r.status '
+                    .'FROM jsonb_to_recordset(?::jsonb) AS k('
+                    .'ord integer, installation_ref text, environment text, seller_ref text, '
+                    .'source_identity_digest text, source_record_revision bigint) '
+                    .'JOIN '.BilliumSchema::current().'.billium_import_receipt r '
+                    .'ON r.installation_ref = k.installation_ref AND r.environment = k.environment AND r.seller_ref = k.seller_ref '
+                    .'AND r.source_identity_digest = k.source_identity_digest AND r.source_record_revision = k.source_record_revision '
+                    ."AND r.status IN ('applied', 'observation_queued') "
+                    .'ORDER BY k.ord, r.id ASC',
+                    [json_encode($receiptKeys, JSON_THROW_ON_ERROR)],
+                );
+
+                return [$mappings, $receipts];
+            },
         );
         /** @var array<int, ?string> $targetRefs */
         $targetRefs = [];
         foreach ($mappings as $mapping) {
             $targetRefs[self::intField($mapping, 'ord')] = self::optStrField($mapping, 'billium_target_ref');
         }
-
-        $receipts = $db->select(
-            'SELECT DISTINCT ON (k.ord) k.ord, r.status '
-            .'FROM jsonb_to_recordset(?::jsonb) AS k('
-            .'ord integer, installation_ref text, environment text, seller_ref text, '
-            .'source_identity_digest text, source_record_revision bigint) '
-            .'JOIN '.BilliumSchema::current().'.billium_import_receipt r '
-            .'ON r.installation_ref = k.installation_ref AND r.environment = k.environment AND r.seller_ref = k.seller_ref '
-            .'AND r.source_identity_digest = k.source_identity_digest AND r.source_record_revision = k.source_record_revision '
-            ."AND r.status IN ('applied', 'observation_queued') "
-            .'ORDER BY k.ord, r.id ASC',
-            [json_encode($receiptKeys, JSON_THROW_ON_ERROR)],
-        );
         /** @var array<int, ImportReceiptStatus> $receiptStatuses */
         $receiptStatuses = [];
         foreach ($receipts as $receipt) {
@@ -616,11 +630,6 @@ final readonly class DatabaseImportReconciler implements ImportReconciler
         }
 
         return $resolved;
-    }
-
-    private function connection(): Connection
-    {
-        return $this->databases->connection($this->options->connection);
     }
 
     /** @return array<string, mixed> */

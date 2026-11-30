@@ -9,6 +9,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Platform\Contracts\Outbox\OutboxDeliveryQueries;
 use Billium\Platform\Data\Feed\FeedScope;
 use Billium\Platform\Data\Outbox\OutboxDeliveryStatus;
@@ -90,8 +91,9 @@ final readonly class DatabaseOutboxDeliveryQueries implements OutboxDeliveryQuer
             throw new LogicException('Delivery queries require an independent read-only root');
         }
 
-        return $db->transaction(static function () use ($db, $scope, $read): array {
+        return $db->transaction(static function () use ($db, $caller, $scope, $read): array {
             $db->statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+            RlsSessionContext::apply($db, $caller);
             $row = $db->selectOne('SELECT incarnation FROM '.BilliumSchema::current().'.billium_installation_state WHERE installation_ref = ?', [$scope->installationRef]);
             if ($row === null || (string) Rows::int(Rows::field($row, 'incarnation')) !== $scope->lineage) {
                 throw new ProblemException(ProblemCode::RecoveryRequired, 'Delivery feed lineage differs from current source');

@@ -87,7 +87,6 @@ final readonly class DatabaseInstallation implements Installation, ModuleStateRe
         $db->transaction(function (Connection $db) use ($installationRef): void {
             RlsSessionContext::applyForValues($db, $installationRef, '', '');
             $db->insert('INSERT INTO '.BilliumSchema::current().'.billium_installation_state (installation_ref) VALUES (?) ON CONFLICT (installation_ref) DO NOTHING', [$installationRef]);
-            $db->insert('INSERT INTO '.BilliumSchema::current().".billium_outbox_watermark (id, scope) VALUES (1, 'installation') ON CONFLICT DO NOTHING");
             $modules = $this->enabledModules;
             sort($modules, SORT_STRING);
             foreach ($modules as $module) {

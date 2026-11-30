@@ -230,7 +230,7 @@ final class TestEnvironment
     }
 
     /** Creates an empty owner/runtime database for a proof that requires physically absent module tables. */
-    public static function openProfileDatabase(): Closure
+    public static function openProfileDatabase(?string $bootstrapSchema = null): Closure
     {
         self::isolateParallelDatabase();
         if (self::$profileDatabase !== null) {
@@ -263,7 +263,7 @@ final class TestEnvironment
             self::$suiteLease = $owner;
             self::$suiteLeaseToken = null;
             // Match the shared stand's role bootstrap before running the selected module migrations.
-            self::bootstrapRuntimeAccess($owner, $name);
+            self::bootstrapRuntimeAccess($owner, $name, $bootstrapSchema);
             self::assertRuntimeSafe(self::pdo());
         } catch (Throwable $error) {
             $close();
@@ -304,10 +304,10 @@ final class TestEnvironment
     }
 
     /** The compose stand's init script, applied to a database this suite creates itself. Idempotent. */
-    private static function bootstrapRuntimeAccess(PDO $owner, string $database): void
+    private static function bootstrapRuntimeAccess(PDO $owner, string $database, ?string $schema = null): void
     {
         $runtime = self::identifier(self::required('DB_USERNAME'));
-        $schema = BilliumSchema::current();
+        $schema ??= BilliumSchema::current();
         $quotedSchema = self::identifier($schema);
         $owner->exec('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
         $owner->exec('REVOKE TEMPORARY ON DATABASE '.self::identifier($database).' FROM PUBLIC');
@@ -671,6 +671,10 @@ final class TestEnvironment
             return;
         }
         $pdo->exec('TRUNCATE '.implode(', ', $tables).' RESTART IDENTITY CASCADE');
+        if (array_any($tables, static fn (string $table): bool => str_ends_with($table, '.billium_outbox_watermark'))) {
+            $watermark = BilliumSchema::quoteQualified('billium_outbox_watermark');
+            $pdo->exec("INSERT INTO {$watermark} (id, scope) VALUES (1, 'installation')");
+        }
     }
 
     private static function ensureWorkerDatabase(string $name): void

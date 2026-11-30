@@ -8,6 +8,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
 use Billium\Ledger\Data\Invoices\CreditNoteLine;
 use Billium\Ledger\Data\Invoices\CreditNoteMode;
@@ -126,9 +127,9 @@ final readonly class IssueCreditNoteCommand
 
     private function read(Connection $connection, string $seller, string $environment, IssueCreditNote $command): CreditNotePlan
     {
-        $invoice = $connection->table('billium_invoice')->where('seller_ref', $seller)->where('environment', $environment)->where('invoice_ref', $command->invoiceRef)->first(['id', 'currency']);
+        $invoice = $connection->table(BilliumSchema::qualify('billium_invoice'))->where('seller_ref', $seller)->where('environment', $environment)->where('invoice_ref', $command->invoiceRef)->first(['id', 'currency']);
         $refs = array_map(static fn (CreditNoteLine $line): string => $line->obligationRef, $command->lines);
-        $rows = $connection->table('billium_obligation')->where('seller_ref', $seller)->where('environment', $environment)->whereIn('obligation_ref', $refs)->orderBy('id')->get(['id', 'obligation_ref', 'billed_invoice_id']);
+        $rows = $connection->table(BilliumSchema::qualify('billium_obligation'))->where('seller_ref', $seller)->where('environment', $environment)->whereIn('obligation_ref', $refs)->orderBy('id')->get(['id', 'obligation_ref', 'billed_invoice_id']);
         if ($invoice === null || count($rows) !== count($refs)) {
             throw new ProblemException(ProblemCode::ReferenceUnknown, 'unknown invoice or credited obligation');
         }
@@ -143,7 +144,7 @@ final readonly class IssueCreditNoteCommand
         ksort($obligations, SORT_STRING);
         $sources = ['intents' => [], 'payments' => [], 'credits' => []];
         if ($command->mode === CreditNoteMode::ReverseAllocations) {
-            foreach ($connection->table('billium_allocation')->where('seller_ref', $seller)->where('environment', $environment)
+            foreach ($connection->table(BilliumSchema::qualify('billium_allocation'))->where('seller_ref', $seller)->where('environment', $environment)
                 ->whereIn('obligation_id', array_values($obligations))->orderBy('id')->get(['settlement_intent_id', 'payment_id', 'customer_credit_id']) as $row) {
                 foreach (['intents' => $row->settlement_intent_id, 'payments' => $row->payment_id, 'credits' => $row->customer_credit_id] as $set => $id) {
                     if ($id !== null) {

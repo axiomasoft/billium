@@ -36,6 +36,7 @@ use Billium\Platform\Internal\CommandOutbox\CommandPersistence;
 use Billium\Platform\Internal\Feed\PartitionStore;
 use Billium\Platform\Internal\Inbox\CustodyProcessor;
 use Closure;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use LogicException;
 use Packman\Attributes\Internal;
@@ -110,10 +111,15 @@ final readonly class ImportObservationCoordinator
         }
 
         $businessIntentRef = $this->envelopeBuilder->businessIntentRef($record);
-        $existingIntent = $this->hydrator->connection()->selectOne(
-            'SELECT 1 FROM '.BilliumSchema::current().".billium_import_mapping WHERE installation_ref = ? AND seller_ref = ? AND environment = ? AND billium_target_kind = 'settlement_intent' AND billium_target_ref = ? LIMIT 1",
-            [$caller->installationRef, $caller->sellerRef, $caller->environment, $businessIntentRef],
-        ) !== null;
+        $existingIntent = ImportRls::forCaller(
+            $this->databases,
+            null,
+            $caller,
+            static fn (Connection $db): bool => $db->selectOne(
+                'SELECT 1 FROM '.BilliumSchema::current().".billium_import_mapping WHERE installation_ref = ? AND seller_ref = ? AND environment = ? AND billium_target_kind = 'settlement_intent' AND billium_target_ref = ? LIMIT 1",
+                [$caller->installationRef, $caller->sellerRef, $caller->environment, $businessIntentRef],
+            ) !== null,
+        );
         if ($existingIntent) {
             return;
         }
@@ -127,10 +133,15 @@ final readonly class ImportObservationCoordinator
         ]);
 
         // Skip step increment if idempotency receipt already exists.
-        $alreadyClaimed = $this->hydrator->connection()->selectOne(
-            'SELECT 1 FROM '.BilliumSchema::current().'.billium_idempotency_receipt WHERE environment = ? AND seller_ref = ? AND command_kind = ? AND command_key = ?',
-            [$caller->environment, $caller->sellerRef, 'platform.import.inline_settlement_intent.v1', $intentKey],
-        ) !== null;
+        $alreadyClaimed = ImportRls::forCaller(
+            $this->databases,
+            null,
+            $caller,
+            static fn (Connection $db): bool => $db->selectOne(
+                'SELECT 1 FROM '.BilliumSchema::current().'.billium_idempotency_receipt WHERE environment = ? AND seller_ref = ? AND command_kind = ? AND command_key = ?',
+                [$caller->environment, $caller->sellerRef, 'platform.import.inline_settlement_intent.v1', $intentKey],
+            ) !== null,
+        );
         if ($alreadyClaimed) {
             return;
         }
@@ -539,11 +550,16 @@ final readonly class ImportObservationCoordinator
     {
         $monetary = ($this->monetaryPort)();
         if ($touchedPartitionIds === []) {
-            $pendingPartitions = $this->hydrator->connection()->select(
-                'SELECT id FROM '.BilliumSchema::current().".billium_feed_partition WHERE channel = 'payment.observation' "
-                ."AND seller_ref = ? AND environment = ? AND state = 'active' "
-                .'AND accounted_sequence < custody_sequence AND source_authority = ? ORDER BY id ASC',
-                [$caller->sellerRef, $caller->environment, $migrationSourceAuthority],
+            $pendingPartitions = ImportRls::forCaller(
+                $this->databases,
+                null,
+                $caller,
+                static fn (Connection $db): array => $db->select(
+                    'SELECT id FROM '.BilliumSchema::current().".billium_feed_partition WHERE channel = 'payment.observation' "
+                    ."AND seller_ref = ? AND environment = ? AND state = 'active' "
+                    .'AND accounted_sequence < custody_sequence AND source_authority = ? ORDER BY id ASC',
+                    [$caller->sellerRef, $caller->environment, $migrationSourceAuthority],
+                ),
             );
             foreach ($pendingPartitions as $pRow) {
                 $touchedPartitionIds[ImportStagedRecordHydrator::intField($pRow, 'id')] = true;

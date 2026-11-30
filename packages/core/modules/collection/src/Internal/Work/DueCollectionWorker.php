@@ -12,14 +12,17 @@ use Billium\Collection\Data\PlanCollectionStep;
 use Billium\Collection\Internal\Canonical\CanonicalJson;
 use Billium\Collection\Internal\Queries\DatabaseDunningQueries;
 use Billium\Collection\Internal\Services\DatabaseDunningCaseService;
+use Billium\Collection\Internal\Support\CollectionRls;
 use Billium\Collection\Internal\Support\RowCast;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Data\ExecutionScope;
 use Billium\Ledger\Contracts\LedgerQueries;
 use DateTimeImmutable;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use LogicException;
 use Packman\Attributes\Internal;
@@ -65,12 +68,13 @@ final readonly class DueCollectionWorker
                 $eligible[RowCast::str($item['obligationRef'] ?? null, 'obligationRef')] = RowCast::integer($item['revision'] ?? null, 'revision');
             }
         }
-        $rows = $this->databases->connection($this->options->connection)->table('billium_collection_dunning_case')
+        $rows = CollectionRls::inScope($this->databases, $this->options->connection, $this->callers->current(), static fn (Connection $db) => $db
+            ->table(BilliumSchema::qualify('billium_collection_dunning_case'))
             ->where('seller_ref', $scope->sellerRef)->where('environment', $scope->environment)
             ->where('billing_account_ref', $binding->billingAccountRef)->where('collection_generation', $collectionGeneration)
             ->where('status', 'open')->whereNull('active_step_no')->where('current_open_minor', '>', 0)
             ->whereIn('obligation_ref', array_keys($eligible))->where('next_attempt_at', '<=', RowCast::formatUtc($asOf))
-            ->whereRaw('recovery_deadline_at >= clock_timestamp()')->orderBy('next_attempt_at')->orderBy('id')->limit($limit)->get();
+            ->whereRaw('recovery_deadline_at >= clock_timestamp()')->orderBy('next_attempt_at')->orderBy('id')->limit($limit)->get());
         $authorized = [];
         $refused = 0;
         foreach ($rows as $row) {

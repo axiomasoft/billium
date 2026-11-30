@@ -6,6 +6,7 @@ namespace Billium\Core\Tests\Integration\UsageMigration;
 
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Integration\CompositionTestCase;
 use Billium\Core\Tests\Support\FixedCallerContext;
 use Billium\Core\Tests\TestEnvironment;
@@ -33,7 +34,7 @@ final class P4ModuleCompositionTest extends CompositionTestCase
         $usage->submitUsageFact(UsageFixtures::fact());
         self::assertSame(1, $this->owner()->table('billium_usage_fact')->count());
         foreach (['billium_rating_run', 'billium_schedule_billing_occurrence', 'billium_obligation'] as $table) {
-            self::assertNull($this->owner()->scalar("SELECT to_regclass('public.{$table}')::text"));
+            self::assertNull($this->owner()->scalar("SELECT to_regclass('".BilliumSchema::current().".{$table}')::text"));
         }
         self::assertSame(['platform', 'usage'], $this->owner()->table('billium_module_state')->orderBy('module_id')->pluck('module_id')->all());
     }

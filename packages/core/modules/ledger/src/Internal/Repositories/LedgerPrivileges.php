@@ -76,8 +76,8 @@ final readonly class LedgerPrivileges
         // REVOKE cannot remove privileges inherited from other roles. Check table and column capabilities.
         $writable = DB::select(<<<'SQL'
             SELECT t AS name FROM unnest(?::text[]) AS t
-            WHERE has_table_privilege(?, format('%I.%I', ?, 'billium_' || t)::regclass, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
-               OR has_any_column_privilege(?, format('%I.%I', ?, 'billium_' || t)::regclass, 'INSERT,UPDATE,REFERENCES')
+            WHERE has_table_privilege(?, format('%I.%I', ?::text, 'billium_' || t)::regclass, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               OR has_any_column_privilege(?, format('%I.%I', ?::text, 'billium_' || t)::regclass, 'INSERT,UPDATE,REFERENCES')
             ORDER BY t
             SQL, [self::textArray(self::TABLES), $runtimeRole, $schema, $runtimeRole, $schema]);
         foreach ($writable as $row) {
@@ -100,7 +100,8 @@ final readonly class LedgerPrivileges
     private function signatures(array $names, string $missing, bool $ownedByCurrentUser): array
     {
         $rows = DB::select(<<<'SQL'
-            SELECT p.proname AS name, p.oid::regprocedure::text AS signature
+            SELECT p.proname AS name,
+                format('%I.%I(%s)', n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)) AS signature
             FROM pg_proc p
             JOIN pg_namespace n ON n.oid = p.pronamespace
             WHERE n.nspname = ? AND p.proname = ANY(?::text[])

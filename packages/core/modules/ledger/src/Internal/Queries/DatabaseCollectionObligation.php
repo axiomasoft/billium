@@ -9,6 +9,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\LockRequest;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
 use Billium\Ledger\Contracts\CollectionObligation;
@@ -40,17 +41,17 @@ final readonly class DatabaseCollectionObligation implements CollectionObligatio
         // A refund reversal may leave an accounting balance, but cannot create automatically collectible debt.
         $seller = is_string($row->seller_ref) ? $row->seller_ref : throw new LockPlanChanged('Collection obligation vanished');
         $environment = is_string($row->environment) ? $row->environment : throw new LockPlanChanged('Collection obligation vanished');
-        $minor = $db->scalar(<<<'SQL'
+        $minor = $db->scalar(BilliumSchema::sql(<<<'SQL'
             SELECT greatest(0, o.open_minor::numeric - greatest(0,
-                -coalesce((SELECT sum(a.amount_minor) FROM billium_allocation a
+                -coalesce((SELECT sum(a.amount_minor) FROM {schema}.billium_allocation a
                     WHERE a.seller_ref = ? AND a.environment = ? AND a.obligation_id = o.id AND a.cause = 'refund'), 0)
-                -coalesce((SELECT sum(n.amount_minor) FROM billium_credit_note n
+                -coalesce((SELECT sum(n.amount_minor) FROM {schema}.billium_credit_note n
                     WHERE n.seller_ref = ? AND n.environment = ? AND n.obligation_id = o.id AND n.reason = 'refund'
-                    AND EXISTS (SELECT 1 FROM billium_allocation a
+                    AND EXISTS (SELECT 1 FROM {schema}.billium_allocation a
                         WHERE a.seller_ref = ? AND a.environment = ? AND a.obligation_id = o.id
                           AND a.cause = 'refund' AND a.reverses_id IS NOT NULL AND a.receipt_ref = n.receipt_ref)), 0)
-            ))::bigint FROM billium_obligation o WHERE o.id = ?
-            SQL, [$seller, $environment, $seller, $environment, $seller, $environment, $id]);
+            ))::bigint FROM {schema}.billium_obligation o WHERE o.id = ?
+            SQL), [$seller, $environment, $seller, $environment, $seller, $environment, $id]);
 
         return is_int($minor) ? $minor : throw new LockPlanChanged('Collection obligation vanished');
     }
@@ -69,7 +70,7 @@ final readonly class DatabaseCollectionObligation implements CollectionObligatio
         if ($scope->sellerRef !== $caller->sellerRef || $scope->environment !== $caller->environment) {
             throw new ProblemException(ProblemCode::AuthDenied, 'Collection obligation is outside the admitted scope');
         }
-        $currency = $this->databases->connection($context->connectionName())->table('billium_obligation')
+        $currency = $this->databases->connection($context->connectionName())->table(BilliumSchema::qualify('billium_obligation'))
             ->where(['seller_ref' => $scope->sellerRef, 'environment' => $scope->environment, 'installation_ref' => $caller->installationRef,
                 'billing_account_ref' => $scope->billingAccountRef, 'obligation_ref' => $obligationRef])->value('currency');
 
@@ -86,20 +87,20 @@ final readonly class DatabaseCollectionObligation implements CollectionObligatio
         }
         $db = $this->databases->connection($context->connectionName());
         $address = ['seller_ref' => $scope->sellerRef, 'environment' => $scope->environment];
-        $target = $db->table('billium_obligation')->where($address)->where('installation_ref', $caller->installationRef)
+        $target = $db->table(BilliumSchema::qualify('billium_obligation'))->where($address)->where('installation_ref', $caller->installationRef)
             ->where('billing_account_ref', $scope->billingAccountRef)->where('obligation_ref', $obligationRef);
         $id = $target->value('id');
         if (! is_int($id)) {
             throw new ProblemException(ProblemCode::ReferenceUnknown, 'Unknown collection obligation');
         }
-        $intentId = $db->table('billium_settlement_intent')->where($address)->where('business_intent_ref', $intentRef)->value('id');
+        $intentId = $db->table(BilliumSchema::qualify('billium_settlement_intent'))->where($address)->where('business_intent_ref', $intentRef)->value('id');
         $locks = [new LockRequest(LockRank::Obligation, 'billium_obligation', [$id], guardedRoutine: 'billium_lock_obligation')];
         if (is_int($intentId)) {
             $locks[] = new LockRequest(LockRank::SettlementIntent, 'billium_settlement_intent', [$intentId], guardedRoutine: 'billium_lock_settlement_intent');
         }
         $context->lock(...$locks);
         $row = $target->first() ?? throw new LockPlanChanged('Collection obligation vanished');
-        if ($row->id !== $id || $db->table('billium_settlement_intent')->where($address)->where('business_intent_ref', $intentRef)->value('id') !== $intentId) {
+        if ($row->id !== $id || $db->table(BilliumSchema::qualify('billium_settlement_intent'))->where($address)->where('business_intent_ref', $intentRef)->value('id') !== $intentId) {
             throw new LockPlanChanged('Collection obligation or settlement identity changed');
         }
         if ($row->currency !== $currency || $row->customer_ref !== $customerRef || ($componentRef !== null && $row->component_ref !== $componentRef)) {
@@ -118,9 +119,9 @@ final readonly class DatabaseCollectionObligation implements CollectionObligatio
         }
         $db = $this->databases->connection($context->connectionName());
 
-        return $db->table('billium_payment as p')
-            ->join('billium_settlement_intent as i', 'i.id', '=', 'p.settlement_intent_id')
-            ->join('billium_observed_payment as o', static function (JoinClause $join): void {
+        return $db->table(BilliumSchema::qualify('billium_payment').' as p')
+            ->join(BilliumSchema::qualify('billium_settlement_intent').' as i', 'i.id', '=', 'p.settlement_intent_id')
+            ->join(BilliumSchema::qualify('billium_observed_payment').' as o', static function (JoinClause $join): void {
                 $join->on('o.seller_ref', '=', 'p.seller_ref')->on('o.environment', '=', 'p.environment')
                     ->on('o.source_authority', '=', 'p.source_authority')->on('o.source_lineage', '=', 'p.source_lineage')
                     ->on('o.operation_ref', '=', 'p.operation_ref');

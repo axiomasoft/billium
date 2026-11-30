@@ -9,6 +9,8 @@ use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
@@ -56,7 +58,7 @@ final readonly class DatabaseAgreementRevisionCommit implements AgreementRevisio
                 }
                 $quote = new PeriodQuote(terms: $terms, ordinal: $ordinal, period: $period,
                     issuedAt: Instants::format($now), validUntil: $validUntil);
-                $this->database($context->connectionName())->table('billium_schedule_quote')->insertOrIgnore([
+                $this->database($context->connectionName())->table(BilliumSchema::qualify('billium_schedule_quote'))->insertOrIgnore([
                     'seller_ref' => $terms->sellerRef, 'environment' => $terms->environment, 'quote_ref' => $quote->quoteRef,
                     'component_ref' => $terms->componentRef, 'agreement_ref' => $terms->agreementRef,
                     'agreement_revision' => $terms->agreementRevision, 'cancellation_generation' => $terms->cancellationGeneration,
@@ -81,7 +83,7 @@ final readonly class DatabaseAgreementRevisionCommit implements AgreementRevisio
                 $db = $this->database($context->connectionName());
                 $caller = $context->caller();
                 $scope = ['seller_ref' => $caller->sellerRef, 'environment' => $caller->environment];
-                $row = $db->table('billium_schedule_quote')->where([...$scope, 'quote_ref' => $quoteRef])->first();
+                $row = $db->table(BilliumSchema::qualify('billium_schedule_quote'))->where([...$scope, 'quote_ref' => $quoteRef])->first();
                 if ($row === null) {
                     ScheduleProblems::refuse('quote_unknown', ProblemCode::ReferenceUnknown);
                 }
@@ -92,27 +94,27 @@ final readonly class DatabaseAgreementRevisionCommit implements AgreementRevisio
                     ScheduleProblems::refuse('quote_expectation_conflict', ProblemCode::IdempotencyConflict);
                 }
                 // A business replay returns the immutable receipt even after expiry, amendment or cancellation.
-                $existing = $db->table('billium_schedule_revision')->where([...$scope, 'quote_ref' => $quoteRef])->first();
+                $existing = $db->table(BilliumSchema::qualify('billium_schedule_revision'))->where([...$scope, 'quote_ref' => $quoteRef])->first();
                 if ($existing !== null) {
                     return new ScheduleReceipt(Payload::decode($existing->receipt));
                 }
                 $this->guard->assertCurrent(context: $context, terms: $terms);
                 $key = Canonical::digest([$caller->sellerRef, $caller->environment, $terms->componentRef]);
-                $db->table('billium_schedule_component')->insertOrIgnore([...$scope, 'component_key' => $key,
+                $db->table(BilliumSchema::qualify('billium_schedule_component'))->insertOrIgnore([...$scope, 'component_key' => $key,
                     'component_ref' => $terms->componentRef, 'agreement_ref' => $terms->agreementRef]);
                 $context->lock(new LockRequest(rank: LockRank::BillingSchedule, table: 'billium_schedule_component', keys: [$key], keyColumn: 'component_key'));
                 // Repeat under the component lock: another key may have committed this quote while we waited.
-                $existing = $db->table('billium_schedule_revision')->where([...$scope, 'quote_ref' => $quoteRef])->first();
+                $existing = $db->table(BilliumSchema::qualify('billium_schedule_revision'))->where([...$scope, 'quote_ref' => $quoteRef])->first();
                 if ($existing !== null) {
                     return new ScheduleReceipt(Payload::decode($existing->receipt));
                 }
-                $head = $db->table('billium_schedule_component')->where([...$scope, 'component_key' => $key])->first()
+                $head = $db->table(BilliumSchema::qualify('billium_schedule_component'))->where([...$scope, 'component_key' => $key])->first()
                     ?? throw new LogicException('Schedule component disappeared under its lock');
                 $this->assertRevision(quote: $quote, head: ComponentHead::fromRow($head));
                 $receipt = $this->receipt($quote);
                 $body = $receipt->body();
                 if ($terms->action !== 'pause') {
-                    $db->table('billium_schedule_period')->insert([
+                    $db->table(BilliumSchema::qualify('billium_schedule_period'))->insert([
                         ...$scope, 'period_ref' => $body['periodRef'], 'coverage_ref' => $body['coverageRef'],
                         'occurrence_ref' => $body['occurrenceRef'], 'component_ref' => $terms->componentRef, 'purpose' => $terms->purpose,
                         'period_start' => $quote->period->start, 'period_end' => $quote->period->end,
@@ -121,14 +123,14 @@ final readonly class DatabaseAgreementRevisionCommit implements AgreementRevisio
                         'terms_digest' => $terms->digest(), 'body' => Canonical::encode($quote->period->toArray()),
                     ]);
                 }
-                $db->table('billium_schedule_revision')->insert([
+                $db->table(BilliumSchema::qualify('billium_schedule_revision'))->insert([
                     ...$scope, 'component_ref' => $terms->componentRef, 'agreement_ref' => $terms->agreementRef,
                     'agreement_revision' => $terms->agreementRevision, 'cancellation_generation' => $terms->cancellationGeneration,
                     'funding_revision' => $terms->fundingRevision, 'quote_ref' => $quoteRef, 'action' => $terms->action,
                     'effective_at' => $quote->period->start, 'terms_digest' => $terms->digest(),
                     'body' => Canonical::encode($terms->toArray()), 'receipt' => Canonical::encode($body),
                 ]);
-                $db->table('billium_schedule_component')->where([...$scope, 'component_key' => $key])->update([
+                $db->table(BilliumSchema::qualify('billium_schedule_component'))->where([...$scope, 'component_key' => $key])->update([
                     'agreement_revision' => $terms->agreementRevision, 'cancellation_generation' => $terms->cancellationGeneration,
                     'funding_revision' => $terms->fundingRevision, 'action' => $terms->action,
                     'effective_at' => $quote->period->start,
@@ -146,12 +148,24 @@ final readonly class DatabaseAgreementRevisionCommit implements AgreementRevisio
     public function coverage(string $coverageRef): ?ScheduleReceipt
     {
         $caller = $this->callers->current();
-        $row = $this->database()->table('billium_schedule_period as p')
-            ->join('billium_schedule_revision as r', function (JoinClause $join): void {
+        $db = $this->database();
+        $query = static fn (): ?object => $db->table(BilliumSchema::qualify('billium_schedule_period').' as p')
+            ->join(BilliumSchema::qualify('billium_schedule_revision').' as r', function (JoinClause $join): void {
                 $join->on('p.seller_ref', '=', 'r.seller_ref')->on('p.environment', '=', 'r.environment')
                     ->on('p.component_ref', '=', 'r.component_ref')->on('p.agreement_revision', '=', 'r.agreement_revision');
             })->where(['p.seller_ref' => $caller->sellerRef, 'p.environment' => $caller->environment, 'p.coverage_ref' => $coverageRef])
             ->first(['r.receipt']);
+        $row = $db->transactionLevel() > 0
+            ? (static function () use ($db, $caller, $query): ?object {
+                RlsSessionContext::apply($db, $caller);
+
+                return $query();
+            })()
+            : $db->transaction(static function () use ($db, $caller, $query): ?object {
+                RlsSessionContext::apply($db, $caller);
+
+                return $query();
+            });
 
         return $row === null ? null : new ScheduleReceipt(Payload::decode($row->receipt));
     }

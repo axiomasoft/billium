@@ -101,7 +101,7 @@ final class PricingStrategyRegistryTest extends PlatformTestCase
         }
         self::assertSame('55000', self::sqlState($this->owner()->getPdo(), "UPDATE billium_rating_price_version SET price_ref='changed'"));
         self::assertSame('55000', self::sqlState($this->owner()->getPdo(), 'DELETE FROM billium_rating_price_version'));
-        self::assertSame('55000', self::sqlState(TestEnvironment::pdo(), 'UPDATE billium_rating_price_publication SET publication_key=publication_key'));
+        self::assertSame('55000', self::sqlState($this->owner()->getPdo(), 'UPDATE billium_rating_price_publication SET publication_key=publication_key'));
         self::assertSame(1, $this->rows('billium_rating_price_version'));
     }
 

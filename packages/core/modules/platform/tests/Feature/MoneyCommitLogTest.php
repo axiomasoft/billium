@@ -60,6 +60,6 @@ final class MoneyCommitLogTest extends PlatformTestCase
         self::assertSame('55000', self::sqlState(TestEnvironment::pdo(owner: true), 'UPDATE billium_money_commit_log SET session_epoch = 9'));
         self::assertSame('55000', self::sqlState(TestEnvironment::pdo(owner: true), 'DELETE FROM billium_money_commit_log'));
         self::assertSame('42501', self::sqlState(TestEnvironment::pdo(), 'DELETE FROM billium_money_commit_log'));
-        self::assertSame('23514', self::sqlState(TestEnvironment::pdo(), "INSERT INTO billium_money_commit_log (kind, session_epoch) VALUES ('ledger.x', 0)"));
+        self::assertSame('42501', self::sqlState(TestEnvironment::pdo(), "INSERT INTO billium_money_commit_log (kind, session_epoch) VALUES ('ledger.x', 1)"));
     }
 }

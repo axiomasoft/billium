@@ -9,6 +9,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Illuminate\Database\DatabaseManager;
 use Packman\Attributes\Internal;
 
@@ -52,7 +53,12 @@ final readonly class UsageQueries
         $sql .= ' ORDER BY f.event_at,f.fact_id,f.revision,f.source LIMIT ?';
         $bindings[] = $limit;
 
-        $rows = $this->databases->connection($this->options->connection)->select(query: $sql, bindings: $bindings);
+        $db = $this->databases->connection($this->options->connection);
+        $rows = $db->transaction(static function () use ($db, $caller, $sql, $bindings): array {
+            RlsSessionContext::apply($db, $caller);
+
+            return $db->select(query: $sql, bindings: $bindings);
+        });
 
         return array_values(array_filter($rows, is_object(...)));
     }

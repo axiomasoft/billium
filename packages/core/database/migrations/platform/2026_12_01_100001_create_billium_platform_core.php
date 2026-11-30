@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -16,6 +17,7 @@ return new class extends PackmanMigration
     public function up(): void
     {
         $schema = BilliumSchema::ensureExists(DB::connection());
+        RuntimeGrants::grantSchemaUsage($schema);
 
         DB::unprepared(BilliumSchema::sql(<<<'SQL'
             -- Shared backstop of immutable platform history (outbox events, commit log, transitions): no UPDATE/DELETE.
@@ -244,6 +246,24 @@ return new class extends PackmanMigration
             CREATE UNIQUE INDEX billium_financial_session_one_live ON __SCHEMA__.billium_financial_session (installation_ref)
                 WHERE state IN ('active', 'sealing');
 
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_append_money_commit(p_kind text, p_epoch bigint)
+            RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+            DECLARE
+                commit_number bigint;
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM __SCHEMA__.billium_financial_session
+                    WHERE installation_ref = NULLIF(pg_catalog.current_setting('billium.installation_ref', true), '')
+                      AND epoch = p_epoch AND state IN ('active', 'recovery')
+                ) THEN
+                    RAISE EXCEPTION 'billium: money commit requires an admitted session' USING ERRCODE = '42501';
+                END IF;
+                INSERT INTO __SCHEMA__.billium_money_commit_log(kind, session_epoch)
+                VALUES (p_kind, p_epoch) RETURNING commit_no INTO commit_number;
+                RETURN commit_number;
+            END $$;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_append_money_commit(text, bigint) FROM PUBLIC;
+
             CREATE OR REPLACE FUNCTION __SCHEMA__.billium_financial_session_guard() RETURNS trigger
             LANGUAGE plpgsql SET search_path = pg_catalog, __SCHEMA__ AS $$
             BEGIN
@@ -387,8 +407,9 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('UPDATE (outcome, result, completed_at)', 'billium_idempotency_receipt');
         RuntimeGrants::grant('SELECT', 'billium_event_contract');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_outbox_event');
-        RuntimeGrants::grant('SELECT, INSERT', 'billium_outbox_watermark');
-        RuntimeGrants::grant('SELECT, INSERT', 'billium_money_commit_log');
+        RuntimeGrants::grant('SELECT', 'billium_outbox_watermark');
+        RuntimeGrants::grant('SELECT', 'billium_money_commit_log');
+        RuntimeGrants::grant('EXECUTE', 'FUNCTION billium_append_money_commit(text,bigint)');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_installation_state');
         RuntimeGrants::grant('SELECT', 'billium_financial_session');
         // PostgreSQL row locks require UPDATE on at least one column; this timestamp grants no state transition.
@@ -397,6 +418,22 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT', 'billium_module_state');
         RuntimeGrants::grant('UPDATE (state, config_revision, schema_version, generation, last_transition_ref, updated_at)', 'billium_module_state');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_module_transitions');
+
+        $db = DB::connection($this->getConnection());
+        BilliumRls::groupB($db, [
+            'billium_idempotency_receipt',
+            'billium_outbox_event',
+        ]);
+        BilliumRls::groupC($db, [
+            'billium_installation_state',
+            'billium_financial_session',
+            'billium_module_state',
+            'billium_module_transitions',
+        ]);
+        BilliumRls::groupD3($db, [
+            'billium_financial_session_event' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_financial_session p WHERE p.id = __SCHEMA__.billium_financial_session_event.session_id)',
+        ]);
+        BilliumRls::groupD4($db, ['billium_event_contract', 'billium_outbox_watermark', 'billium_money_commit_log']);
     }
 
     public function down(): never

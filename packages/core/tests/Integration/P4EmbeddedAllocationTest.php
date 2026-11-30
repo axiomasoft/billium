@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Billium\Core\Tests\Integration;
 
 use Billium\Contracts\Data\Money;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Ledger\Contracts\Ledger;
 use Billium\Ledger\Data\Allocations\Allocate;
 use Billium\Ledger\Data\Credits\RecordCustomerCredit;
@@ -30,7 +31,7 @@ final class P4EmbeddedAllocationTest extends CompositionTestCase
             self::assertFalse($app->bound($port));
         }
         foreach (['billium_usage_fact', 'billium_rating_rated_basis', 'billium_schedule_period', 'billium_schedule_billing_occurrence'] as $table) {
-            self::assertNull($this->owner()->scalar("SELECT to_regclass('public.{$table}')::text"));
+            self::assertNull($this->owner()->scalar("SELECT to_regclass('".BilliumSchema::current().".{$table}')::text"));
         }
         self::assertSame(['ledger', 'platform'], $this->owner()->table('billium_module_state')->orderBy('module_id')->pluck('module_id')->all());
 

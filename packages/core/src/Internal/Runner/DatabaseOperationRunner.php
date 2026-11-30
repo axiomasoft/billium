@@ -87,10 +87,14 @@ final class DatabaseOperationRunner implements OperationRunner
                 $started = hrtime(true);
                 $this->connection->statement('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
                 // Deadline and RLS scope are transaction-local settings, sent in one round trip.
-                RlsSessionContext::apply($this->connection, $caller, [
+                $rlsSettings = [
                     'statement_timeout' => (string) $this->deadlineMs,
                     'idle_in_transaction_session_timeout' => (string) $this->deadlineMs,
-                ]);
+                ];
+                if ($scope?->intentOwnerNamespace !== null) {
+                    $rlsSettings['billium.intent_owner_namespace'] = $scope->intentOwnerNamespace;
+                }
+                RlsSessionContext::apply($this->connection, $caller, $rlsSettings);
 
                 // Step 2: the claim is the first write of the root Tx; a replay needs no session or module admission.
                 if ($spec->commandKey !== null && $digest !== null) {

@@ -9,6 +9,7 @@ use Billium\Contracts\Data\Envelopes\MetricVersion;
 use Billium\Contracts\Data\Envelopes\UsageFactV2;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Usage\Data\FactRevision;
 use Billium\Usage\Data\WindowSelector;
 use Billium\Usage\Internal\Canonical\CanonicalJson;
@@ -38,10 +39,18 @@ final readonly class DatabaseEffectiveFactSource implements EffectiveFactSource
         if ($sellerRef !== $caller->sellerRef) {
             throw UsageProblems::error('scope_denied');
         }
-        $row = $this->databases->connection($connectionName)->table('billium_usage_metric')->where([
-            'seller_ref' => $sellerRef, 'environment' => $caller->environment,
-            'metric_ref' => $metricRef, 'metric_version' => (string) $metricVersion,
-        ])->first(['digest']);
+        $db = $this->databases->connection($connectionName);
+        $row = $db->transaction(static function () use ($db, $caller, $sellerRef, $metricRef, $metricVersion): ?stdClass {
+            RlsSessionContext::apply($db, $caller);
+
+            /** @var stdClass|null $found */
+            $found = $db->table(BilliumSchema::qualify('billium_usage_metric'))->where([
+                'seller_ref' => $sellerRef, 'environment' => $caller->environment,
+                'metric_ref' => $metricRef, 'metric_version' => (string) $metricVersion,
+            ])->first(['digest']);
+
+            return $found;
+        });
 
         return $row === null ? null : AggregationRows::text($row->digest);
     }
@@ -52,10 +61,18 @@ final readonly class DatabaseEffectiveFactSource implements EffectiveFactSource
         if ($sellerRef !== $caller->sellerRef) {
             throw UsageProblems::error('scope_denied');
         }
-        $row = $this->databases->connection($connectionName)->table('billium_usage_metric')->where([
-            'seller_ref' => $sellerRef, 'environment' => $caller->environment,
-            'metric_ref' => $metricRef, 'metric_version' => (string) $metricVersion,
-        ])->first(['digest', 'unit']);
+        $db = $this->databases->connection($connectionName);
+        $row = $db->transaction(static function () use ($db, $caller, $sellerRef, $metricRef, $metricVersion): ?stdClass {
+            RlsSessionContext::apply($db, $caller);
+
+            /** @var stdClass|null $found */
+            $found = $db->table(BilliumSchema::qualify('billium_usage_metric'))->where([
+                'seller_ref' => $sellerRef, 'environment' => $caller->environment,
+                'metric_ref' => $metricRef, 'metric_version' => (string) $metricVersion,
+            ])->first(['digest', 'unit']);
+
+            return $found;
+        });
         if ($row === null || AggregationRows::text($row->digest) !== $expectedDefinitionDigest) {
             return null;
         }
@@ -97,18 +114,23 @@ final readonly class DatabaseEffectiveFactSource implements EffectiveFactSource
         $where = implode(' AND ', $conditions);
         // A LEFT JOIN retains the metric/policy row for validation even when no facts exist.
         // Every revision is projected by this ONE READ COMMITTED statement; filtering revisions is done afterward.
-        $rows = $this->databases->connection($connectionName)->select(
-            query: 'SELECT f.*,m.body AS metric_body,p.semantics,p.gauge_policy,p.quantity_scale,
-                    p.identity_key_version,p.identity_namespace,p.cross_source_identity_policy,c.required_sources
-                FROM '.BilliumSchema::current().'.billium_usage_metric m
-                JOIN '.BilliumSchema::current().'.billium_usage_aggregation_policy p USING (seller_ref,environment,metric_ref,metric_version)
-                JOIN '.BilliumSchema::current().'.billium_usage_source_finality_contract c ON c.seller_ref=p.seller_ref AND c.environment=p.environment
-                    AND c.contract_ref=p.finality_contract_ref AND c.version=p.finality_contract_version
-                LEFT JOIN '.BilliumSchema::current().".billium_usage_fact f ON f.seller_ref=m.seller_ref AND f.environment=m.environment
-                    AND f.metric_ref=m.metric_ref AND f.metric_version=m.metric_version AND {$where}
-                WHERE m.seller_ref=? AND m.environment=? AND m.metric_ref=? AND m.metric_version=?",
-            bindings: [...$bindings, $window->sellerRef, $window->environment, $window->metricRef, $window->metricVersion],
-        );
+        $db = $this->databases->connection($connectionName);
+        $rows = $db->transaction(static function () use ($db, $caller, $where, $bindings, $window): array {
+            RlsSessionContext::apply($db, $caller);
+
+            return $db->select(
+                query: 'SELECT f.*,m.body AS metric_body,p.semantics,p.gauge_policy,p.quantity_scale,
+                        p.identity_key_version,p.identity_namespace,p.cross_source_identity_policy,c.required_sources
+                    FROM '.BilliumSchema::current().'.billium_usage_metric m
+                    JOIN '.BilliumSchema::current().'.billium_usage_aggregation_policy p USING (seller_ref,environment,metric_ref,metric_version)
+                    JOIN '.BilliumSchema::current().'.billium_usage_source_finality_contract c ON c.seller_ref=p.seller_ref AND c.environment=p.environment
+                        AND c.contract_ref=p.finality_contract_ref AND c.version=p.finality_contract_version
+                    LEFT JOIN '.BilliumSchema::current().".billium_usage_fact f ON f.seller_ref=m.seller_ref AND f.environment=m.environment
+                        AND f.metric_ref=m.metric_ref AND f.metric_version=m.metric_version AND {$where}
+                    WHERE m.seller_ref=? AND m.environment=? AND m.metric_ref=? AND m.metric_version=?",
+                bindings: [...$bindings, $window->sellerRef, $window->environment, $window->metricRef, $window->metricVersion],
+            );
+        });
         $revisions = [];
         $semantics = null;
         foreach ($rows as $row) {
