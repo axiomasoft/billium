@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -13,8 +14,8 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
-            CREATE TABLE public.billium_collection_dunning_policy (
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
+            CREATE TABLE __SCHEMA__.billium_collection_dunning_policy (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
@@ -36,7 +37,7 @@ return new class extends PackmanMigration
                 ),
                 min_outstanding_minor bigint NOT NULL CHECK (min_outstanding_minor >= 0),
                 threshold_currency text NULL CHECK (threshold_currency IS NULL OR threshold_currency ~ '^[A-Z]{3}$'),
-                supersedes_policy_id bigint NULL REFERENCES public.billium_collection_dunning_policy(id),
+                supersedes_policy_id bigint NULL REFERENCES __SCHEMA__.billium_collection_dunning_policy(id),
                 policy_digest text NOT NULL,
                 created_at timestamptz NOT NULL,
                 UNIQUE (seller_ref, environment, policy_ref, policy_version),
@@ -50,13 +51,13 @@ return new class extends PackmanMigration
             );
 
             CREATE INDEX billium_collection_dunning_policy_lookup_idx
-                ON public.billium_collection_dunning_policy (seller_ref, environment, policy_ref, policy_version DESC);
+                ON __SCHEMA__.billium_collection_dunning_policy (seller_ref, environment, policy_ref, policy_version DESC);
 
             CREATE TRIGGER billium_collection_dunning_policy_immutable
-                BEFORE UPDATE OR DELETE ON public.billium_collection_dunning_policy
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_collection_dunning_policy
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_collection_recurring_owner (
+            CREATE TABLE __SCHEMA__.billium_collection_recurring_owner (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
@@ -76,13 +77,13 @@ return new class extends PackmanMigration
             );
 
             CREATE UNIQUE INDEX billium_collection_recurring_owner_active_uidx
-                ON public.billium_collection_recurring_owner (seller_ref, environment, component_ref)
+                ON __SCHEMA__.billium_collection_recurring_owner (seller_ref, environment, component_ref)
                 WHERE status = 'active';
 
             CREATE INDEX billium_collection_recurring_owner_agreement_idx
-                ON public.billium_collection_recurring_owner (seller_ref, environment, agreement_ref, component_ref);
+                ON __SCHEMA__.billium_collection_recurring_owner (seller_ref, environment, agreement_ref, component_ref);
 
-            CREATE TABLE public.billium_collection_dunning_case (
+            CREATE TABLE __SCHEMA__.billium_collection_dunning_case (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
@@ -117,7 +118,7 @@ return new class extends PackmanMigration
                 UNIQUE (seller_ref, environment, obligation_ref, collection_generation),
                 UNIQUE (id, seller_ref, environment),
                 FOREIGN KEY (policy_id, seller_ref, environment, policy_ref, policy_version)
-                    REFERENCES public.billium_collection_dunning_policy (id, seller_ref, environment, policy_ref, policy_version),
+                    REFERENCES __SCHEMA__.billium_collection_dunning_policy (id, seller_ref, environment, policy_ref, policy_version),
                 CHECK (business_decline_attempts_used <= max_business_decline_attempts),
                 CHECK (recovery_deadline_at > opened_at),
                 CHECK (status <> 'parked_unknown' OR (parked_reason IS NOT NULL AND parked_step_ref IS NOT NULL)),
@@ -127,16 +128,16 @@ return new class extends PackmanMigration
             );
 
             CREATE INDEX billium_collection_dunning_case_due_idx
-                ON public.billium_collection_dunning_case (seller_ref, status, next_attempt_at, id)
+                ON __SCHEMA__.billium_collection_dunning_case (seller_ref, status, next_attempt_at, id)
                 WHERE next_attempt_at IS NOT NULL;
 
             CREATE INDEX billium_collection_dunning_case_account_idx
-                ON public.billium_collection_dunning_case (seller_ref, environment, billing_account_ref, status);
+                ON __SCHEMA__.billium_collection_dunning_case (seller_ref, environment, billing_account_ref, status);
 
             CREATE INDEX billium_collection_dunning_case_policy_idx
-                ON public.billium_collection_dunning_case (seller_ref, environment, policy_ref, policy_version);
+                ON __SCHEMA__.billium_collection_dunning_case (seller_ref, environment, policy_ref, policy_version);
 
-            CREATE TABLE public.billium_collection_case_policy_migration (
+            CREATE TABLE __SCHEMA__.billium_collection_case_policy_migration (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
@@ -159,21 +160,21 @@ return new class extends PackmanMigration
                 UNIQUE (dunning_case_id, from_case_revision),
                 CHECK (from_policy_id <> to_policy_id),
                 FOREIGN KEY (dunning_case_id, seller_ref, environment)
-                    REFERENCES public.billium_collection_dunning_case (id, seller_ref, environment),
+                    REFERENCES __SCHEMA__.billium_collection_dunning_case (id, seller_ref, environment),
                 FOREIGN KEY (from_policy_id, seller_ref, environment, from_policy_ref, from_policy_version)
-                    REFERENCES public.billium_collection_dunning_policy (id, seller_ref, environment, policy_ref, policy_version),
+                    REFERENCES __SCHEMA__.billium_collection_dunning_policy (id, seller_ref, environment, policy_ref, policy_version),
                 FOREIGN KEY (to_policy_id, seller_ref, environment, to_policy_ref, to_policy_version)
-                    REFERENCES public.billium_collection_dunning_policy (id, seller_ref, environment, policy_ref, policy_version)
+                    REFERENCES __SCHEMA__.billium_collection_dunning_policy (id, seller_ref, environment, policy_ref, policy_version)
             );
 
             CREATE INDEX billium_collection_case_policy_migration_case_idx
-                ON public.billium_collection_case_policy_migration (seller_ref, environment, dunning_case_id, to_case_revision);
+                ON __SCHEMA__.billium_collection_case_policy_migration (seller_ref, environment, dunning_case_id, to_case_revision);
 
             CREATE TRIGGER billium_collection_case_policy_migration_immutable
-                BEFORE UPDATE OR DELETE ON public.billium_collection_case_policy_migration
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_collection_case_policy_migration
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_collection_step (
+            CREATE TABLE __SCHEMA__.billium_collection_step (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
@@ -194,7 +195,7 @@ return new class extends PackmanMigration
                 step_revision bigint NOT NULL CHECK (step_revision >= 1),
                 delivery_attempts_used integer NOT NULL DEFAULT 0 CHECK (delivery_attempts_used >= 0),
                 max_delivery_retries integer NOT NULL CHECK (max_delivery_retries >= 1),
-                prior_step_id bigint NULL REFERENCES public.billium_collection_step(id),
+                prior_step_id bigint NULL REFERENCES __SCHEMA__.billium_collection_step(id),
                 decline_category text NULL CHECK (
                     decline_category IS NULL
                     OR decline_category IN (
@@ -215,9 +216,9 @@ return new class extends PackmanMigration
                 UNIQUE (seller_ref, environment, business_payment_intent_ref),
                 UNIQUE (seller_ref, environment, operation_ref),
                 FOREIGN KEY (dunning_case_id, seller_ref, environment)
-                    REFERENCES public.billium_collection_dunning_case (id, seller_ref, environment),
+                    REFERENCES __SCHEMA__.billium_collection_dunning_case (id, seller_ref, environment),
                 FOREIGN KEY (policy_id, seller_ref, environment, policy_ref, policy_version)
-                    REFERENCES public.billium_collection_dunning_policy (id, seller_ref, environment, policy_ref, policy_version),
+                    REFERENCES __SCHEMA__.billium_collection_dunning_policy (id, seller_ref, environment, policy_ref, policy_version),
                 CHECK (delivery_attempts_used <= max_delivery_retries),
                 CHECK (status <> 'failed_terminal' OR (decline_category IS NOT NULL AND outcome_evidence_digest IS NOT NULL AND terminal_at IS NOT NULL)),
                 CHECK (status NOT IN ('succeeded','failed_terminal','cancelled') OR terminal_at IS NOT NULL),
@@ -227,12 +228,12 @@ return new class extends PackmanMigration
             );
 
             CREATE INDEX billium_collection_step_case_idx
-                ON public.billium_collection_step (seller_ref, environment, dunning_case_id, step_no);
+                ON __SCHEMA__.billium_collection_step (seller_ref, environment, dunning_case_id, step_no);
 
             CREATE INDEX billium_collection_step_due_idx
-                ON public.billium_collection_step (seller_ref, environment, status, scheduled_at);
+                ON __SCHEMA__.billium_collection_step (seller_ref, environment, status, scheduled_at);
 
-            CREATE OR REPLACE FUNCTION public.billium_collection_recurring_owner_guard()
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_collection_recurring_owner_guard()
             RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN
@@ -258,13 +259,13 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_collection_recurring_owner_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_collection_recurring_owner_guard() FROM PUBLIC;
 
             CREATE TRIGGER billium_collection_recurring_owner_trg
-                BEFORE UPDATE OR DELETE ON public.billium_collection_recurring_owner
-                FOR EACH ROW EXECUTE FUNCTION public.billium_collection_recurring_owner_guard();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_collection_recurring_owner
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_collection_recurring_owner_guard();
 
-            CREATE OR REPLACE FUNCTION public.billium_collection_dunning_case_guard()
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_collection_dunning_case_guard()
             RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN
@@ -305,13 +306,13 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_collection_dunning_case_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_collection_dunning_case_guard() FROM PUBLIC;
 
             CREATE TRIGGER billium_collection_dunning_case_trg
-                BEFORE UPDATE OR DELETE ON public.billium_collection_dunning_case
-                FOR EACH ROW EXECUTE FUNCTION public.billium_collection_dunning_case_guard();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_collection_dunning_case
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_collection_dunning_case_guard();
 
-            CREATE OR REPLACE FUNCTION public.billium_collection_step_guard()
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_collection_step_guard()
             RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             DECLARE
                 allowed boolean := false;
@@ -368,18 +369,18 @@ return new class extends PackmanMigration
 
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_collection_step_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_collection_step_guard() FROM PUBLIC;
 
             CREATE TRIGGER billium_collection_step_trg
-                BEFORE UPDATE OR DELETE ON public.billium_collection_step
-                FOR EACH ROW EXECUTE FUNCTION public.billium_collection_step_guard();
-            SQL);
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_collection_step
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_collection_step_guard();
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_collection_dunning_policy');
-        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'public.billium_collection_recurring_owner');
-        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'public.billium_collection_dunning_case');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_collection_case_policy_migration');
-        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'public.billium_collection_step');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_collection_dunning_policy');
+        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_collection_recurring_owner');
+        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_collection_dunning_case');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_collection_case_policy_migration');
+        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_collection_step');
     }
 
     public function down(): never

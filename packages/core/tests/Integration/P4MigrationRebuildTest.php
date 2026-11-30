@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Core\Tests\Integration;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\TestEnvironment;
 use Billium\Rating\Tests\RatingTestCase;
 use Illuminate\Testing\PendingCommand;
@@ -25,16 +26,16 @@ final class P4MigrationRebuildTest extends RatingTestCase
         ]);
         self::assertInstanceOf(PendingCommand::class, $fresh);
         self::assertSame(0, $fresh->run());
-        self::assertNull($this->value("SELECT to_regclass('public.billium_rating_rated_basis')"));
+        self::assertNull($this->value("SELECT to_regclass('".BilliumSchema::current().".billium_rating_rated_basis')"));
         self::assertSame($before, $this->functions());
 
         // Reproduce a previously wiped fixture whose standalone work functions survived.
-        TestEnvironment::pdo(owner: true)->exec(<<<'SQL'
-            CREATE FUNCTION public.billium_lock_collection_dunning_case(bigint[], text, text, boolean)
+        TestEnvironment::pdo(owner: true)->exec(BilliumSchema::sql(<<<'SQL'
+            CREATE FUNCTION {schema}.billium_lock_collection_dunning_case(bigint[], text, text, boolean)
                 RETURNS TABLE(lock_key bigint) LANGUAGE sql AS $$ SELECT NULL::bigint WHERE false $$;
-            CREATE FUNCTION public.billium_collection_select_work(text, text, text, text, text, boolean, bigint, integer)
+            CREATE FUNCTION {schema}.billium_collection_select_work(text, text, text, text, text, boolean, bigint, integer)
                 RETURNS TABLE(lock_key bigint) LANGUAGE sql AS $$ SELECT NULL::bigint WHERE false $$;
-            SQL);
+            SQL));
 
         $rebuild = $this->artisan('packman:schema:migrate', [
             '--scope' => 'central', '--database' => 'billium_owner', '--modules' => true, '--force' => true,

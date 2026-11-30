@@ -31,6 +31,7 @@ use Billium\Collection\Internal\Work\CollectionRecoveryWorker;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\P7\Support\CollectionAdmissionScenario as Scenario;
 use Billium\Core\Tests\P7\Support\ExecutableCollectionTestCase;
 use Billium\Core\Tests\P7\Support\ManualInterventionRaceScenario;
@@ -980,23 +981,23 @@ final class CollectionInterventionTest extends ExecutableCollectionTestCase
         // Direct SQL tampering against triggers & CHECK constraints MUST fail.
         $forbiddenSql = [
             // Append-only host_signal cannot be updated or deleted.
-            ["UPDATE public.billium_collection_host_signal SET signal_kind = 'grace' WHERE signal_ref = ?", [$override->signalRef], '55000'],
-            ['DELETE FROM public.billium_collection_host_signal WHERE signal_ref = ?', [$override->signalRef], '55000'],
+            ['UPDATE '.BilliumSchema::current().".billium_collection_host_signal SET signal_kind = 'grace' WHERE signal_ref = ?", [$override->signalRef], '55000'],
+            ['DELETE FROM '.BilliumSchema::current().'.billium_collection_host_signal WHERE signal_ref = ?', [$override->signalRef], '55000'],
             // Append-only manual_intervention cannot be updated or deleted.
-            ["UPDATE public.billium_collection_manual_intervention SET reason = 'tampered' WHERE intervention_ref = ?", [$override->interventionRef], '55000'],
-            ['DELETE FROM public.billium_collection_manual_intervention WHERE intervention_ref = ?', [$override->interventionRef], '55000'],
+            ['UPDATE '.BilliumSchema::current().".billium_collection_manual_intervention SET reason = 'tampered' WHERE intervention_ref = ?", [$override->interventionRef], '55000'],
+            ['DELETE FROM '.BilliumSchema::current().'.billium_collection_manual_intervention WHERE intervention_ref = ?', [$override->interventionRef], '55000'],
             // Delivered notification cannot transition or be deleted.
-            ["UPDATE public.billium_collection_notification SET status = 'pending', notification_revision = notification_revision + 1, transport_ack_ref = NULL, transport_acked_at = NULL WHERE message_id = ?", [$notif->messageId], '23514'],
-            ['DELETE FROM public.billium_collection_notification WHERE message_id = ?', [$notif->messageId], '23514'],
+            ['UPDATE '.BilliumSchema::current().".billium_collection_notification SET status = 'pending', notification_revision = notification_revision + 1, transport_ack_ref = NULL, transport_acked_at = NULL WHERE message_id = ?", [$notif->messageId], '23514'],
+            ['DELETE FROM '.BilliumSchema::current().'.billium_collection_notification WHERE message_id = ?', [$notif->messageId], '23514'],
             // SQL CHECK backstop forbids forging payment success or settling via manual_intervention.
             [
-                "INSERT INTO public.billium_collection_manual_intervention (seller_ref, environment, intervention_ref, dunning_case_id, case_ref, action, actor_ref, privilege_ref, reason, recovery_proof_ref, recovery_proof_digest, from_case_revision, to_case_revision, before_status, after_status, before_digest, after_digest, receipt_digest, signal_ref, recorded_at) VALUES ('seller-a', 'test', 'sql-forge', ?, 'case-a', 'forge_payment_success', 'op', 'priv', 'bad', 'proof', ?, 2, 3, 'paused', 'settled', ?, ?, ?, ?, now())",
+                'INSERT INTO '.BilliumSchema::current().".billium_collection_manual_intervention (seller_ref, environment, intervention_ref, dunning_case_id, case_ref, action, actor_ref, privilege_ref, reason, recovery_proof_ref, recovery_proof_digest, from_case_revision, to_case_revision, before_status, after_status, before_digest, after_digest, receipt_digest, signal_ref, recorded_at) VALUES ('seller-a', 'test', 'sql-forge', ?, 'case-a', 'forge_payment_success', 'op', 'priv', 'bad', 'proof', ?, 2, 3, 'paused', 'settled', ?, ?, ?, ?, now())",
                 [$caseId, self::digest('a'), self::digest('b'), self::digest('c'), self::digest('d'), $override->signalRef],
                 '23514',
             ],
             // SQL CHECK backstop forbids raw PAN digit sequence in notification payload.
             [
-                "INSERT INTO public.billium_collection_notification (seller_ref, environment, message_id, dunning_case_id, case_ref, step_no, template_ref, template_revision, recipient_channel, recipient_ref, payload, payload_digest, status, notification_revision, delivery_attempts, enqueued_at, updated_at) VALUES ('seller-a', 'test', 'sql-pan-msg', ?, 'case-a', 0, 'tpl', 'v1', 'sms', 'rcpt', '{\"note\":\"4111111111111111\"}'::jsonb, ?, 'pending', 1, 0, now(), now())",
+                'INSERT INTO '.BilliumSchema::current().".billium_collection_notification (seller_ref, environment, message_id, dunning_case_id, case_ref, step_no, template_ref, template_revision, recipient_channel, recipient_ref, payload, payload_digest, status, notification_revision, delivery_attempts, enqueued_at, updated_at) VALUES ('seller-a', 'test', 'sql-pan-msg', ?, 'case-a', 0, 'tpl', 'v1', 'sms', 'rcpt', '{\"note\":\"4111111111111111\"}'::jsonb, ?, 'pending', 1, 0, now(), now())",
                 [$caseId, self::digest('e')],
                 '23514',
             ],

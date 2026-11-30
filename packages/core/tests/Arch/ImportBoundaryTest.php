@@ -89,7 +89,7 @@ final class ImportBoundaryTest extends TestCase
             $ownership,
         ));
         self::assertSame([], self::scanSqlBoundaryViolations(
-            '<?php $db->select("SELECT * FROM public.billium_import_batch WHERE batch_id = ?");',
+            '<?php $db->select("SELECT * FROM billing.billium_import_batch WHERE batch_id = ?");',
             'modules/platform/src/Internal/Import/Good.php',
             $ownership,
         ));
@@ -182,8 +182,8 @@ final class ImportBoundaryTest extends TestCase
                 }
             }
 
-            $looksLikeSql = preg_match('/\b(?:SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+(?:public\.)?[a-z_]+\s+SET|DELETE\s+FROM|CREATE\s+TABLE|ALTER\s+TABLE)\b/is', $literal) === 1;
-            if ($looksLikeSql && preg_match_all('/\b(?:FROM|INTO|UPDATE|JOIN)\s+(?:public\.)?([a-z_][a-z0-9_]{2,})\b/i', $literal, $sqlMatches) > 0) {
+            $looksLikeSql = preg_match('/\b(?:SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+(?:[a-z_][a-z0-9_]*\.)?[a-z_]+\s+SET|DELETE\s+FROM|CREATE\s+TABLE|ALTER\s+TABLE)\b/is', $literal) === 1;
+            if ($looksLikeSql && preg_match_all('/\b(?:FROM|INTO|UPDATE|JOIN)\s+(?:[a-z_][a-z0-9_]*\.)?([a-z_][a-z0-9_]{2,})\b/i', $literal, $sqlMatches) > 0) {
                 foreach ($sqlMatches[1] as $sqlTable) {
                     $lowerTable = strtolower($sqlTable);
                     if (in_array($lowerTable, ['stdin', 'stdout', 'jsonb_to_recordset', 'pg_locks', 'pg_database', 'information_schema'], true)) {

@@ -12,6 +12,7 @@ use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Contracts\Runtime\FinancialAuthorityEvidence;
 use Billium\Core\Contracts\Runtime\FinancialSessionAdmission;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\Support\Concurrency\WorkerApplication;
 use Billium\Core\Tests\TestEnvironment;
@@ -111,7 +112,7 @@ final class BootstrapAtomicAdoptionTest extends InboxTestCase
         $spec = $this->spec();
         $snapshot = $this->snapshot(cursor: 20);
         $this->owner()->listen(function (QueryExecuted $query) use (&$paused, &$adopted, $app, $spec, $snapshot, $handler): void {
-            if ($paused || ! str_contains($query->sql, 'SELECT * FROM public.billium_feed_partition')
+            if ($paused || ! str_contains($query->sql, 'SELECT * FROM '.BilliumSchema::current().'.billium_feed_partition')
                 || ! str_contains($query->sql, "state <> 'retired'")) {
                 return;
             }
@@ -179,7 +180,7 @@ final class BootstrapAtomicAdoptionTest extends InboxTestCase
             if (str_contains($sql, 'pg_advisory_xact_lock')) {
                 $locked = true;
             }
-            if ($locked && str_contains($sql, 'SELECT * FROM public.billium_feed_partition')) {
+            if ($locked && str_contains($sql, 'SELECT * FROM '.BilliumSchema::current().'.billium_feed_partition')) {
                 $reread = true;
             }
         });
@@ -240,7 +241,7 @@ final class BootstrapAtomicAdoptionTest extends InboxTestCase
         $app = $this->application();
         $spec = $this->spec();
         $this->owner()->listen(function (QueryExecuted $query) use (&$paused, &$adopted, $app, $spec, $session): void {
-            if ($paused || ! str_contains($query->sql, 'SELECT * FROM public.billium_feed_partition')
+            if ($paused || ! str_contains($query->sql, 'SELECT * FROM '.BilliumSchema::current().'.billium_feed_partition')
                 || ! str_contains($query->sql, "state <> 'retired'")) {
                 return;
             }
@@ -301,7 +302,7 @@ final class BootstrapAtomicAdoptionTest extends InboxTestCase
                 $namespaceLockRequested = true;
             }
             // First delivery may inspect optimistically, but admission must re-read under the namespace lock.
-            if ($checked || ! $namespaceLockRequested || ! str_contains($sql, 'FROM public.billium_feed_partition')) {
+            if ($checked || ! $namespaceLockRequested || ! str_contains($sql, 'FROM '.BilliumSchema::current().'.billium_feed_partition')) {
                 return;
             }
             $checked = true;

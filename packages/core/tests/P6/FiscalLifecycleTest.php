@@ -9,6 +9,7 @@ use Billium\Contracts\Data\Money;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Plugins\ExecutionPlugin;
@@ -669,8 +670,8 @@ final class FiscalLifecycleTest extends ExecutionTestCase
         // - seller-a: 15 due unknown lookups + 400 future unknown lookups + 400 registered rows
         // - seller-b: 20 due unknown lookups + 500 future unknown lookups + 465 registered rows
         $this->owner()->transaction(function () use ($digest): void {
-            $this->owner()->unprepared(<<<SQL
-                INSERT INTO public.billium_fiscal_intent (
+            $this->owner()->unprepared(BilliumSchema::sql(<<<SQL
+                INSERT INTO {schema}.billium_fiscal_intent (
                     installation_ref, seller_ref, environment, intent_ref, execution_profile,
                     economic_effect_ref, root_operation_ref, operation_ref, receipt_kind, correction_revision,
                     parent_fiscal_intent_ref, external_id, fiscal_route, driver_id, driver_contract_version,
@@ -734,14 +735,14 @@ final class FiscalLifecycleTest extends ExecutionTestCase
                     timestamptz '2026-11-19 10:00:00+00',
                     timestamptz '2026-11-19 10:00:00+00'
                 FROM generate_series(1, 2400) AS n;
-                ANALYZE public.billium_fiscal_intent;
-                SQL);
+                ANALYZE {schema}.billium_fiscal_intent;
+                SQL));
         });
 
         // Verify PostgreSQL planner uses Index Scan on billium_fiscal_intent_due_lookup WITHOUT forcing seqscan off.
         $pdo = TestEnvironment::pdo();
         $stmt = $pdo->query(
-            'EXPLAIN SELECT id FROM public.billium_fiscal_intent '
+            'EXPLAIN SELECT id FROM '.BilliumSchema::current().'.billium_fiscal_intent '
             ."WHERE seller_ref = 'seller-a' AND state = 'unknown' AND next_lookup_at <= '2026-11-19 12:00:00+00' AND id > 0 "
             ."AND installation_ref = 'inst-test' AND environment = 'test' "
             ."AND (lease_expires_at IS NULL OR lease_expires_at <= '2026-11-19 12:00:00+00') "

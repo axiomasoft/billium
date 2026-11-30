@@ -108,7 +108,7 @@ final class SqliteNonPgRuntimeTest extends CoreBootTestCase
         $locks = new LockSet(
             static function (string $sql, array $bindings) use ($pdo): array {
                 // Adapt PG array/FOR UPDATE clause to SQLite IN clause while executing real SQL against live SQLite rows.
-                preg_match('/FROM\s+public\."([^"]+)"\s+WHERE\s+"([^"]+)"\s*=\s*ANY/', $sql, $tableMatch);
+                preg_match('/FROM\s+"?[a-z_][a-z0-9_]*"?\."([^"]+)"\s+WHERE\s+"([^"]+)"\s*=\s*ANY/', $sql, $tableMatch);
                 $table = $tableMatch[1] ?? '';
                 $column = $tableMatch[2] ?? 'id';
                 $rawList = trim((string) ($bindings[0] ?? ''), '{}');

@@ -11,6 +11,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\Support\FixtureValues;
@@ -223,12 +224,12 @@ final class AggregationFreezeTest extends AggregationTestCase
         self::assertSame(1, $this->rows('billium_usage_aggregate_distinct_member', 'snapshot_id=(SELECT id FROM billium_usage_aggregate_snapshot WHERE snapshot_revision=2) AND member_id=?', [hash('sha256', 'm2')]));
         $id = self::integer($this->value('SELECT id FROM billium_usage_aggregate_snapshot WHERE snapshot_revision=2'));
         try {
-            self::connection('pgsql')->statement("SELECT public.billium_usage_erase_distinct_members('seller-a','test',ARRAY[{$id}]::bigint[])");
+            self::connection('pgsql')->statement('SELECT '.BilliumSchema::current().".billium_usage_erase_distinct_members('seller-a','test',ARRAY[{$id}]::bigint[])");
             self::fail('runtime may not erase retained membership');
         } catch (QueryException $exception) {
             self::assertSame('42501', $exception->getCode());
         }
-        $this->owner()->statement("SELECT public.billium_usage_erase_distinct_members('seller-a','test',ARRAY[{$id}]::bigint[])");
+        $this->owner()->statement('SELECT '.BilliumSchema::current().".billium_usage_erase_distinct_members('seller-a','test',ARRAY[{$id}]::bigint[])");
         self::assertSame('erased', $this->queries()->snapshot(FixtureValues::text($second['snapshotRef']))['reproducibility']);
         self::assertSame(0, $this->rows('billium_usage_aggregate_distinct_member', 'snapshot_id=? AND member_id IS NOT NULL', [$id]));
         $this->domainRefusal(fn () => $this->aggregation()->freeze(new FreezeAggregate($window)), 'not_reproducible');
@@ -240,12 +241,12 @@ final class AggregationFreezeTest extends AggregationTestCase
         $this->policy();
         $this->completeness();
         $this->usage()->submitUsageFact(UsageFixtures::fact());
-        $this->owner()->unprepared(<<<'SQL'
-        CREATE FUNCTION public.billium_usage_test_event_failure() RETURNS trigger LANGUAGE plpgsql AS $$
+        $this->owner()->unprepared(BilliumSchema::sql(<<<'SQL'
+        CREATE FUNCTION {schema}.billium_usage_test_event_failure() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN RAISE EXCEPTION 'event failure'; END $$;
-        CREATE TRIGGER billium_usage_test_event_failure BEFORE INSERT ON public.billium_usage_aggregate_event
-            FOR EACH ROW EXECUTE FUNCTION public.billium_usage_test_event_failure();
-        SQL);
+        CREATE TRIGGER billium_usage_test_event_failure BEFORE INSERT ON {schema}.billium_usage_aggregate_event
+            FOR EACH ROW EXECUTE FUNCTION {schema}.billium_usage_test_event_failure();
+        SQL));
         try {
             try {
                 $this->aggregation()->freeze(new FreezeAggregate(window: $this->window(), commandKey: 'rolled-back'));
@@ -254,8 +255,8 @@ final class AggregationFreezeTest extends AggregationTestCase
                 self::assertStringContainsString('event failure', $exception->getMessage());
             }
         } finally {
-            $this->owner()->unprepared('DROP TRIGGER billium_usage_test_event_failure ON public.billium_usage_aggregate_event');
-            $this->owner()->unprepared('DROP FUNCTION public.billium_usage_test_event_failure()');
+            $this->owner()->unprepared('DROP TRIGGER billium_usage_test_event_failure ON '.BilliumSchema::current().'.billium_usage_aggregate_event');
+            $this->owner()->unprepared('DROP FUNCTION '.BilliumSchema::current().'.billium_usage_test_event_failure()');
         }
         foreach (['billium_usage_aggregate_snapshot', 'billium_usage_aggregate_member', 'billium_usage_aggregate_event', 'billium_usage_aggregate_series_head'] as $table) {
             self::assertSame(0, $this->rows($table));

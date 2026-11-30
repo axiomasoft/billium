@@ -7,6 +7,7 @@ namespace Billium\Ledger\Tests\Commands;
 use Billium\Contracts\Contracts\Codec;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Ledger\Data\Allocations\ReallocatePayment;
 use Billium\Ledger\Data\Allocations\ReallocationMode;
 use Billium\Ledger\Internal\Commands\ReallocatePaymentCommand;
@@ -88,14 +89,14 @@ final class ReallocatePaymentTest extends LedgerTestCase
         $payment = self::integer($this->value("SELECT id FROM billium_payment WHERE payment_ref='payment-a'"));
         $reference = 'reallocation:payment-a@3000';
         $arguments = [...$this->scopeArguments(), null, $payment, 3000, 'refund', $reference];
-        $plan = json_decode(self::text($this->value('SELECT public.billium_ledger_release(?,?,?,?,?,?,?,?,?,?,false)', $arguments)), true, 64, JSON_THROW_ON_ERROR);
+        $plan = json_decode(self::text($this->value('SELECT '.BilliumSchema::current().'.billium_ledger_release(?,?,?,?,?,?,?,?,?,?,false)', $arguments)), true, 64, JSON_THROW_ON_ERROR);
         $body = ['receipt_ref' => $reference, 'reallocation_ref' => 'payment-a@3000', 'payment_ref' => 'payment-a', 'mode' => 'reversal',
             'policy_version' => 'refund/1', 'cause' => 'refund', 'currency' => 'RUB', 'billing_account_ref' => 'account-a',
             'excess_minor' => '3000', 'reversals' => $plan, 'credit_notes' => []];
         $command = new ReallocatePayment('legacy', self::INSTALLATION, 'seller-a', 'test', 'payment-a', 'refund/1', ReallocationMode::Reversal);
-        $this->value('SELECT public.billium_ledger_receipt(?,?,?,?,?,?,?,?,?)', [...$this->scopeArguments(), $reference,
+        $this->value('SELECT '.BilliumSchema::current().'.billium_ledger_receipt(?,?,?,?,?,?,?,?,?)', [...$this->scopeArguments(), $reference,
             'reallocation', ReallocatePaymentCommand::digest($command), json_encode($body, JSON_THROW_ON_ERROR)]);
-        $this->value('SELECT public.billium_ledger_release(?,?,?,?,?,?,?,?,?,?,true)', $arguments);
+        $this->value('SELECT '.BilliumSchema::current().'.billium_ledger_release(?,?,?,?,?,?,?,?,?,?,true)', $arguments);
         $journal = $this->rows('billium_allocation');
         $stored = json_decode(self::text($this->value('SELECT body FROM billium_allocation_receipt WHERE receipt_ref=?', [$reference])), true, 64, JSON_THROW_ON_ERROR);
 

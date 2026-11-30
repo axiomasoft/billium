@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Billium\Platform\Internal\Installation;
 
 use Billium\Core\Data\Modules\ModuleState;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleLifecycleState;
 use Illuminate\Database\Connection;
 use Packman\Attributes\Internal;
@@ -21,7 +22,7 @@ final class Modules
      */
     public static function read(Connection $db, string $installationRef, ?array $modules = null): array
     {
-        $sql = 'SELECT module_id, state, config_revision, schema_version, generation, last_transition_ref FROM public.billium_module_state WHERE installation_ref = ?';
+        $sql = 'SELECT module_id, state, config_revision, schema_version, generation, last_transition_ref FROM '.BilliumSchema::current().'.billium_module_state WHERE installation_ref = ?';
         $bindings = [$installationRef];
         if ($modules !== null) {
             $sql .= ' AND module_id = ANY(?::text[])';

@@ -13,6 +13,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Contracts\Accounting\AccountingMapper;
 use Billium\Platform\Contracts\Import\ImportMonetaryPort;
 use Billium\Platform\Contracts\Import\ImportReconciler;
@@ -76,7 +77,7 @@ final readonly class DatabaseImportReconciler implements ImportReconciler
         $db = $this->connection();
 
         $batch = $db->selectOne(
-            'SELECT * FROM public.billium_import_batch '
+            'SELECT * FROM '.BilliumSchema::current().'.billium_import_batch '
             .'WHERE installation_ref = ? AND environment = ? AND seller_ref = ? AND batch_id = ?',
             [$caller->installationRef, $caller->environment, $caller->sellerRef, $batchId],
         );
@@ -95,7 +96,7 @@ final readonly class DatabaseImportReconciler implements ImportReconciler
             : [];
 
         $records = ImportStagedRecordHydrator::objectRows($db->select(
-            'SELECT * FROM public.billium_import_record WHERE batch_pk = ? ORDER BY id ASC',
+            'SELECT * FROM '.BilliumSchema::current().'.billium_import_record WHERE batch_pk = ? ORDER BY id ASC',
             [$batchPk],
         ));
         $inventoryCheck = ImportStagedRecordHydrator::verifyStagedRowsInventory(
@@ -575,7 +576,7 @@ final readonly class DatabaseImportReconciler implements ImportReconciler
             .'FROM jsonb_to_recordset(?::jsonb) AS k('
             .'ord integer, installation_ref text, environment text, seller_ref text, source_installation text, '
             .'source_book text, source_record_id text, record_kind text, source_record_revision bigint) '
-            .'JOIN public.billium_import_mapping m '
+            .'JOIN '.BilliumSchema::current().'.billium_import_mapping m '
             .'ON m.installation_ref = k.installation_ref AND m.environment = k.environment AND m.seller_ref = k.seller_ref '
             .'AND m.source_installation = k.source_installation AND m.source_book = k.source_book '
             .'AND m.source_record_id = k.source_record_id AND m.record_kind = k.record_kind '
@@ -593,7 +594,7 @@ final readonly class DatabaseImportReconciler implements ImportReconciler
             .'FROM jsonb_to_recordset(?::jsonb) AS k('
             .'ord integer, installation_ref text, environment text, seller_ref text, '
             .'source_identity_digest text, source_record_revision bigint) '
-            .'JOIN public.billium_import_receipt r '
+            .'JOIN '.BilliumSchema::current().'.billium_import_receipt r '
             .'ON r.installation_ref = k.installation_ref AND r.environment = k.environment AND r.seller_ref = k.seller_ref '
             .'AND r.source_identity_digest = k.source_identity_digest AND r.source_record_revision = k.source_record_revision '
             ."AND r.status IN ('applied', 'observation_queued') "

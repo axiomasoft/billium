@@ -6,6 +6,7 @@ namespace Billium\Execution\Internal\Storage;
 
 use Billium\Contracts\Data\Money;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Data\AttemptRecord;
 use Billium\Execution\Data\CapacitySnapshot;
 use Billium\Execution\Data\ExecutionScope;
@@ -88,7 +89,7 @@ final readonly class ProviderFactStorage
 
     public function operationByProviderId(ExecutionScope $scope, string $providerId, string $merchantAccountRef, string $providerNamespace, string $providerOperationId): ?OperationRecord
     {
-        $row = $this->tables->query('provider_identity', $scope)->whereRaw('public.billium_execution_provider_identity_key(environment,provider_id,merchant_account_ref,provider_namespace,provider_operation_id) = public.billium_execution_provider_identity_key(?,?,?,?,?)',
+        $row = $this->tables->query('provider_identity', $scope)->whereRaw(BilliumSchema::raw('{schema}.billium_execution_provider_identity_key(environment,provider_id,merchant_account_ref,provider_namespace,provider_operation_id) = {schema}.billium_execution_provider_identity_key(?,?,?,?,?)'),
             [$scope->environment, $providerId, $merchantAccountRef, $providerNamespace, $providerOperationId])
             ->where('provider_id', $providerId)->where('merchant_account_ref', $merchantAccountRef)
             ->where('provider_namespace', $providerNamespace)->where('provider_operation_id', $providerOperationId)->first();
@@ -111,7 +112,7 @@ final readonly class ProviderFactStorage
             return $byAttempt->where($identity)->exists();
         }
 
-        return ! $this->tables->database($context)->table('billium_execution_provider_identity')->whereRaw('public.billium_execution_provider_identity_key(environment,provider_id,merchant_account_ref,provider_namespace,provider_operation_id) = public.billium_execution_provider_identity_key(?,?,?,?,?)',
+        return ! $this->tables->database($context)->table('billium_execution_provider_identity')->whereRaw(BilliumSchema::raw('{schema}.billium_execution_provider_identity_key(environment,provider_id,merchant_account_ref,provider_namespace,provider_operation_id) = {schema}.billium_execution_provider_identity_key(?,?,?,?,?)'),
             [$scope->environment, $identity['provider_id'], $identity['merchant_account_ref'], $identity['provider_namespace'], $identity['provider_operation_id']])->exists();
     }
 
@@ -190,7 +191,7 @@ final readonly class ProviderFactStorage
             'provider_identity_scope' => $providerFact->providerIdentityScope, 'fact_identity' => $providerFact->factIdentity, 'evidence_mode' => $providerFact->mode->value,
             'material_digest' => $providerFact->materialDigest, 'normalized_snapshot' => $providerFact->snapshot, 'evidence_refs' => $providerFact->evidenceRefs];
         $legacy = $this->hasUnqualifiedHistory($transactionContext, $operation, $providerFact);
-        $result = $legacy ? null : $db->selectOne('SELECT public.billium_execution_accept_provider_fact(?::jsonb, ?::jsonb) AS inserted',
+        $result = $legacy ? null : $db->selectOne('SELECT '.BilliumSchema::current().'.billium_execution_accept_provider_fact(?::jsonb, ?::jsonb) AS inserted',
             [ExecutionCodec::encode($row), $identity === null ? null : ExecutionCodec::encode($identity)]);
         if ($result instanceof stdClass && $result->inserted === true) {
             return true;

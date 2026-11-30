@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -13,8 +14,8 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
-            CREATE TABLE public.billium_execution_provider_identity (
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
+            CREATE TABLE __SCHEMA__.billium_execution_provider_identity (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 installation_ref text NOT NULL,
                 seller_ref text NOT NULL,
@@ -26,23 +27,23 @@ return new class extends PackmanMigration
                 provider_operation_id text NOT NULL CHECK (provider_operation_id <> ''),
                 evidence_ref text NOT NULL,
                 UNIQUE (installation_ref,seller_ref,environment,attempt_ref),
-                FOREIGN KEY (installation_ref,seller_ref,environment,attempt_ref) REFERENCES public.billium_execution_attempt(installation_ref,seller_ref,environment,attempt_ref),
-                FOREIGN KEY (installation_ref,seller_ref,environment,evidence_ref) REFERENCES public.billium_execution_provider_evidence(installation_ref,seller_ref,environment,evidence_ref)
+                FOREIGN KEY (installation_ref,seller_ref,environment,attempt_ref) REFERENCES __SCHEMA__.billium_execution_attempt(installation_ref,seller_ref,environment,attempt_ref),
+                FOREIGN KEY (installation_ref,seller_ref,environment,evidence_ref) REFERENCES __SCHEMA__.billium_execution_provider_evidence(installation_ref,seller_ref,environment,evidence_ref)
             );
 
-            CREATE FUNCTION public.billium_execution_provider_identity_key(text,text,text,text,text) RETURNS bytea
+            CREATE FUNCTION __SCHEMA__.billium_execution_provider_identity_key(text,text,text,text,text) RETURNS bytea
                 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path=pg_catalog AS $$
                 SELECT sha256(convert_to(jsonb_build_array($1,$2,$3,$4,$5)::text,'UTF8'))
                 $$;
-            REVOKE ALL ON FUNCTION public.billium_execution_provider_identity_key(text, text, text, text, text) FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_execution_provider_identity_key(text, text, text, text, text) FROM PUBLIC;
 
-            CREATE UNIQUE INDEX billium_execution_assigned_operation ON public.billium_execution_provider_identity
-                (public.billium_execution_provider_identity_key(environment,provider_id,merchant_account_ref,provider_namespace,provider_operation_id));
+            CREATE UNIQUE INDEX billium_execution_assigned_operation ON __SCHEMA__.billium_execution_provider_identity
+                (__SCHEMA__.billium_execution_provider_identity_key(environment,provider_id,merchant_account_ref,provider_namespace,provider_operation_id));
 
             CREATE TRIGGER billium_execution_provider_identity_immutable BEFORE UPDATE OR DELETE
-                ON public.billium_execution_provider_identity FOR EACH ROW EXECUTE FUNCTION public.billium_execution_immutable();
+                ON __SCHEMA__.billium_execution_provider_identity FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_execution_immutable();
 
-            CREATE TABLE public.billium_execution_certified_absence (
+            CREATE TABLE __SCHEMA__.billium_execution_certified_absence (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 installation_ref text NOT NULL,
                 seller_ref text NOT NULL,
@@ -52,27 +53,27 @@ return new class extends PackmanMigration
                 certificate_ref text NOT NULL CHECK (length(certificate_ref) BETWEEN 1 AND 200),
                 certificate_digest text NOT NULL,
                 UNIQUE (installation_ref,seller_ref,environment,attempt_ref),
-                FOREIGN KEY (installation_ref,seller_ref,environment,attempt_ref) REFERENCES public.billium_execution_attempt(installation_ref,seller_ref,environment,attempt_ref),
-                FOREIGN KEY (installation_ref,seller_ref,environment,evidence_ref) REFERENCES public.billium_execution_provider_evidence(installation_ref,seller_ref,environment,evidence_ref)
+                FOREIGN KEY (installation_ref,seller_ref,environment,attempt_ref) REFERENCES __SCHEMA__.billium_execution_attempt(installation_ref,seller_ref,environment,attempt_ref),
+                FOREIGN KEY (installation_ref,seller_ref,environment,evidence_ref) REFERENCES __SCHEMA__.billium_execution_provider_evidence(installation_ref,seller_ref,environment,evidence_ref)
             );
 
             CREATE TRIGGER billium_execution_certified_absence_immutable BEFORE UPDATE OR DELETE
-                ON public.billium_execution_certified_absence FOR EACH ROW EXECUTE FUNCTION public.billium_execution_immutable();
+                ON __SCHEMA__.billium_execution_certified_absence FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_execution_immutable();
 
-            CREATE FUNCTION public.billium_execution_accept_provider_fact(f jsonb, i jsonb) RETURNS boolean
+            CREATE FUNCTION __SCHEMA__.billium_execution_accept_provider_fact(f jsonb, i jsonb) RETURNS boolean
             LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
             BEGIN
-                INSERT INTO public.billium_execution_provider_fact
+                INSERT INTO __SCHEMA__.billium_execution_provider_fact
                     (installation_ref,seller_ref,environment,fact_ref,operation_ref,provider_identity_scope,fact_identity,evidence_mode,material_digest,normalized_snapshot,evidence_refs)
                     VALUES (f->>'installation_ref',f->>'seller_ref',f->>'environment',f->>'fact_ref',f->>'operation_ref',f->>'provider_identity_scope',
                         f->>'fact_identity',f->>'evidence_mode',f->>'material_digest',f->'normalized_snapshot',f->'evidence_refs') ON CONFLICT DO NOTHING;
                 IF NOT FOUND THEN RETURN false; END IF;
                 IF i IS NOT NULL THEN
-                    INSERT INTO public.billium_execution_provider_identity
+                    INSERT INTO __SCHEMA__.billium_execution_provider_identity
                         (installation_ref,seller_ref,environment,attempt_ref,provider_id,merchant_account_ref,provider_namespace,provider_operation_id,evidence_ref)
                         VALUES (f->>'installation_ref',f->>'seller_ref',f->>'environment',i->>'attempt_ref',i->>'provider_id',i->>'merchant_account_ref',
                             i->>'provider_namespace',i->>'provider_operation_id',i->>'evidence_ref') ON CONFLICT DO NOTHING;
-                    IF NOT FOUND AND NOT EXISTS (SELECT 1 FROM public.billium_execution_provider_identity
+                    IF NOT FOUND AND NOT EXISTS (SELECT 1 FROM __SCHEMA__.billium_execution_provider_identity
                         WHERE installation_ref=f->>'installation_ref' AND seller_ref=f->>'seller_ref' AND environment=f->>'environment'
                             AND attempt_ref=i->>'attempt_ref' AND provider_id=i->>'provider_id' AND merchant_account_ref=i->>'merchant_account_ref'
                             AND provider_namespace=i->>'provider_namespace' AND provider_operation_id=i->>'provider_operation_id') THEN
@@ -84,13 +85,13 @@ return new class extends PackmanMigration
                 -- Roll back both inserts from this statement while preserving the raw delivery and its quarantine transaction.
                 RETURN false;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_execution_accept_provider_fact(f jsonb, i jsonb) FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_execution_accept_provider_fact(f jsonb, i jsonb) FROM PUBLIC;
 
-            CREATE FUNCTION public.billium_execution_reservation_actual_guard() RETURNS trigger
+            CREATE FUNCTION __SCHEMA__.billium_execution_reservation_actual_guard() RETURNS trigger
             LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
             BEGIN
                 IF NEW.state='released' OR (NEW.state='consumed' AND NEW.consumed_minor<NEW.requested_minor) THEN
-                    IF EXISTS (SELECT 1 FROM public.billium_execution_provider_fact f
+                    IF EXISTS (SELECT 1 FROM __SCHEMA__.billium_execution_provider_fact f
                         WHERE f.installation_ref=NEW.installation_ref AND f.seller_ref=NEW.seller_ref AND f.environment=NEW.environment
                             AND f.operation_ref=NEW.operation_ref AND f.normalized_snapshot->>'bindingDigest' IS NOT NULL
                             AND (f.normalized_snapshot#>>'{operationAmount,minor}')::bigint > NEW.consumed_minor) THEN
@@ -99,12 +100,12 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_execution_reservation_actual_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_execution_reservation_actual_guard() FROM PUBLIC;
 
-            CREATE TRIGGER billium_execution_reservation_actual_guard BEFORE UPDATE ON public.billium_execution_reservation
-                FOR EACH ROW EXECUTE FUNCTION public.billium_execution_reservation_actual_guard();
+            CREATE TRIGGER billium_execution_reservation_actual_guard BEFORE UPDATE ON __SCHEMA__.billium_execution_reservation
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_execution_reservation_actual_guard();
 
-            CREATE TABLE public.billium_execution_child_identity (
+            CREATE TABLE __SCHEMA__.billium_execution_child_identity (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 installation_ref text NOT NULL CHECK (length(installation_ref) BETWEEN 1 AND 200),
                 seller_ref text NOT NULL CHECK (length(seller_ref) BETWEEN 1 AND 200),
@@ -114,7 +115,7 @@ return new class extends PackmanMigration
                 business_intent_ref text NOT NULL CHECK (length(business_intent_ref) BETWEEN 1 AND 200),
                 operation_kind text NOT NULL CHECK (operation_kind IN ('capture','void_authorization','refund')),
                 business_identity_digest text GENERATED ALWAYS AS
-                    (public.billium_execution_business_identity_digest(intent_owner_namespace,environment,source_context,business_intent_ref,operation_kind)) STORED,
+                    (__SCHEMA__.billium_execution_business_identity_digest(intent_owner_namespace,environment,source_context,business_intent_ref,operation_kind)) STORED,
                 operation_ref text NOT NULL CHECK (length(operation_ref) BETWEEN 1 AND 200),
                 root_operation_ref text NOT NULL CHECK (length(root_operation_ref) BETWEEN 1 AND 200),
                 semantic_digest text NOT NULL CHECK (semantic_digest ~ '^sha256:[a-f0-9]{64}$'),
@@ -140,24 +141,24 @@ return new class extends PackmanMigration
                 UNIQUE (business_identity_digest),
                 UNIQUE (installation_ref,seller_ref,environment,operation_ref),
                 FOREIGN KEY (installation_ref,seller_ref,environment,operation_ref)
-                    REFERENCES public.billium_execution_operation(installation_ref,seller_ref,environment,operation_ref)
+                    REFERENCES __SCHEMA__.billium_execution_operation(installation_ref,seller_ref,environment,operation_ref)
                     DEFERRABLE INITIALLY DEFERRED,
                 FOREIGN KEY (installation_ref,seller_ref,environment,root_operation_ref)
-                    REFERENCES public.billium_execution_operation(installation_ref,seller_ref,environment,operation_ref)
+                    REFERENCES __SCHEMA__.billium_execution_operation(installation_ref,seller_ref,environment,operation_ref)
             );
 
             CREATE TRIGGER billium_execution_child_identity_immutable BEFORE UPDATE OR DELETE
-                ON public.billium_execution_child_identity FOR EACH ROW EXECUTE FUNCTION public.billium_execution_immutable();
+                ON __SCHEMA__.billium_execution_child_identity FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_execution_immutable();
 
             CREATE INDEX billium_execution_child_identity_root
-                ON public.billium_execution_child_identity(installation_ref,seller_ref,environment,root_operation_ref,operation_kind,id);
+                ON __SCHEMA__.billium_execution_child_identity(installation_ref,seller_ref,environment,root_operation_ref,operation_kind,id);
 
-            CREATE FUNCTION public.billium_execution_child_operation_guard() RETURNS trigger
+            CREATE FUNCTION __SCHEMA__.billium_execution_child_operation_guard() RETURNS trigger
             LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
-            DECLARE c public.billium_execution_child_identity;
+            DECLARE c __SCHEMA__.billium_execution_child_identity;
             BEGIN
                 IF NEW.operation_ref<>NEW.root_operation_ref THEN
-                    SELECT * INTO c FROM public.billium_execution_child_identity
+                    SELECT * INTO c FROM __SCHEMA__.billium_execution_child_identity
                         WHERE installation_ref=NEW.installation_ref AND seller_ref=NEW.seller_ref
                             AND environment=NEW.environment AND operation_ref=NEW.operation_ref;
                     IF c.id IS NULL OR (c.root_operation_ref,c.operation_kind,c.binding,c.semantic_digest,
@@ -169,13 +170,13 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_execution_child_operation_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_execution_child_operation_guard() FROM PUBLIC;
 
             CREATE CONSTRAINT TRIGGER billium_execution_child_operation_guard
-                AFTER INSERT ON public.billium_execution_operation DEFERRABLE INITIALLY DEFERRED
-                FOR EACH ROW EXECUTE FUNCTION public.billium_execution_child_operation_guard();
+                AFTER INSERT ON __SCHEMA__.billium_execution_operation DEFERRABLE INITIALLY DEFERRED
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_execution_child_operation_guard();
 
-            CREATE FUNCTION public.billium_execution_authorization_release_guard() RETURNS trigger
+            CREATE FUNCTION __SCHEMA__.billium_execution_authorization_release_guard() RETURNS trigger
             LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
             BEGIN
                 IF NEW.released_minor=0 THEN RETURN NEW; END IF;
@@ -186,8 +187,8 @@ return new class extends PackmanMigration
                     RETURN NEW;
                 END IF;
                 IF NEW.release_evidence_ref IS NULL OR NOT EXISTS (
-                    SELECT 1 FROM public.billium_execution_provider_fact f
-                    JOIN public.billium_execution_operation o
+                    SELECT 1 FROM __SCHEMA__.billium_execution_provider_fact f
+                    JOIN __SCHEMA__.billium_execution_operation o
                         ON (o.installation_ref,o.seller_ref,o.environment,o.operation_ref)
                             =(f.installation_ref,f.seller_ref,f.environment,f.operation_ref)
                     WHERE (f.installation_ref,f.seller_ref,f.environment)=(NEW.installation_ref,NEW.seller_ref,NEW.environment)
@@ -204,17 +205,17 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_execution_authorization_release_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_execution_authorization_release_guard() FROM PUBLIC;
 
             CREATE TRIGGER billium_execution_authorization_release_guard BEFORE INSERT OR UPDATE
-                ON public.billium_execution_authorization FOR EACH ROW EXECUTE FUNCTION public.billium_execution_authorization_release_guard();
-            SQL);
+                ON __SCHEMA__.billium_execution_authorization FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_execution_authorization_release_guard();
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_execution_provider_identity');
-        RuntimeGrants::grant('EXECUTE', 'FUNCTION public.billium_execution_provider_identity_key(text, text, text, text, text)');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_execution_certified_absence');
-        RuntimeGrants::grant('EXECUTE', 'FUNCTION public.billium_execution_accept_provider_fact(f jsonb, i jsonb)');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_execution_child_identity');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_provider_identity');
+        RuntimeGrants::grant('EXECUTE', 'FUNCTION billium_execution_provider_identity_key(text, text, text, text, text)');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_certified_absence');
+        RuntimeGrants::grant('EXECUTE', 'FUNCTION billium_execution_accept_provider_fact(f jsonb, i jsonb)');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_child_identity');
     }
 
     public function down(): never

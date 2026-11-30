@@ -8,6 +8,7 @@ use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Usage\Data\AggregateSnapshot;
 use Billium\Usage\Data\AggregationPolicy;
@@ -138,7 +139,7 @@ final readonly class AggregateStore
     {
         $db = $this->database($context->connectionName());
         $db->statement(
-            query: 'INSERT INTO public.billium_usage_aggregate_series_head
+            query: 'INSERT INTO '.BilliumSchema::current().'.billium_usage_aggregate_series_head
                 (seller_ref,environment,metric_ref,metric_version,group_hash,series_key,window_start_micros,window_end_micros)
                 VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
             bindings: [$window->sellerRef, $window->environment, $window->metricRef, $window->metricVersion,
@@ -249,10 +250,10 @@ final readonly class AggregateStore
         if (is_string($stored) && $stored !== '') {
             return $stored;
         }
-        $verified = $db->selectOne(<<<'SQL'
+        $verified = $db->selectOne(BilliumSchema::sql(<<<'SQL'
             SELECT m.unit
-            FROM public.billium_usage_aggregation_policy p
-            JOIN public.billium_usage_metric m
+            FROM {schema}.billium_usage_aggregation_policy p
+            JOIN {schema}.billium_usage_metric m
               ON m.seller_ref     = p.seller_ref
              AND m.environment    = p.environment
              AND m.metric_ref     = p.metric_ref
@@ -262,7 +263,7 @@ final readonly class AggregateStore
               AND p.metric_ref     = ?
               AND p.metric_version = ?
               AND p.metric_definition_digest = m.digest
-            SQL, [$row->seller_ref, $row->environment, $row->metric_ref, $row->metric_version]);
+            SQL), [$row->seller_ref, $row->environment, $row->metric_ref, $row->metric_version]);
 
         return is_object($verified) && is_string($verified->unit ?? null) && $verified->unit !== ''
             ? $verified->unit

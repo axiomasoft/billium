@@ -13,6 +13,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\EventPublisher;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\ExecutionTestCase;
 use Billium\Core\Tests\Support\SimulatedFinancialAuthorityEvidence;
 use Billium\Execution\Contracts\AttemptWorker;
@@ -66,7 +67,7 @@ final class BillingQueryPathsTest extends ExecutionTestCase
         $this->seedObligationsForSeller('seller-b', 'acct-b', 8, 2, $asOf);
         $this->seedObligationsForSeller('seller-c', 'acct-c', 8, 2, $asOf);
         $this->switchCaller('seller-a');
-        $this->owner()->statement('ANALYZE public.billium_obligation');
+        $this->owner()->statement('ANALYZE '.BilliumSchema::current().'.billium_obligation');
 
         $db = $this->runtimeConnection();
         $db->enableQueryLog();
@@ -101,18 +102,18 @@ final class BillingQueryPathsTest extends ExecutionTestCase
         $this->assertIndexedPlan(self::text($dueQuery['query']), $dueBindings, ['billium_obligation_account_due_idx'], forbidSort: true);
 
         $this->assertIndexedPlan(
-            "SELECT id, obligation_ref, due_at FROM public.billium_obligation WHERE seller_ref = ? AND environment = ? AND status = 'open' AND due_at IS NOT NULL AND due_at <= ? ORDER BY due_at, id LIMIT 5",
+            'SELECT id, obligation_ref, due_at FROM '.BilliumSchema::current().".billium_obligation WHERE seller_ref = ? AND environment = ? AND status = 'open' AND due_at IS NOT NULL AND due_at <= ? ORDER BY due_at, id LIMIT 5",
             ['seller-a', 'test', $asOf->format('Y-m-d\TH:i:s.uP')],
             ['billium_obligation_due_idx'],
             forbidSort: true,
         );
         $this->assertIndexedPlan(
-            'SELECT id, payment_ref, captured_minor FROM public.billium_payment WHERE installation_ref = ? AND seller_ref = ? AND environment = ? AND payment_ref = ? LIMIT 1',
+            'SELECT id, payment_ref, captured_minor FROM '.BilliumSchema::current().'.billium_payment WHERE installation_ref = ? AND seller_ref = ? AND environment = ? AND payment_ref = ? LIMIT 1',
             [self::INSTALLATION, 'seller-a', 'test', 'pay-a-1'],
             ['billium_payment_ref_idx'],
         );
         $this->assertIndexedPlan(
-            'SELECT id, amount_minor, receipt_ref FROM public.billium_allocation WHERE seller_ref = ? AND environment = ? AND obligation_id >= ? ORDER BY obligation_id, id LIMIT 50',
+            'SELECT id, amount_minor, receipt_ref FROM '.BilliumSchema::current().'.billium_allocation WHERE seller_ref = ? AND environment = ? AND obligation_id >= ? ORDER BY obligation_id, id LIMIT 50',
             ['seller-a', 'test', 1],
             ['billium_allocation_obligation_idx'],
             forbidSort: true,
@@ -125,34 +126,34 @@ final class BillingQueryPathsTest extends ExecutionTestCase
         foreach (['seller-a', 'seller-b', 'seller-c'] as $seller) {
             $feedScope = (new FeedScope(self::INSTALLATION, $seller, 'test', '1'))->key();
             $finScope = json_encode(new FinancialScope(self::INSTALLATION, $seller, 'test', 'source-a', 'remote-billium'), JSON_THROW_ON_ERROR);
-            $owner->insert(<<<'SQL'
-                INSERT INTO public.billium_idempotency_receipt
+            $owner->insert(BilliumSchema::sql(<<<'SQL'
+                INSERT INTO {schema}.billium_idempotency_receipt
                     (environment, seller_ref, command_kind, command_key, digest, outcome, result, completed_at, financial_scope)
                 SELECT 'test', ?, 'payment.execute.v1', ? || '-cmd-' || n, 'sha256:' || repeat('a', 64), 'accepted',
                        jsonb_build_object('class', 'execution.operation', 'body', jsonb_build_object('receiptRef', ? || '-rcpt-' || n)),
                        now(), ?::jsonb
                 FROM generate_series(1, 20) n
-                SQL, [$seller, $seller, $seller, $finScope]);
-            $owner->insert(<<<'SQL'
-                INSERT INTO public.billium_outbox_event
+                SQL), [$seller, $seller, $seller, $finScope]);
+            $owner->insert(BilliumSchema::sql(<<<'SQL'
+                INSERT INTO {schema}.billium_outbox_event
                     (event_id, seller_ref, environment, type, schema_version, aggregate_ref, aggregate_revision,
                      occurred_at, digest, payload, contract_revision, owner_module_id, source_scope)
                 SELECT ? || '-evt-' || n, ?, 'test', 'obligation.created.v1', 'billium.event.v1',
                        'obligation-' || ? || '-' || n, 1, now(), 'sha256:' || repeat('b', 64), '{}'::jsonb,
                        'events-2026-10-v1', 'ledger', ?
                 FROM generate_series(1, 20) n
-                SQL, [$seller, $seller, $seller, $feedScope]);
-            $owner->insert(<<<'SQL'
-                INSERT INTO public.billium_outbox_delivery
+                SQL), [$seller, $seller, $seller, $feedScope]);
+            $owner->insert(BilliumSchema::sql(<<<'SQL'
+                INSERT INTO {schema}.billium_outbox_delivery
                     (event_id, destination_ref, status, available_at, delivered_at)
                 SELECT ? || '-evt-' || n, 'default',
                        CASE WHEN n <= 12 THEN 'pending' ELSE 'delivered' END,
                        CASE WHEN n <= 4 THEN now() - interval '5 seconds' WHEN n <= 12 THEN now() + interval '1 hour' ELSE now() - interval '1 minute' END,
                        CASE WHEN n > 12 THEN now() ELSE NULL END
                 FROM generate_series(1, 20) n
-                SQL, [$seller]);
+                SQL), [$seller]);
         }
-        $owner->statement('ANALYZE public.billium_idempotency_receipt, public.billium_outbox_event, public.billium_outbox_delivery, public.billium_inbox_message');
+        $owner->statement('ANALYZE '.BilliumSchema::current().'.billium_idempotency_receipt, '.BilliumSchema::current().'.billium_outbox_event, '.BilliumSchema::current().'.billium_outbox_delivery, '.BilliumSchema::current().'.billium_inbox_message');
 
         $relay = $this->application()->make(OutboxRelay::class);
         $this->assertRejectedWith(LogicException::class, static fn () => $relay->claim(0));
@@ -188,23 +189,23 @@ final class BillingQueryPathsTest extends ExecutionTestCase
 
         $finScopeA = json_encode(new FinancialScope(self::INSTALLATION, 'seller-a', 'test', 'source-a', 'remote-billium'), JSON_THROW_ON_ERROR);
         $this->assertIndexedPlan(
-            'SELECT id, outcome, digest FROM public.billium_idempotency_receipt WHERE environment = ? AND seller_ref = ? AND command_kind = ? AND command_key = ? LIMIT 1',
+            'SELECT id, outcome, digest FROM '.BilliumSchema::current().'.billium_idempotency_receipt WHERE environment = ? AND seller_ref = ? AND command_kind = ? AND command_key = ? LIMIT 1',
             ['test', 'seller-a', 'payment.execute.v1', 'seller-a-cmd-1'],
             ['billium_idempotency_receipt_scope_key'],
         );
         $this->assertIndexedPlan(
-            "SELECT id, result FROM public.billium_idempotency_receipt WHERE financial_scope = ?::jsonb AND outcome = 'accepted' AND result->>'class' = 'execution.operation' AND result#>>'{body,receiptRef}' = ? ORDER BY created_at, id LIMIT 1",
+            'SELECT id, result FROM '.BilliumSchema::current().".billium_idempotency_receipt WHERE financial_scope = ?::jsonb AND outcome = 'accepted' AND result->>'class' = 'execution.operation' AND result#>>'{body,receiptRef}' = ? ORDER BY created_at, id LIMIT 1",
             [$finScopeA, 'seller-a-rcpt-1'],
             ['billium_idempotency_opaque_receipt_scope'],
             forbidSort: true,
         );
         $this->assertIndexedPlan(
-            "SELECT id, event_id FROM public.billium_outbox_delivery WHERE status <> 'delivered' AND event_id = ? LIMIT 50",
+            'SELECT id, event_id FROM '.BilliumSchema::current().".billium_outbox_delivery WHERE status <> 'delivered' AND event_id = ? LIMIT 50",
             ['seller-a-evt-1'],
             ['billium_outbox_delivery_open_event'],
         );
         $this->assertIndexedPlan(
-            "SELECT id, operation_revision FROM public.billium_inbox_message WHERE seller_ref = ? AND environment = ? AND channel = 'observation' AND source_authority = 'remote-billium' AND operation_ref = ? AND payload->>'installationRef' = ? AND status IN ('ready', 'parked_gap', 'parked_dependency') ORDER BY operation_revision DESC, id DESC LIMIT 1",
+            'SELECT id, operation_revision FROM '.BilliumSchema::current().".billium_inbox_message WHERE seller_ref = ? AND environment = ? AND channel = 'observation' AND source_authority = 'remote-billium' AND operation_ref = ? AND payload->>'installationRef' = ? AND status IN ('ready', 'parked_gap', 'parked_dependency') ORDER BY operation_revision DESC, id DESC LIMIT 1",
             ['seller-a', 'test', 'op-a-1', self::INSTALLATION],
             ['billium_inbox_message_pending_op_idx'],
             forbidSort: true,
@@ -226,16 +227,16 @@ final class BillingQueryPathsTest extends ExecutionTestCase
 
             // Seed compact child operations & attempts so planner statistics reflect multi-row selectivity.
             $this->owner()->transaction(function (): void {
-                $this->owner()->unprepared(<<<'SQL'
-                    INSERT INTO public.billium_execution_child_identity
+                $this->owner()->unprepared(BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_execution_child_identity
                         (installation_ref, seller_ref, environment, intent_owner_namespace, source_context, business_intent_ref,
                          operation_kind, operation_ref, root_operation_ref, semantic_digest, canonicalization_version, binding,
                          requested_minor, currency, currency_exponent, receipt_ref)
                     SELECT o.installation_ref, o.seller_ref, o.environment, o.intent_owner_namespace, o.source_context,
                            'plan-intent-' || n, 'capture', 'plan-op-' || n, o.root_operation_ref, o.economic_digest,
                            o.binding->>'canonicalizationVersion', o.binding, 100, o.currency, o.currency_exponent, 'plan-rcpt-' || n
-                    FROM public.billium_execution_operation o CROSS JOIN generate_series(1, 400) n WHERE o.operation_ref = 'root-a';
-                    INSERT INTO public.billium_execution_operation
+                    FROM {schema}.billium_execution_operation o CROSS JOIN generate_series(1, 400) n WHERE o.operation_ref = 'root-a';
+                    INSERT INTO {schema}.billium_execution_operation
                         (installation_ref, seller_ref, environment, operation_ref, root_operation_ref, kind, source_context, binding,
                          binding_digest, business_intent_ref, intent_owner_namespace, merchant_revision_ref, merchant_account_ref,
                          driver_id, driver_contract_version, capability_digest, requested_minor, currency, currency_exponent, state,
@@ -244,57 +245,57 @@ final class BillingQueryPathsTest extends ExecutionTestCase
                            o.source_context, o.binding, o.binding_digest, o.business_intent_ref, o.intent_owner_namespace,
                            o.merchant_revision_ref, o.merchant_account_ref, o.driver_id, o.driver_contract_version,
                            o.capability_digest, 100, o.currency, o.currency_exponent, 'admitted', 0, o.economic_digest, o.created_at
-                    FROM public.billium_execution_operation o CROSS JOIN generate_series(1, 400) n WHERE o.operation_ref = 'root-a';
-                    INSERT INTO public.billium_execution_attempt
+                    FROM {schema}.billium_execution_operation o CROSS JOIN generate_series(1, 400) n WHERE o.operation_ref = 'root-a';
+                    INSERT INTO {schema}.billium_execution_attempt
                         (installation_ref, seller_ref, environment, attempt_ref, operation_ref, provider_reference, provider_id,
                          merchant_account_ref, request_digest)
                     SELECT o.installation_ref, o.seller_ref, o.environment, 'plan-att-' || o.operation_ref, o.operation_ref,
                            'prov-ref-' || o.operation_ref, r.provider_id, o.merchant_account_ref, o.economic_digest
-                    FROM public.billium_execution_operation o
-                    JOIN public.billium_execution_merchant_revision r
+                    FROM {schema}.billium_execution_operation o
+                    JOIN {schema}.billium_execution_merchant_revision r
                       ON r.installation_ref = o.installation_ref AND r.seller_ref = o.seller_ref
                      AND r.environment = o.environment AND r.revision_ref = o.merchant_revision_ref
                     WHERE o.operation_ref LIKE 'plan-op-%';
-                    SQL);
+                    SQL));
             });
 
-            $providerId = self::text($this->value("SELECT provider_id FROM public.billium_execution_attempt WHERE operation_ref = 'root-a'"));
+            $providerId = self::text($this->value('SELECT provider_id FROM '.BilliumSchema::current().".billium_execution_attempt WHERE operation_ref = 'root-a'"));
             $this->owner()->statement(
-                'ANALYZE public.billium_execution_dispatch_work, public.billium_execution_provider_work, '
-                .'public.billium_execution_attempt, public.billium_execution_business_binding, '
-                .'public.billium_execution_operation, public.billium_collection_work',
+                'ANALYZE '.BilliumSchema::current().'.billium_execution_dispatch_work, '.BilliumSchema::current().'.billium_execution_provider_work, '
+                .BilliumSchema::current().'.billium_execution_attempt, '.BilliumSchema::current().'.billium_execution_business_binding, '
+                .BilliumSchema::current().'.billium_execution_operation, '.BilliumSchema::current().'.billium_collection_work',
             );
 
             $this->assertIndexedPlan(
-                'SELECT id, work_ref FROM public.billium_execution_dispatch_work WHERE installation_ref = ? AND seller_ref = ? AND environment = ? AND state = ? AND due_at <= now() ORDER BY due_at, id LIMIT 50',
+                'SELECT id, work_ref FROM '.BilliumSchema::current().'.billium_execution_dispatch_work WHERE installation_ref = ? AND seller_ref = ? AND environment = ? AND state = ? AND due_at <= now() ORDER BY due_at, id LIMIT 50',
                 [self::INSTALLATION, 'seller-a', 'test', 'due'],
                 ['billium_execution_dispatch_work_lookup'],
                 forbidSort: true,
             );
             $this->assertIndexedPlan(
-                'SELECT id, work_ref FROM public.billium_execution_provider_work WHERE installation_ref = ? AND seller_ref = ? AND environment = ? AND state = ? AND due_at <= now() ORDER BY due_at, id LIMIT 50',
+                'SELECT id, work_ref FROM '.BilliumSchema::current().'.billium_execution_provider_work WHERE installation_ref = ? AND seller_ref = ? AND environment = ? AND state = ? AND due_at <= now() ORDER BY due_at, id LIMIT 50',
                 [self::INSTALLATION, 'seller-a', 'test', 'due'],
                 ['billium_execution_provider_work_lookup'],
                 forbidSort: true,
             );
             $this->assertIndexedPlan(
-                'SELECT id, attempt_ref FROM public.billium_execution_attempt WHERE installation_ref = ? AND environment = ? AND provider_id = ? AND merchant_account_ref = ? AND provider_reference = ? LIMIT 1',
+                'SELECT id, attempt_ref FROM '.BilliumSchema::current().'.billium_execution_attempt WHERE installation_ref = ? AND environment = ? AND provider_id = ? AND merchant_account_ref = ? AND provider_reference = ? LIMIT 1',
                 [self::INSTALLATION, 'test', $providerId, 'account-a', 'prov-ref-plan-op-400'],
                 ['billium_execution_provider_reference'],
             );
-            $digest = self::text($this->value("SELECT business_identity_digest FROM public.billium_execution_business_binding WHERE business_intent_ref = 'intent-a' LIMIT 1"));
+            $digest = self::text($this->value('SELECT business_identity_digest FROM '.BilliumSchema::current().".billium_execution_business_binding WHERE business_intent_ref = 'intent-a' LIMIT 1"));
             $this->assertIndexedPlan(
-                'SELECT id, operation_ref FROM public.billium_execution_business_binding WHERE business_identity_digest = ? LIMIT 1',
+                'SELECT id, operation_ref FROM '.BilliumSchema::current().'.billium_execution_business_binding WHERE business_identity_digest = ? LIMIT 1',
                 [$digest],
                 ['billium_execution_business_identity_digest_unique'],
             );
             $this->assertIndexedPlan(
-                'SELECT id, operation_ref, state FROM public.billium_execution_operation WHERE installation_ref = ? AND seller_ref = ? AND environment = ? AND intent_owner_namespace = ? AND root_operation_ref = ? LIMIT 50',
+                'SELECT id, operation_ref, state FROM '.BilliumSchema::current().'.billium_execution_operation WHERE installation_ref = ? AND seller_ref = ? AND environment = ? AND intent_owner_namespace = ? AND root_operation_ref = ? LIMIT 50',
                 [self::INSTALLATION, 'seller-a', 'test', 'remote-billium', 'root-a'],
                 ['billium_execution_operation_root_idx'],
             );
             $this->assertIndexedPlan(
-                'SELECT step_id, next_attempt_at FROM public.billium_collection_work WHERE seller_ref = ? AND status = ? AND next_attempt_at IS NOT NULL AND next_attempt_at <= now() ORDER BY next_attempt_at, step_id LIMIT 50',
+                'SELECT step_id, next_attempt_at FROM '.BilliumSchema::current().'.billium_collection_work WHERE seller_ref = ? AND status = ? AND next_attempt_at IS NOT NULL AND next_attempt_at <= now() ORDER BY next_attempt_at, step_id LIMIT 50',
                 ['seller-a', 'due'],
                 ['billium_collection_work_due_idx'],
                 forbidSort: true,
@@ -316,21 +317,21 @@ final class BillingQueryPathsTest extends ExecutionTestCase
             foreach (['seller-a', 'seller-b'] as $seller) {
                 $feedScope = (new FeedScope(self::INSTALLATION, $seller, 'test', '1'))->key();
                 $finScope = json_encode(new FinancialScope(self::INSTALLATION, $seller, 'test', 'source-a', 'remote-billium'), JSON_THROW_ON_ERROR);
-                $this->owner()->insert(<<<'SQL'
-                    INSERT INTO public.billium_idempotency_receipt
+                $this->owner()->insert(BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_idempotency_receipt
                         (environment, seller_ref, command_kind, command_key, digest, outcome, result, completed_at, financial_scope)
                     VALUES ('test', ?, 'payment.execute.v1', ? || '-iso-cmd', 'sha256:' || repeat('c', 64), 'accepted',
                             jsonb_build_object('class', 'execution.operation', 'body', jsonb_build_object('receiptRef', ? || '-iso-rcpt')),
                             now(), ?::jsonb)
-                    SQL, [$seller, $seller, $seller, $finScope]);
-                $this->owner()->insert(<<<'SQL'
-                    INSERT INTO public.billium_outbox_event
+                    SQL), [$seller, $seller, $seller, $finScope]);
+                $this->owner()->insert(BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_outbox_event
                         (event_id, seller_ref, environment, type, schema_version, aggregate_ref, aggregate_revision,
                          occurred_at, digest, payload, contract_revision, owner_module_id, source_scope)
                     VALUES (? || '-iso-evt', ?, 'test', 'obligation.created.v1', 'billium.event.v1',
                             'obligation-' || ?, 1, now(), 'sha256:' || repeat('d', 64), '{}'::jsonb,
                             'events-2026-10-v1', 'ledger', ?)
-                    SQL, [$seller, $seller, $seller, $feedScope]);
+                    SQL), [$seller, $seller, $seller, $feedScope]);
             }
 
             $this->switchCaller('seller-a');
@@ -387,7 +388,7 @@ final class BillingQueryPathsTest extends ExecutionTestCase
             )->orThrow();
 
             $before = $this->owner()->selectOne(
-                'SELECT xmin::text AS row_xmin, updated_at::text AS updated_at FROM public.billium_installation_state WHERE installation_ref = ?',
+                'SELECT xmin::text AS row_xmin, updated_at::text AS updated_at FROM '.BilliumSchema::current().'.billium_installation_state WHERE installation_ref = ?',
                 [self::INSTALLATION],
             );
             self::assertInstanceOf(stdClass::class, $before);
@@ -413,7 +414,7 @@ final class BillingQueryPathsTest extends ExecutionTestCase
             }
 
             $after = $this->owner()->selectOne(
-                'SELECT xmin::text AS row_xmin, updated_at::text AS updated_at FROM public.billium_installation_state WHERE installation_ref = ?',
+                'SELECT xmin::text AS row_xmin, updated_at::text AS updated_at FROM '.BilliumSchema::current().'.billium_installation_state WHERE installation_ref = ?',
                 [self::INSTALLATION],
             );
             self::assertInstanceOf(stdClass::class, $after);

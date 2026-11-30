@@ -11,6 +11,7 @@ use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\Receipt;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Ledger\Contracts\LedgerParticipants;
 use Billium\Ledger\Contracts\LedgerQueries;
 use Billium\Ledger\Data\Invoices\CreditNoteLine;
@@ -199,7 +200,7 @@ final readonly class LedgerImportMonetaryAdapter implements ImportMonetaryPort
         $caller = ($this->callers)()->current();
         $db = $this->connection();
         $observed = $db->selectOne(
-            'SELECT id FROM public.billium_observed_payment '
+            'SELECT id FROM '.BilliumSchema::current().'.billium_observed_payment '
             .'WHERE installation_ref = ? AND seller_ref = ? AND environment = ? '
             .'AND source_authority = ? AND operation_ref = ?',
             [$caller->installationRef, $caller->sellerRef, $caller->environment, $sourceAuthority, $operationRef],
@@ -210,7 +211,7 @@ final readonly class LedgerImportMonetaryAdapter implements ImportMonetaryPort
 
         $observedId = self::intField($observed, 'id');
         $park = $db->selectOne(
-            'SELECT dependency_kind, dependency_ref FROM public.billium_observation_park '
+            'SELECT dependency_kind, dependency_ref FROM '.BilliumSchema::current().'.billium_observation_park '
             .'WHERE seller_ref = ? AND environment = ? AND observed_payment_id = ? AND revision = ? AND released_at IS NULL',
             [$caller->sellerRef, $caller->environment, $observedId, $operationRevision],
         );
@@ -253,8 +254,8 @@ final readonly class LedgerImportMonetaryAdapter implements ImportMonetaryPort
         $db = $this->connection();
         $payment = $db->selectOne(
             'SELECT p.currency, p.captured_minor, p.refunded_minor, p.financial_hold, o.provider_account_ref '
-            .'FROM public.billium_payment p '
-            .'LEFT JOIN public.billium_observed_payment o ON o.installation_ref = p.installation_ref '
+            .'FROM '.BilliumSchema::current().'.billium_payment p '
+            .'LEFT JOIN '.BilliumSchema::current().'.billium_observed_payment o ON o.installation_ref = p.installation_ref '
             .'AND o.seller_ref = p.seller_ref AND o.environment = p.environment '
             .'AND o.source_authority = p.source_authority AND o.source_lineage = p.source_lineage AND o.operation_ref = p.operation_ref '
             .'WHERE p.installation_ref = ? AND p.seller_ref = ? AND p.environment = ? '
@@ -273,8 +274,8 @@ final readonly class LedgerImportMonetaryAdapter implements ImportMonetaryPort
         $rawExistingDetails = $db->scalar(
             'SELECT COALESCE(SUM(latest.captured_minor), 0) FROM ('
             .'SELECT DISTINCT ON (o.id) r.captured_minor '
-            .'FROM public.billium_observed_payment o '
-            .'JOIN public.billium_observed_payment_revision r '
+            .'FROM '.BilliumSchema::current().'.billium_observed_payment o '
+            .'JOIN '.BilliumSchema::current().'.billium_observed_payment_revision r '
             .'ON r.observed_payment_id = o.id AND r.seller_ref = o.seller_ref AND r.environment = o.environment '
             .'WHERE o.installation_ref = ? AND o.seller_ref = ? AND o.environment = ? '
             ."AND o.source_authority = ? AND o.original_ref = ? AND o.kind = 'refund' "
@@ -307,8 +308,8 @@ final readonly class LedgerImportMonetaryAdapter implements ImportMonetaryPort
             'SELECT o.billing_account_ref, o.customer_ref, o.component_ref, o.basis_ref, o.currency, '
             .'o.amount_due_minor, o.open_minor, o.status, o.terms_digest, o.price_version_ref, o.tax_snapshot_ref, '
             .'i.invoice_ref '
-            .'FROM public.billium_obligation o '
-            .'LEFT JOIN public.billium_invoice i ON i.id = o.billed_invoice_id '
+            .'FROM '.BilliumSchema::current().'.billium_obligation o '
+            .'LEFT JOIN '.BilliumSchema::current().'.billium_invoice i ON i.id = o.billed_invoice_id '
             .'WHERE o.installation_ref = ? AND o.seller_ref = ? AND o.environment = ? AND o.obligation_ref = ?',
             [$caller->installationRef, $caller->sellerRef, $caller->environment, $obligationRef],
         );
@@ -363,7 +364,7 @@ final readonly class LedgerImportMonetaryAdapter implements ImportMonetaryPort
             'SELECT currency, COALESCE(SUM(amount_due_minor), 0) AS due_minor, COALESCE(SUM(adjusted_minor), 0) AS adjusted_minor, '
             .'COALESCE(SUM(credited_minor), 0) AS credited_minor, COALESCE(SUM(allocated_minor), 0) AS settled_minor, '
             .'COALESCE(SUM(open_minor), 0) AS open_minor '
-            .'FROM public.billium_obligation '
+            .'FROM '.BilliumSchema::current().'.billium_obligation '
             .'WHERE installation_ref = ? AND seller_ref = ? AND environment = ? GROUP BY currency',
             [$caller->installationRef, $caller->sellerRef, $caller->environment],
         );
@@ -380,7 +381,7 @@ final readonly class LedgerImportMonetaryAdapter implements ImportMonetaryPort
         $payments = $db->select(
             'SELECT currency, COALESCE(SUM(captured_minor), 0) AS captured_minor, '
             .'COALESCE(SUM(refunded_minor), 0) AS refunded_minor, COALESCE(SUM(allocated_minor), 0) AS allocated_minor '
-            .'FROM public.billium_payment '
+            .'FROM '.BilliumSchema::current().'.billium_payment '
             ."WHERE installation_ref = ? AND seller_ref = ? AND environment = ? AND kind = 'charge' GROUP BY currency",
             [$caller->installationRef, $caller->sellerRef, $caller->environment],
         );
@@ -394,7 +395,7 @@ final readonly class LedgerImportMonetaryAdapter implements ImportMonetaryPort
 
         $allocations = $db->select(
             'SELECT currency, COALESCE(SUM(amount_minor), 0) AS live_minor '
-            .'FROM public.billium_allocation '
+            .'FROM '.BilliumSchema::current().'.billium_allocation '
             .'WHERE installation_ref = ? AND seller_ref = ? AND environment = ? GROUP BY currency',
             [$caller->installationRef, $caller->sellerRef, $caller->environment],
         );

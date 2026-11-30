@@ -9,6 +9,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Data\Runner\StoredOutcome;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Contracts\Idempotency\FinancialIdempotencyStore;
 use Billium\Platform\Data\Idempotency\IdempotencyClaim;
 use Billium\Platform\Internal\Installation\Rows;
@@ -50,12 +51,12 @@ final readonly class DatabaseIdempotencyStore implements FinancialIdempotencySto
         $scopeJson = $scope === null ? null : json_encode($scope, JSON_THROW_ON_ERROR);
         $this->connection->statement("SET LOCAL lock_timeout = '{$this->lockTimeoutMs}ms'");
         try {
-            $inserted = $this->connection->selectOne(<<<'SQL'
-                INSERT INTO public.billium_idempotency_receipt (environment, seller_ref, command_kind, command_key, digest, outcome, financial_scope, input_digest, original_execution_binding_ref)
+            $inserted = $this->connection->selectOne(BilliumSchema::sql(<<<'SQL'
+                INSERT INTO {schema}.billium_idempotency_receipt (environment, seller_ref, command_kind, command_key, digest, outcome, financial_scope, input_digest, original_execution_binding_ref)
                 VALUES (?, ?, ?, ?, ?, 'in_progress', ?::jsonb, ?, ?)
                 ON CONFLICT (environment, seller_ref, command_kind, command_key) DO NOTHING
                 RETURNING id
-                SQL, [$caller->environment, $caller->sellerRef, $commandKind, $commandKey, $digest, $scopeJson, $inputDigest, $originalExecutionBindingRef]);
+                SQL), [$caller->environment, $caller->sellerRef, $commandKind, $commandKey, $digest, $scopeJson, $inputDigest, $originalExecutionBindingRef]);
         } catch (QueryException $exception) {
             if (($exception->errorInfo[0] ?? null) === '55P03') {
                 throw new ProblemException(ProblemCode::IdempotencyInFlight, 'the same key is being processed');
@@ -68,11 +69,11 @@ final readonly class DatabaseIdempotencyStore implements FinancialIdempotencySto
             return IdempotencyClaim::claimed(Rows::int(Rows::field($inserted, 'id')));
         }
 
-        $existing = $this->connection->selectOne(<<<'SQL'
+        $existing = $this->connection->selectOne(BilliumSchema::sql(<<<'SQL'
             SELECT id, digest, outcome, result, financial_scope, input_digest, original_execution_binding_ref,
-                (financial_scope = ?::jsonb) AS scope_matches FROM public.billium_idempotency_receipt
+                (financial_scope = ?::jsonb) AS scope_matches FROM {schema}.billium_idempotency_receipt
             WHERE environment = ? AND seller_ref = ? AND command_kind = ? AND command_key = ?
-            SQL, [$scopeJson, $caller->environment, $caller->sellerRef, $commandKind, $commandKey]);
+            SQL), [$scopeJson, $caller->environment, $caller->sellerRef, $commandKind, $commandKey]);
         if (! is_object($existing)) {
             throw new LogicException('Claim conflict without a committed row');
         }
@@ -109,10 +110,10 @@ final readonly class DatabaseIdempotencyStore implements FinancialIdempotencySto
     public function complete(int $claimId, StoredOutcome $outcome): void
     {
         $this->assertRootTransaction();
-        $updated = $this->connection->update(<<<'SQL'
-            UPDATE public.billium_idempotency_receipt SET outcome = ?, result = ?::jsonb, completed_at = now()
+        $updated = $this->connection->update(BilliumSchema::sql(<<<'SQL'
+            UPDATE {schema}.billium_idempotency_receipt SET outcome = ?, result = ?::jsonb, completed_at = now()
             WHERE id = ? AND outcome = 'in_progress'
-            SQL, [$outcome->accepted ? 'accepted' : 'refused', json_encode($outcome->result(), JSON_THROW_ON_ERROR), $claimId]);
+            SQL), [$outcome->accepted ? 'accepted' : 'refused', json_encode($outcome->result(), JSON_THROW_ON_ERROR), $claimId]);
         if ($updated !== 1) {
             throw new LogicException("Claim {$claimId} is not in progress in this root Tx");
         }

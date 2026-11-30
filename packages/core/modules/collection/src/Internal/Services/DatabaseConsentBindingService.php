@@ -36,6 +36,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runner\LockScope;
@@ -225,8 +226,8 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                 );
 
                 $inserted = $db->selectOne(
-                    <<<'SQL'
-                    INSERT INTO public.billium_collection_consent_binding (
+                    BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_collection_consent_binding (
                         seller_ref, environment, billing_account_ref, customer_ref,
                         consent_ref, consent_version, payment_method_ref, token_locator,
                         merchant_account_ref, merchant_config_revision, provider_id, driver_id,
@@ -247,7 +248,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                     )
                     ON CONFLICT (seller_ref, environment, consent_ref, consent_version) DO NOTHING
                     RETURNING id
-                    SQL,
+                    SQL),
                     [
                         $caller->sellerRef,
                         $caller->environment,
@@ -306,8 +307,8 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
 
                 if ($existingGuard === null) {
                     $guardInserted = $db->selectOne(
-                        <<<'SQL'
-                        INSERT INTO public.billium_collection_consent_guard (
+                        BilliumSchema::sql(<<<'SQL'
+                        INSERT INTO {schema}.billium_collection_consent_guard (
                             seller_ref, environment, billing_account_ref, consent_ref,
                             active_binding_id, active_consent_version, guard_revision,
                             source_revision, cancellation_generation, status,
@@ -322,7 +323,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                         )
                         ON CONFLICT (seller_ref, environment, consent_ref) DO NOTHING
                         RETURNING id
-                        SQL,
+                        SQL),
                         [
                             $caller->sellerRef,
                             $caller->environment,
@@ -508,8 +509,8 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
 
                 $activeVersion = $guardView->activeConsentVersion;
                 $db->insert(
-                    <<<'SQL'
-                    INSERT INTO public.billium_collection_guard_tombstone (
+                    BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_collection_guard_tombstone (
                         seller_ref, environment, consent_guard_id, consent_ref, consent_version,
                         tombstone_ref, tombstone_kind, target_authorization_ref, target_business_intent_ref,
                         guard_revision, source_revision, cancellation_generation,
@@ -520,7 +521,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                         ?, ?, ?,
                         ?, ?, ?, ?
                     )
-                    SQL,
+                    SQL),
                     [
                         $caller->sellerRef,
                         $caller->environment,

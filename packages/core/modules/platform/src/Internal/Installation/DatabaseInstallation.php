@@ -21,6 +21,7 @@ use Billium\Core\Data\Runner\StoredOutcome;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\OwnerSessionIdentity;
 use Billium\Core\Data\Runtime\VerifiedSessionAuthorization;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Enums\Modules\ModuleLifecycleState;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
@@ -85,24 +86,24 @@ final readonly class DatabaseInstallation implements Installation, ModuleStateRe
         }
         $db->transaction(function (Connection $db) use ($installationRef): void {
             RlsSessionContext::applyForValues($db, $installationRef, '', '');
-            $db->insert('INSERT INTO public.billium_installation_state (installation_ref) VALUES (?) ON CONFLICT (installation_ref) DO NOTHING', [$installationRef]);
-            $db->insert("INSERT INTO public.billium_outbox_watermark (id, scope) VALUES (1, 'installation') ON CONFLICT DO NOTHING");
+            $db->insert('INSERT INTO '.BilliumSchema::current().'.billium_installation_state (installation_ref) VALUES (?) ON CONFLICT (installation_ref) DO NOTHING', [$installationRef]);
+            $db->insert('INSERT INTO '.BilliumSchema::current().".billium_outbox_watermark (id, scope) VALUES (1, 'installation') ON CONFLICT DO NOTHING");
             $modules = $this->enabledModules;
             sort($modules, SORT_STRING);
             foreach ($modules as $module) {
                 $ref = "install:{$installationRef}:{$module}";
                 $schema = $this->registry->descriptor($module)->currentSchemaVersion ?? 0;
-                $inserted = $db->selectOne(<<<'SQL'
-                    INSERT INTO public.billium_module_state (installation_ref, module_id, state, config_revision, schema_version, generation, last_transition_ref)
+                $inserted = $db->selectOne(BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_module_state (installation_ref, module_id, state, config_revision, schema_version, generation, last_transition_ref)
                     VALUES (?, ?, 'accepting', 1, ?, 1, ?)
                     ON CONFLICT (installation_ref, module_id) DO NOTHING RETURNING id
-                    SQL, [$installationRef, $module, $schema, $ref]);
+                    SQL), [$installationRef, $module, $schema, $ref]);
                 if (is_object($inserted)) {
-                    $db->insert(<<<'SQL'
-                        INSERT INTO public.billium_module_transitions
+                    $db->insert(BilliumSchema::sql(<<<'SQL'
+                        INSERT INTO {schema}.billium_module_transitions
                             (transition_ref, installation_ref, module_id, from_state, to_state, from_generation, to_generation, actor_ref, reason)
                         VALUES (?, ?, ?, NULL, 'accepting', NULL, 1, 'installation-init', 'explicit installation init')
-                        SQL, [$ref, $installationRef, $module]);
+                        SQL), [$ref, $installationRef, $module]);
                 }
             }
         });
@@ -131,7 +132,7 @@ final readonly class DatabaseInstallation implements Installation, ModuleStateRe
                 || ($current !== null && ! $this->sameOwner($authorization->retirementProof?->oldOwner, $this->ownerIdentity($current)))) {
                 throw new TransitionRefused('authority_owner_mismatch');
             }
-            $db->selectOne('SELECT public.billium_open_financial_session(?,?,?,?,?,?,?,?)', [
+            $db->selectOne('SELECT '.BilliumSchema::current().'.billium_open_financial_session(?,?,?,?,?,?,?,?)', [
                 $installation, $ownerSessionRef, $deploymentGeneration, $attachmentGeneration, $authorityEpoch,
                 $transitionRef, $evidenceRef, $context->caller()->actorRef,
             ]);
@@ -264,16 +265,16 @@ final readonly class DatabaseInstallation implements Installation, ModuleStateRe
         $applied = [];
         foreach ($moves as $module => $ref) {
             $state = $states[$module];
-            $db->insert(<<<'SQL'
-                INSERT INTO public.billium_module_transitions
+            $db->insert(BilliumSchema::sql(<<<'SQL'
+                INSERT INTO {schema}.billium_module_transitions
                     (transition_ref, installation_ref, module_id, from_state, to_state, from_generation, to_generation, actor_ref, evidence_ref, reason)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                SQL, [$ref, $installation, $module, $state->state->value, $target->value, $state->generation, $state->generation + 1,
+                SQL), [$ref, $installation, $module, $state->state->value, $target->value, $state->generation, $state->generation + 1,
                 $context->caller()->actorRef, $request->evidenceRef, $request->reason]);
-            $db->update(<<<'SQL'
-                UPDATE public.billium_module_state SET state = ?, generation = generation + 1, last_transition_ref = ?, updated_at = now()
+            $db->update(BilliumSchema::sql(<<<'SQL'
+                UPDATE {schema}.billium_module_state SET state = ?, generation = generation + 1, last_transition_ref = ?, updated_at = now()
                 WHERE installation_ref = ? AND module_id = ?
-                SQL, [$target->value, $ref, $installation, $module]);
+                SQL), [$target->value, $ref, $installation, $module]);
             $applied[] = ['moduleId' => $module, 'transitionRef' => $ref, 'from' => $state->state->value, 'to' => $target->value, 'generation' => $state->generation + 1];
         }
 
@@ -377,7 +378,7 @@ final readonly class DatabaseInstallation implements Installation, ModuleStateRe
             || $certificate->expiresAt <= $now || $certificate->nonce !== $authorization->nonce) {
             throw new TransitionRefused('activation_certificate_invalid');
         }
-        $opened = $this->db()->selectOne("SELECT e.transition_ref FROM public.billium_financial_session_event e JOIN public.billium_financial_session s ON s.id = e.session_id WHERE s.installation_ref = ? AND s.epoch = ? AND e.transition = 'opened'", [$caller->installationRef, $current->epoch]);
+        $opened = $this->db()->selectOne('SELECT e.transition_ref FROM '.BilliumSchema::current().'.billium_financial_session_event e JOIN '.BilliumSchema::current().".billium_financial_session s ON s.id = e.session_id WHERE s.installation_ref = ? AND s.epoch = ? AND e.transition = 'opened'", [$caller->installationRef, $current->epoch]);
         $openRef = is_object($opened) ? Rows::string(Rows::field($opened, 'transition_ref')) : '';
         $opening = ($this->authority)()->transition($caller->installationRef, $openRef);
         if ($opening === null || $opening->action !== 'open' || ! $this->sameOwner($opening->owner, $authorization->owner)
@@ -478,7 +479,7 @@ final readonly class DatabaseInstallation implements Installation, ModuleStateRe
 
     private function transitionSession(Connection $db, TransactionContext $context, int $epoch, string $state, string $transitionRef, ?string $certificateRef = null, ?string $admissionRef = null, ?string $evidenceRef = null): void
     {
-        $db->selectOne('SELECT public.billium_transition_financial_session(?,?,?,?,?,?,?,?)', [
+        $db->selectOne('SELECT '.BilliumSchema::current().'.billium_transition_financial_session(?,?,?,?,?,?,?,?)', [
             $context->caller()->installationRef, $epoch, $state, $certificateRef, $transitionRef, $admissionRef, $evidenceRef, $context->caller()->actorRef,
         ]);
     }

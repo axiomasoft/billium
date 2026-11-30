@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Ledger\Tests\Feature;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Support\ObservationFactory;
 use Billium\Core\Tests\TestEnvironment;
 use Billium\Ledger\Tests\Observation\ObservationTestCase;
@@ -405,7 +406,7 @@ final class ObservationBackstopTest extends ObservationTestCase
             'billium_release_observation_park', 'billium_reconcile_refund_basis'] as $routine) {
             self::assertTrue(self::pdoValue($runtime, "SELECT bool_and(has_function_privilege(current_user, p.oid, 'EXECUTE')) FROM pg_proc p WHERE p.proname = '{$routine}'"), $routine);
         }
-        self::assertFalse(self::pdoValue($runtime, "SELECT has_function_privilege(current_user, 'public.billium_observation_park_guard()', 'EXECUTE')"));
+        self::assertFalse(self::pdoValue($runtime, "SELECT has_function_privilege(current_user, '".BilliumSchema::current().".billium_observation_park_guard()', 'EXECUTE')"));
         self::assertSame(1, self::integer($this->value("SELECT count(*) FROM pg_proc WHERE proname = 'billium_project_payment'")), 'no stale overload');
         self::assertSame(1, self::integer($this->value("SELECT count(*) FROM pg_proc WHERE proname = 'billium_record_refund_detail' AND pronargs = 9 AND pronargdefaults = 1")), 'one guarded refund signature, compatible with eight-argument callers');
     }

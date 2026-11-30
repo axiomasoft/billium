@@ -12,6 +12,7 @@ use Billium\Contracts\Data\Envelopes\ExternalImportPreview;
 use Billium\Contracts\Data\Money;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\TestEnvironment;
 use Billium\Platform\Contracts\Import\ImportIdentityStore;
 use Billium\Platform\Contracts\Import\ImportPreviewEvaluator;
@@ -72,7 +73,7 @@ final class ImportIdentityTest extends PlatformTestCase
         $ownerPdo = TestEnvironment::pdo(owner: true);
         $sqlState = self::sqlState(
             $ownerPdo,
-            "INSERT INTO public.billium_import_record (
+            'INSERT INTO '.BilliumSchema::current().".billium_import_record (
                 batch_pk, installation_ref, environment, seller_ref, source_system, source_installation,
                 source_book, source_record_id, source_record_revision, record_kind, source_identity_digest,
                 payload_digest, event_business_date, validation_status, payload
@@ -129,7 +130,7 @@ final class ImportIdentityTest extends PlatformTestCase
         $ownerPdo = TestEnvironment::pdo(owner: true);
         $sqlState = self::sqlState(
             $ownerPdo,
-            "INSERT INTO public.billium_import_mapping (
+            'INSERT INTO '.BilliumSchema::current().".billium_import_mapping (
                 mapping_ref, installation_ref, environment, seller_ref, source_system, source_installation,
                 source_book, source_record_id, record_kind, source_record_revision, source_identity_digest,
                 payload_digest, source_fact_ref, status
@@ -168,11 +169,11 @@ final class ImportIdentityTest extends PlatformTestCase
         $ownerPdo = TestEnvironment::pdo(owner: true);
         self::assertSame(
             '55000',
-            self::sqlState($ownerPdo, "UPDATE public.billium_import_mapping SET source_book = 'book-renamed' WHERE id = {$rev1->mapping->id}"),
+            self::sqlState($ownerPdo, 'UPDATE '.BilliumSchema::current().".billium_import_mapping SET source_book = 'book-renamed' WHERE id = {$rev1->mapping->id}"),
         );
         self::assertSame(
             '55000',
-            self::sqlState($ownerPdo, "UPDATE public.billium_import_mapping SET original_source_number = 'BILLIUM-1' WHERE id = {$rev1->mapping->id}"),
+            self::sqlState($ownerPdo, 'UPDATE '.BilliumSchema::current().".billium_import_mapping SET original_source_number = 'BILLIUM-1' WHERE id = {$rev1->mapping->id}"),
         );
 
         // Correction creates revision 2 and marks revision 1 superseded without deleting or overwriting rev 1.
@@ -215,17 +216,17 @@ final class ImportIdentityTest extends PlatformTestCase
         $ownerPdo = TestEnvironment::pdo(owner: true);
         self::assertSame(
             '55000',
-            self::sqlState($ownerPdo, "DELETE FROM public.billium_import_mapping WHERE id = {$created->mapping->id}"),
+            self::sqlState($ownerPdo, 'DELETE FROM '.BilliumSchema::current().".billium_import_mapping WHERE id = {$created->mapping->id}"),
         );
         self::assertSame(
             '55000',
-            self::sqlState($ownerPdo, "UPDATE public.billium_import_mapping SET status = 'active', tombstone_reason = NULL, tombstoned_at = NULL WHERE id = {$created->mapping->id}"),
+            self::sqlState($ownerPdo, 'UPDATE '.BilliumSchema::current().".billium_import_mapping SET status = 'active', tombstone_reason = NULL, tombstoned_at = NULL WHERE id = {$created->mapping->id}"),
         );
         self::assertSame(
             '55000',
             self::sqlState(
                 $ownerPdo,
-                "INSERT INTO public.billium_import_mapping (
+                'INSERT INTO '.BilliumSchema::current().".billium_import_mapping (
                     mapping_ref, installation_ref, environment, seller_ref, source_system, source_installation,
                     source_book, source_record_id, record_kind, source_record_revision, source_identity_digest,
                     payload_digest, source_fact_ref, status
@@ -259,11 +260,11 @@ final class ImportIdentityTest extends PlatformTestCase
         $ownerPdo = TestEnvironment::pdo(owner: true);
         self::assertSame(
             '55000',
-            self::sqlState($ownerPdo, "UPDATE public.billium_import_batch SET manifest_digest = '".self::DIGEST_D."' WHERE id = {$batchPk}"),
+            self::sqlState($ownerPdo, 'UPDATE '.BilliumSchema::current().".billium_import_batch SET manifest_digest = '".self::DIGEST_D."' WHERE id = {$batchPk}"),
         );
         self::assertSame(
             '55000',
-            self::sqlState($ownerPdo, "UPDATE public.billium_import_batch SET export_cutoff = '2026-10-16T00:00:00Z' WHERE id = {$batchPk}"),
+            self::sqlState($ownerPdo, 'UPDATE '.BilliumSchema::current().".billium_import_batch SET export_cutoff = '2026-10-16T00:00:00Z' WHERE id = {$batchPk}"),
         );
 
         // Valid lifecycle: staged -> validated -> approved -> applying -> reconciled -> completed.
@@ -273,13 +274,13 @@ final class ImportIdentityTest extends PlatformTestCase
         // Once applying started, rollback to rejected is forbidden at PG guard level.
         self::assertSame(
             '55000',
-            self::sqlState($ownerPdo, "UPDATE public.billium_import_batch SET status = 'rejected' WHERE id = {$batchPk}"),
+            self::sqlState($ownerPdo, 'UPDATE '.BilliumSchema::current().".billium_import_batch SET status = 'rejected' WHERE id = {$batchPk}"),
         );
         $store->transitionBatch($batchPk, ImportBatchStatus::Reconciled);
         $store->transitionBatch($batchPk, ImportBatchStatus::Completed);
         self::assertSame(
             '55000',
-            self::sqlState($ownerPdo, "UPDATE public.billium_import_batch SET status = 'staged' WHERE id = {$batchPk}"),
+            self::sqlState($ownerPdo, 'UPDATE '.BilliumSchema::current().".billium_import_batch SET status = 'staged' WHERE id = {$batchPk}"),
         );
 
         // Append-only receipts & applied-once guarantee.
@@ -297,15 +298,15 @@ final class ImportIdentityTest extends PlatformTestCase
             billiumReceiptRef: 'ledger-rcpt-1',
         );
         self::assertSame(ImportReceiptStatus::Applied, $receipt->status);
-        self::assertSame('55000', self::sqlState($ownerPdo, "UPDATE public.billium_import_receipt SET status = 'rejected' WHERE id = {$receipt->id}"));
-        self::assertSame('55000', self::sqlState($ownerPdo, "DELETE FROM public.billium_import_receipt WHERE id = {$receipt->id}"));
+        self::assertSame('55000', self::sqlState($ownerPdo, 'UPDATE '.BilliumSchema::current().".billium_import_receipt SET status = 'rejected' WHERE id = {$receipt->id}"));
+        self::assertSame('55000', self::sqlState($ownerPdo, 'DELETE FROM '.BilliumSchema::current().".billium_import_receipt WHERE id = {$receipt->id}"));
 
         // Second applied/observation_queued receipt for same identity+revision violates unique partial index (23505).
         self::assertSame(
             '23505',
             self::sqlState(
                 $ownerPdo,
-                "INSERT INTO public.billium_import_receipt (
+                'INSERT INTO '.BilliumSchema::current().".billium_import_receipt (
                     receipt_ref, installation_ref, environment, seller_ref, batch_pk, mapping_pk,
                     source_identity_digest, source_record_revision, payload_digest, status
                 ) VALUES (

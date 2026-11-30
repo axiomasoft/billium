@@ -15,6 +15,7 @@ use Billium\Core\Data\Modules\ModuleState;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runtime\FinancialAdmissionToken;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleLifecycleState;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
@@ -103,7 +104,7 @@ final readonly class PlatformRootAdmission implements RootAdmission
         $this->assertScopes($context, $verified->scopes);
         if ($mode === FinancialMode::Active) {
             // A copied certificate ref has no authority. The host retains its adopted authorization independently.
-            $row = $db->selectOne("SELECT e.transition_ref FROM public.billium_financial_session_event e WHERE e.session_id = ? AND e.transition = 'activated' ORDER BY e.id DESC LIMIT 1", [$planned]);
+            $row = $db->selectOne('SELECT e.transition_ref FROM '.BilliumSchema::current().".billium_financial_session_event e WHERE e.session_id = ? AND e.transition = 'activated' ORDER BY e.id DESC LIMIT 1", [$planned]);
             $ref = is_object($row) ? Rows::string(Rows::field($row, 'transition_ref')) : '';
             $authorization = ($this->authority)()->transition($installation, $ref);
             $certificate = $authorization?->activationCertificate;
@@ -188,7 +189,7 @@ final readonly class PlatformRootAdmission implements RootAdmission
     {
         $context->assertActive();
         $row = $this->db($context)->selectOne(
-            'INSERT INTO public.billium_money_commit_log (kind, session_epoch) VALUES (?, ?) RETURNING commit_no',
+            'INSERT INTO '.BilliumSchema::current().'.billium_money_commit_log (kind, session_epoch) VALUES (?, ?) RETURNING commit_no',
             [$kind, $context->sessionEpoch()],
         );
 

@@ -6,6 +6,7 @@ namespace Billium\Platform\Internal\Outbox;
 
 use Billium\Core\Contracts\Runtime\EventPublisher;
 use Billium\Core\Contracts\Runtime\QualifiedFactualCommandPublisher;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Data\Feed\RelayReport;
 use Billium\Platform\Internal\CommandOutbox\QualifiedCommandScope;
 use Billium\Platform\Internal\Installation\Rows;
@@ -74,13 +75,13 @@ final readonly class OutboxRelay
             // A claim never moves available_at, so every in-flight row is already available. Bounding both branches by
             // the stable statement clock lets the due index stop at the first future backoff instead of filtering the
             // whole backlog on every poll; the volatile clock_timestamp() cannot be an index condition.
-            $rows = $this->db->select(<<<SQL
-                SELECT e.*,d.id AS delivery_id,d.destination_ref,d.consecutive_failures,d.status AS delivery_status FROM public.{$delivery} d
-                JOIN public.{$content} e ON e.{$key} = d.event_id
+            $rows = $this->db->select(BilliumSchema::sql(<<<SQL
+                SELECT e.*,d.id AS delivery_id,d.destination_ref,d.consecutive_failures,d.status AS delivery_status FROM {schema}.{$delivery} d
+                JOIN {schema}.{$content} e ON e.{$key} = d.event_id
                 WHERE d.status IN ('pending','in_flight') AND d.available_at <= statement_timestamp()
                   AND (d.status = 'pending' OR d.claim_until <= statement_timestamp())
                 ORDER BY d.available_at,d.id LIMIT {$limit} FOR UPDATE OF d SKIP LOCKED
-                SQL);
+                SQL));
             $claims = [];
             foreach ($rows as $row) {
                 $token = bin2hex(random_bytes(24));
@@ -90,13 +91,13 @@ final readonly class OutboxRelay
                     // The previous claim expired without an outcome: a worker that dies or hangs on a message counts as a failure.
                     $failures++;
                     if ($failures >= $this->budget) {
-                        $this->db->update("UPDATE public.{$delivery} SET status = 'parked',claim_token = NULL,claim_until = NULL,attempts = attempts + 1,consecutive_failures = ?,last_error_class = 'claim_expired',park_reason = 'delivery_budget_exhausted' WHERE id = ?",
+                        $this->db->update('UPDATE '.BilliumSchema::current().".{$delivery} SET status = 'parked',claim_token = NULL,claim_until = NULL,attempts = attempts + 1,consecutive_failures = ?,last_error_class = 'claim_expired',park_reason = 'delivery_budget_exhausted' WHERE id = ?",
                             [$failures, $id]);
 
                         continue;
                     }
                 }
-                $this->db->update("UPDATE public.{$delivery} SET status = 'in_flight',claim_token = ?,claim_until = clock_timestamp() + (? * interval '1 second'),attempts = attempts + 1,consecutive_failures = ?,last_error_class = CASE WHEN ? > consecutive_failures THEN 'claim_expired' ELSE last_error_class END WHERE id = ?",
+                $this->db->update('UPDATE '.BilliumSchema::current().".{$delivery} SET status = 'in_flight',claim_token = ?,claim_until = clock_timestamp() + (? * interval '1 second'),attempts = attempts + 1,consecutive_failures = ?,last_error_class = CASE WHEN ? > consecutive_failures THEN 'claim_expired' ELSE last_error_class END WHERE id = ?",
                     [$token, $this->claimSeconds, $failures, $failures, $id]);
                 $message = $this->lane === 'event' ? EventRows::envelope($row) : [
                     'schema' => Rows::string(Rows::field($row, 'command_schema')), 'commandRef' => Rows::string(Rows::field($row, 'command_ref')),
@@ -117,7 +118,7 @@ final readonly class OutboxRelay
         $this->outsideTransaction();
         [, $delivery] = $this->tables();
 
-        return $this->db->update("UPDATE public.{$delivery} SET status = 'delivered',delivered_at = clock_timestamp(),claim_token = NULL,claim_until = NULL,consecutive_failures = 0,last_error_class = NULL,park_reason = NULL WHERE id = ? AND status = 'in_flight' AND claim_token = ?", [$id, $token]) === 1;
+        return $this->db->update('UPDATE '.BilliumSchema::current().".{$delivery} SET status = 'delivered',delivered_at = clock_timestamp(),claim_token = NULL,claim_until = NULL,consecutive_failures = 0,last_error_class = NULL,park_reason = NULL WHERE id = ? AND status = 'in_flight' AND claim_token = ?", [$id, $token]) === 1;
     }
 
     public function requeue(string $eventId, string $destinationRef): bool
@@ -125,7 +126,7 @@ final readonly class OutboxRelay
         $this->outsideTransaction();
         [, $delivery] = $this->tables();
 
-        return $this->db->update("UPDATE public.{$delivery} SET status = 'pending',available_at = clock_timestamp(),consecutive_failures = 0,park_reason = NULL,last_error_class = NULL WHERE event_id = ? AND destination_ref = ? AND status = 'parked'", [$eventId, $destinationRef]) === 1;
+        return $this->db->update('UPDATE '.BilliumSchema::current().".{$delivery} SET status = 'pending',available_at = clock_timestamp(),consecutive_failures = 0,park_reason = NULL,last_error_class = NULL WHERE event_id = ? AND destination_ref = ? AND status = 'parked'", [$eventId, $destinationRef]) === 1;
     }
 
     private function fail(int $id, string $token, int $failures, string $class): bool
@@ -136,7 +137,7 @@ final readonly class OutboxRelay
         $delay = min(3600, $this->backoffSeconds * (2 ** min(16, $failures - 1)));
         $delay += random_int(0, max(1, intdiv($delay, 4)));
 
-        return $this->db->update("UPDATE public.{$delivery} SET status = ?,available_at = clock_timestamp() + (? * interval '1 second'),claim_token = NULL,claim_until = NULL,consecutive_failures = ?,last_error_class = ?,park_reason = ? WHERE id = ? AND status = 'in_flight' AND claim_token = ?",
+        return $this->db->update('UPDATE '.BilliumSchema::current().".{$delivery} SET status = ?,available_at = clock_timestamp() + (? * interval '1 second'),claim_token = NULL,claim_until = NULL,consecutive_failures = ?,last_error_class = ?,park_reason = ? WHERE id = ? AND status = 'in_flight' AND claim_token = ?",
             [$park ? 'parked' : 'pending', $delay, $failures, substr($class, 0, 200), $park ? 'delivery_budget_exhausted' : null, $id, $token]) === 1;
     }
 

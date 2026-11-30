@@ -11,6 +11,7 @@ use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\Receipt;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\P6\Support\DocumentsTestCase;
@@ -187,7 +188,7 @@ final class DocumentRenderTest extends DocumentsTestCase
 
         $nowStr = $clock->format('Y-m-d\TH:i:s.u\Z');
         $this->owner()->insert(
-            'INSERT INTO public.billium_document_render_blob (seller_ref, environment, upload_key, blob_ref, render_request_id, output_digest, content_type, byte_size, status, retention_pinned_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO '.BilliumSchema::current().'.billium_document_render_blob (seller_ref, environment, upload_key, blob_ref, render_request_id, output_digest, content_type, byte_size, status, retention_pinned_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 'seller-a', 'test', 'stale-orphan-expired', $expiredBlob->blobRef, $r1->id, $expiredBlob->outputDigest, 'application/pdf', $expiredBlob->byteSize, 'uploaded', $clock->modify('-1 hour')->format('Y-m-d\TH:i:s.u\Z'), $nowStr, $nowStr,
                 'seller-a', 'test', 'stale-orphan-pinned', $pinnedBlob->blobRef, $r1->id, $pinnedBlob->outputDigest, 'application/pdf', $pinnedBlob->byteSize, 'orphaned', $clock->modify('+7 days')->format('Y-m-d\TH:i:s.u\Z'), $nowStr, $nowStr,
@@ -478,7 +479,7 @@ final class DocumentRenderTest extends DocumentsTestCase
 
         $nowStr = $clock->format('Y-m-d\TH:i:s.u\Z');
         $this->owner()->insert(
-            'INSERT INTO public.billium_document_render_blob (seller_ref, environment, upload_key, blob_ref, render_request_id, output_digest, content_type, byte_size, status, retention_pinned_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO '.BilliumSchema::current().'.billium_document_render_blob (seller_ref, environment, upload_key, blob_ref, render_request_id, output_digest, content_type, byte_size, status, retention_pinned_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 'seller-a', 'test', 'race-orphan-1', $firstBlob->blobRef, $rBarrier->id, $firstBlob->outputDigest, 'application/pdf', $firstBlob->byteSize, 'orphaned', null, $nowStr, $nowStr,
                 'seller-a', 'test', 'race-orphan-2', $racedBlob->blobRef, $rRetry->id, $racedBlob->outputDigest, 'application/pdf', $racedBlob->byteSize, 'orphaned', null, $nowStr, $nowStr,
@@ -645,7 +646,7 @@ final class DocumentRenderTest extends DocumentsTestCase
 
         $nowStr = $clock->format('Y-m-d\TH:i:s.u\Z');
         $this->owner()->insert(
-            'INSERT INTO public.billium_document_render_blob (seller_ref, environment, upload_key, blob_ref, render_request_id, output_digest, content_type, byte_size, status, retention_pinned_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO '.BilliumSchema::current().'.billium_document_render_blob (seller_ref, environment, upload_key, blob_ref, render_request_id, output_digest, content_type, byte_size, status, retention_pinned_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 'seller-a', 'test', 'f10-orphan-false', $falseBlob->blobRef, $rFalse->id, $falseBlob->outputDigest, 'application/pdf', $falseBlob->byteSize, 'orphaned', null, $nowStr, $nowStr,
                 'seller-a', 'test', 'f10-orphan-throw', $throwBlob->blobRef, $rThrow->id, $throwBlob->outputDigest, 'application/pdf', $throwBlob->byteSize, 'orphaned', null, $nowStr, $nowStr,
@@ -771,7 +772,7 @@ final class DocumentRenderTest extends DocumentsTestCase
 
         $nowStr = $clock->format('Y-m-d\TH:i:s.u\Z');
         $this->owner()->insert(
-            'INSERT INTO public.billium_document_render_blob (seller_ref, environment, upload_key, blob_ref, render_request_id, output_digest, content_type, byte_size, status, retention_pinned_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO '.BilliumSchema::current().'.billium_document_render_blob (seller_ref, environment, upload_key, blob_ref, render_request_id, output_digest, content_type, byte_size, status, retention_pinned_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             ['seller-a', 'test', 'f13-orphan', $blob->blobRef, $req->id, $blob->outputDigest, 'application/pdf', $blob->byteSize, 'orphaned', null, $nowStr, $nowStr],
         );
 
@@ -905,7 +906,7 @@ final class DocumentRenderTest extends DocumentsTestCase
         $nowStr = $clock->format('Y-m-d\TH:i:s.u\Z');
         $absentRef = 'blob-already-absent-in-storage';
         $this->owner()->insert(
-            'INSERT INTO public.billium_document_render_blob (seller_ref, environment, upload_key, blob_ref, render_request_id, output_digest, content_type, byte_size, status, retention_pinned_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO '.BilliumSchema::current().'.billium_document_render_blob (seller_ref, environment, upload_key, blob_ref, render_request_id, output_digest, content_type, byte_size, status, retention_pinned_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 'seller-a', 'test', 'abs-missing', $absentRef, $req->id, 'sha256:'.hash('sha256', 'absent'), 'application/pdf', 12, 'deleting', null, $nowStr, $nowStr,
                 'seller-a', 'test', 'abs-already-deleted', $alreadyDeletedBlob->blobRef, $req->id, $alreadyDeletedBlob->outputDigest, 'application/pdf', $alreadyDeletedBlob->byteSize, 'deleting', null, $nowStr, $nowStr,
@@ -991,7 +992,7 @@ final class DocumentRenderTest extends DocumentsTestCase
         ));
         $nowStr = $clock->format('Y-m-d\TH:i:s.u\Z');
         $this->owner()->insert(
-            'INSERT INTO public.billium_document_render_blob (seller_ref, environment, upload_key, blob_ref, render_request_id, output_digest, content_type, byte_size, status, retention_pinned_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO '.BilliumSchema::current().'.billium_document_render_blob (seller_ref, environment, upload_key, blob_ref, render_request_id, output_digest, content_type, byte_size, status, retention_pinned_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             ['seller-a', 'test', 'f14-orphan', $orphanBlob->blobRef, $req->id, $orphanBlob->outputDigest, 'application/pdf', $orphanBlob->byteSize, 'orphaned', null, $nowStr, $nowStr],
         );
 

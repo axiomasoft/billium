@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -14,9 +15,9 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
             -- Rating owns retained inputs and the insert-once booking map.
-            CREATE TABLE public.billium_rating_run (
+            CREATE TABLE __SCHEMA__.billium_rating_run (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
@@ -33,9 +34,9 @@ return new class extends PackmanMigration
                 UNIQUE (seller_ref,environment,id)
             );
 
-            CREATE TRIGGER billium_rating_run_immutable BEFORE UPDATE OR DELETE ON public.billium_rating_run FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_rating_run_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_rating_run FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_rating_rated_basis (
+            CREATE TABLE __SCHEMA__.billium_rating_rated_basis (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
@@ -53,7 +54,7 @@ return new class extends PackmanMigration
                 inputs_digest text NOT NULL, rated_digest text NOT NULL,
                 UNIQUE (seller_ref,environment,basis_ref),
                 UNIQUE (seller_ref,environment,id),
-                FOREIGN KEY (seller_ref,environment,run_id) REFERENCES public.billium_rating_run(seller_ref,environment,id),
+                FOREIGN KEY (seller_ref,environment,run_id) REFERENCES __SCHEMA__.billium_rating_run(seller_ref,environment,id),
                 CHECK (gross_minor::numeric=net_minor::numeric+tax_minor::numeric),
                 CHECK ((kind='original')=(correction_revision IS NULL)),
                 CHECK ((kind='original')=(predecessor_basis_ref IS NULL)),
@@ -62,14 +63,14 @@ return new class extends PackmanMigration
                 CHECK (kind<>'original' OR (net_minor>=0 AND tax_minor>=0 AND (charge_kind<>'charge' OR gross_minor>0)))
             );
 
-            CREATE UNIQUE INDEX billium_rating_basis_original_uq ON public.billium_rating_rated_basis(seller_ref,environment,occurrence_ref) WHERE kind='original';
+            CREATE UNIQUE INDEX billium_rating_basis_original_uq ON __SCHEMA__.billium_rating_rated_basis(seller_ref,environment,occurrence_ref) WHERE kind='original';
 
-            CREATE UNIQUE INDEX billium_rating_basis_correction_uq ON public.billium_rating_rated_basis(seller_ref,environment,occurrence_ref,correction_revision) WHERE kind='correction';
+            CREATE UNIQUE INDEX billium_rating_basis_correction_uq ON __SCHEMA__.billium_rating_rated_basis(seller_ref,environment,occurrence_ref,correction_revision) WHERE kind='correction';
 
-            CREATE TRIGGER billium_rating_basis_immutable BEFORE UPDATE OR DELETE ON public.billium_rating_rated_basis FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_rating_basis_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_rating_rated_basis FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_rating_rated_line (
-                basis_id bigint NOT NULL REFERENCES public.billium_rating_rated_basis(id),
+            CREATE TABLE __SCHEMA__.billium_rating_rated_line (
+                basis_id bigint NOT NULL REFERENCES __SCHEMA__.billium_rating_rated_basis(id),
                 line_no smallint NOT NULL CHECK (line_no>=1),
                 component_ref text NOT NULL,
                 metric_ref text NOT NULL, metric_version text NOT NULL,
@@ -92,26 +93,26 @@ return new class extends PackmanMigration
                 CHECK (gross_minor::numeric=net_minor::numeric+tax_minor::numeric)
             );
 
-            CREATE INDEX billium_rating_commitment_scope_idx ON public.billium_rating_rated_line(commitment_scope_digest,basis_id) WHERE commitment_scope_digest IS NOT NULL;
+            CREATE INDEX billium_rating_commitment_scope_idx ON __SCHEMA__.billium_rating_rated_line(commitment_scope_digest,basis_id) WHERE commitment_scope_digest IS NOT NULL;
 
-            CREATE TRIGGER billium_rating_line_immutable BEFORE UPDATE OR DELETE ON public.billium_rating_rated_line FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_rating_line_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_rating_rated_line FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_rating_booking (
+            CREATE TABLE __SCHEMA__.billium_rating_booking (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL, environment text NOT NULL,
                 basis_id bigint NOT NULL UNIQUE,
                 outcome text NOT NULL CHECK (outcome IN ('booked','no_charge')),
                 obligation_ref text NULL, obligation_basis_ref text NULL,
-                FOREIGN KEY (seller_ref,environment,basis_id) REFERENCES public.billium_rating_rated_basis(seller_ref,environment,id),
+                FOREIGN KEY (seller_ref,environment,basis_id) REFERENCES __SCHEMA__.billium_rating_rated_basis(seller_ref,environment,id),
                 CHECK ((outcome='booked')=(obligation_ref IS NOT NULL)),
                 CHECK ((outcome='booked')=(obligation_basis_ref IS NOT NULL))
             );
 
-            CREATE UNIQUE INDEX billium_rating_booking_obligation_uq ON public.billium_rating_booking(seller_ref,environment,obligation_basis_ref) WHERE obligation_basis_ref IS NOT NULL;
+            CREATE UNIQUE INDEX billium_rating_booking_obligation_uq ON __SCHEMA__.billium_rating_booking(seller_ref,environment,obligation_basis_ref) WHERE obligation_basis_ref IS NOT NULL;
 
-            CREATE TRIGGER billium_rating_booking_immutable BEFORE UPDATE OR DELETE ON public.billium_rating_booking FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_rating_booking_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_rating_booking FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_rating_source_frontier (
+            CREATE TABLE __SCHEMA__.billium_rating_source_frontier (
                 seller_ref text NOT NULL, environment text NOT NULL CHECK(environment IN ('test','live')),
                 frontier_key text COLLATE "C" NOT NULL,
                 occurrence_ref text NULL,
@@ -123,7 +124,7 @@ return new class extends PackmanMigration
                 CHECK ((row_version=0)=(head_basis_ref IS NULL))
             );
 
-            CREATE OR REPLACE FUNCTION public.billium_rating_frontier_guard() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_rating_frontier_guard() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
             BEGIN
                 IF TG_OP='DELETE' THEN RAISE EXCEPTION 'billium.rating.frontier_immutable' USING ERRCODE='55000'; END IF;
                 IF (NEW.seller_ref,NEW.environment,NEW.frontier_key,NEW.occurrence_ref) IS DISTINCT FROM (OLD.seller_ref,OLD.environment,OLD.frontier_key,OLD.occurrence_ref)
@@ -132,24 +133,24 @@ return new class extends PackmanMigration
                 THEN RAISE EXCEPTION 'billium.rating.frontier_cas_required' USING ERRCODE='55000'; END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_rating_frontier_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_rating_frontier_guard() FROM PUBLIC;
 
-            CREATE TRIGGER billium_rating_frontier_guard BEFORE UPDATE OR DELETE ON public.billium_rating_source_frontier FOR EACH ROW EXECUTE FUNCTION public.billium_rating_frontier_guard();
+            CREATE TRIGGER billium_rating_frontier_guard BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_rating_source_frontier FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_rating_frontier_guard();
 
-            CREATE TABLE public.billium_rating_event (
+            CREATE TABLE __SCHEMA__.billium_rating_event (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL, environment text NOT NULL,
                 basis_id bigint NOT NULL,
                 event_type text NOT NULL CHECK(event_type IN ('rating.basis.booked.v1','rating.basis.frozen.v1')),
                 payload jsonb NOT NULL CHECK(jsonb_typeof(payload)='object'),
-                FOREIGN KEY(seller_ref,environment,basis_id) REFERENCES public.billium_rating_rated_basis(seller_ref,environment,id),
+                FOREIGN KEY(seller_ref,environment,basis_id) REFERENCES __SCHEMA__.billium_rating_rated_basis(seller_ref,environment,id),
                 UNIQUE(basis_id,event_type)
             );
 
-            CREATE TRIGGER billium_rating_event_immutable BEFORE UPDATE OR DELETE ON public.billium_rating_event FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_rating_event_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_rating_event FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
             -- Rating-owned correction schema. Only the correction writer creates rows; a rating run never does.
-            CREATE TABLE public.billium_rating_correction (
+            CREATE TABLE __SCHEMA__.billium_rating_correction (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL, environment text NOT NULL,
                 correction_ref text NOT NULL,
@@ -163,7 +164,7 @@ return new class extends PackmanMigration
                 reason_code text NOT NULL,
                 delta_net_minor bigint NOT NULL, delta_tax_minor bigint NOT NULL, delta_gross_minor bigint NOT NULL,
                 outcome text NOT NULL CHECK(outcome IN ('obligation','credit_note','none')),
-                FOREIGN KEY(seller_ref,environment,basis_id) REFERENCES public.billium_rating_rated_basis(seller_ref,environment,id),
+                FOREIGN KEY(seller_ref,environment,basis_id) REFERENCES __SCHEMA__.billium_rating_rated_basis(seller_ref,environment,id),
                 UNIQUE(seller_ref,environment,correction_ref),
                 UNIQUE(seller_ref,environment,parent_occurrence_ref,correction_revision),
                 UNIQUE(seller_ref,environment,parent_occurrence_ref,source_frontier_digest),
@@ -173,28 +174,28 @@ return new class extends PackmanMigration
                 CHECK((outcome='none')=(delta_gross_minor=0))
             );
 
-            CREATE TRIGGER billium_rating_correction_immutable BEFORE UPDATE OR DELETE ON public.billium_rating_correction FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_rating_correction_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_rating_correction FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_rating_correction_booking (
-                correction_id bigint PRIMARY KEY REFERENCES public.billium_rating_correction(id),
+            CREATE TABLE __SCHEMA__.billium_rating_correction_booking (
+                correction_id bigint PRIMARY KEY REFERENCES __SCHEMA__.billium_rating_correction(id),
                 obligation_ref text NULL, credit_note_ref text NULL,
                 release_policy text NULL CHECK(release_policy IN ('open_only','reverse_allocations')),
                 CHECK(NOT(obligation_ref IS NOT NULL AND credit_note_ref IS NOT NULL)),
                 CHECK((credit_note_ref IS NULL)=(release_policy IS NULL))
             );
 
-            CREATE TRIGGER billium_rating_correction_booking_immutable BEFORE UPDATE OR DELETE ON public.billium_rating_correction_booking FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
-            SQL);
+            CREATE TRIGGER billium_rating_correction_booking_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_rating_correction_booking FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_rating_run');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_rating_rated_basis');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_rating_rated_line');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_rating_booking');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_rating_source_frontier');
-        RuntimeGrants::grant('UPDATE (head_basis_ref, head_digest, correction_head_revision, row_version)', 'public.billium_rating_source_frontier');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_rating_event');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_rating_correction');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_rating_correction_booking');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_run');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_rated_basis');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_rated_line');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_booking');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_source_frontier');
+        RuntimeGrants::grant('UPDATE (head_basis_ref, head_digest, correction_head_revision, row_version)', 'billium_rating_source_frontier');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_event');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_correction');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_correction_booking');
     }
 
     public function down(): never

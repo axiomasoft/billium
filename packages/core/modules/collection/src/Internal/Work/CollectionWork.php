@@ -13,6 +13,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runtime\FinancialMode;
@@ -59,7 +60,7 @@ final readonly class CollectionWork
                 throw new ProblemException(ProblemCode::RecoveryRequired, 'Collection worker epoch changed before claim');
             }
             $db = $this->databases->connection($ctx->connectionName());
-            $selected = $db->select('SELECT lock_key FROM public.billium_collection_select_work(?, ?, ?, ?, ?, ?, ?, ?)', [
+            $selected = $db->select('SELECT lock_key FROM '.BilliumSchema::current().'.billium_collection_select_work(?, ?, ?, ?, ?, ?, ?, ?)', [
                 $scope->installationRef, $scope->sellerRef, $scope->environment, $scope->intentOwnerNamespace, $scope->sourceAuthority,
                 $mode === FinancialMode::Recovery, $parkedStepId, $limit,
             ]);

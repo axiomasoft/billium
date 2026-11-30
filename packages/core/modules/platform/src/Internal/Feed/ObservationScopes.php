@@ -10,6 +10,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\Rows;
 use Illuminate\Database\Connection;
 use LogicException;
@@ -42,11 +43,11 @@ final class ObservationScopes
                 || $ctx->spec()->financialScope->sellerRef !== $caller->sellerRef || $ctx->spec()->financialScope->environment !== $caller->environment) {
                 throw new ProblemException(ProblemCode::AuthDenied, 'Observation provenance differs from the admitted tuple');
             }
-            $db->insert(<<<'SQL'
-                INSERT INTO public.billium_feed_observation_root_scope(root_key, channel, installation_ref, seller_ref, environment, source_authority,
+            $db->insert(BilliumSchema::sql(<<<'SQL'
+                INSERT INTO {schema}.billium_feed_observation_root_scope(root_key, channel, installation_ref, seller_ref, environment, source_authority,
                     provider_account_ref, root_operation_ref, intent_owner_namespace, first_source_lineage, first_partition_ref, first_proof_digest)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (root_key) DO NOTHING
-                SQL, [$key, $channel, $caller->installationRef, $caller->sellerRef, $caller->environment, $source, $account, $root, $owner, $lineage, $partition, $proof]);
+                SQL), [$key, $channel, $caller->installationRef, $caller->sellerRef, $caller->environment, $source, $account, $root, $owner, $lineage, $partition, $proof]);
         }
         $row = $db->table('billium_feed_observation_root_scope')->where('root_key', $key)->first();
         if ($row !== null && ([$row->channel, $row->installation_ref, $row->seller_ref, $row->environment, $row->source_authority,
@@ -70,7 +71,7 @@ final class ObservationScopes
             throw new LogicException('Unknown observation scope target');
         }
         if ($root !== null) {
-            $db->insert("INSERT INTO public.billium_feed_observation_scope_link(scope_id,{$column},proof_digest) VALUES (?,?,?) ON CONFLICT ({$column}) DO NOTHING",
+            $db->insert('INSERT INTO '.BilliumSchema::current().".billium_feed_observation_scope_link(scope_id,{$column},proof_digest) VALUES (?,?,?) ON CONFLICT ({$column}) DO NOTHING",
                 [$root->id, $id, $proof]);
         }
         if (self::binding($db, $column, $id)?->id !== $root?->id) {

@@ -6,6 +6,7 @@ namespace Billium\Platform\Internal\Migration;
 
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Contracts\Migration\AuthorityRouter;
 use Billium\Platform\Data\Migration\ExecutionRoute;
 use Billium\Platform\Data\Migration\IntentBinding;
@@ -92,7 +93,7 @@ final readonly class DatabaseAuthorityRouter implements AuthorityRouter
     private function lockRoute(RoutingScope $scope): ?stdClass
     {
         $row = $this->db->selectOne(
-            'UPDATE public.billium_authority_route SET routing_epoch = routing_epoch WHERE scope_key = ? RETURNING *',
+            'UPDATE '.BilliumSchema::current().'.billium_authority_route SET routing_epoch = routing_epoch WHERE scope_key = ? RETURNING *',
             [$scope->key()],
             false,
         );
@@ -143,12 +144,12 @@ final readonly class DatabaseAuthorityRouter implements AuthorityRouter
 
     private function routes(RoutingScope $scope): Builder
     {
-        return $this->db->table('public.billium_authority_route')->useWritePdo()->where('scope_key', $scope->key());
+        return $this->db->table(BilliumSchema::current().'.billium_authority_route')->useWritePdo()->where('scope_key', $scope->key());
     }
 
     private function intents(RoutingScope $scope): Builder
     {
-        return $this->db->table('public.billium_intent_binding')->useWritePdo()->where('scope_key', $scope->key());
+        return $this->db->table(BilliumSchema::current().'.billium_intent_binding')->useWritePdo()->where('scope_key', $scope->key());
     }
 
     private function route(?stdClass $row): ExecutionRoute

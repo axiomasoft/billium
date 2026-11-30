@@ -6,6 +6,7 @@ namespace Billium\Ledger\Tests\Schema;
 
 use Billium\Contracts\Data\Currency;
 use Billium\Contracts\Data\Money;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\TestEnvironment;
 use Billium\Ledger\Contracts\Ledger;
 use Billium\Ledger\Data\Credits\RecordCustomerCredit;
@@ -79,7 +80,7 @@ abstract class LedgerTestCase extends PlatformTestCase
     protected function routine(string $name, array $arguments, ?PDO $pdo = null): array
     {
         $pdo ??= TestEnvironment::pdo();
-        $statement = $pdo->prepare('SELECT public.billium_'.$name.'('.implode(',', array_fill(0, count($arguments), '?')).')');
+        $statement = $pdo->prepare('SELECT '.BilliumSchema::current().'.billium_'.$name.'('.implode(',', array_fill(0, count($arguments), '?')).')');
         $statement->execute($arguments);
         $data = json_decode(self::text($statement->fetchColumn()), true, 64, JSON_THROW_ON_ERROR);
 

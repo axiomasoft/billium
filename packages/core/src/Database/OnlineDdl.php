@@ -21,7 +21,7 @@ use RuntimeException;
 final readonly class OnlineDdl
 {
     /**
-     * Creates `public.<indexName>` with `$createSql` and returns once `pg_index.indisvalid` is true.
+     * Creates `<schema>.<indexName>` with `$createSql` and returns once `pg_index.indisvalid` is true.
      *
      * `$createSql` must be a `CREATE [UNIQUE] INDEX CONCURRENTLY` statement for `$indexName`. Each attempt
      * runs under `lock_timeout = $lockTimeoutMs`; a lock timeout (SQLSTATE 55P03) is retried with jittered
@@ -38,6 +38,7 @@ final readonly class OnlineDdl
         string $createSql,
         int $lockTimeoutMs = 2000,
         int $maxRetries = 5,
+        ?string $schema = null,
     ): void {
         if ($db->transactionLevel() !== 0) {
             throw new LogicException('OnlineDdl::createIndexConcurrently() must run outside a transaction ($withinTransaction = false).');
@@ -45,25 +46,27 @@ final readonly class OnlineDdl
         if (preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/', $indexName) !== 1) {
             throw new LogicException('Invalid index identifier.');
         }
-        if (preg_match('/^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?'.$indexName.'\s+ON\s/i', $createSql) !== 1) {
+        $targetSchema = BilliumSchema::assertValid($schema ?? BilliumSchema::current());
+        $schemaPattern = preg_quote($targetSchema, '/');
+        if (preg_match('/^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?"?'.$indexName.'"?\s+ON\s+(?:"?'.$schemaPattern.'"?\.)?"?[a-zA-Z_][a-zA-Z0-9_]*"?(?:\s|\(|$)/i', $createSql) !== 1) {
             throw new LogicException("OnlineDdl::createIndexConcurrently() needs a CREATE INDEX CONCURRENTLY statement for {$indexName}.");
         }
 
         $attempts = max(1, $maxRetries);
         $previousLockTimeout = self::currentLockTimeout($db);
         for ($attempt = 1; $attempt <= $attempts; $attempt++) {
-            $status = self::indexStatus($db, $indexName);
+            $status = self::indexStatus($db, $indexName, $targetSchema);
             if ($status === true) {
                 return;
             }
             if ($status === false) {
-                $db->statement('DROP INDEX CONCURRENTLY IF EXISTS public.'.$indexName);
+                $db->statement('DROP INDEX CONCURRENTLY IF EXISTS '.BilliumSchema::quoteQualified($indexName, $targetSchema));
             }
 
             try {
                 $db->select("SELECT set_config('lock_timeout', ?, false)", [max(100, $lockTimeoutMs).'ms'], false);
                 $db->statement($createSql);
-                if (self::indexStatus($db, $indexName) === true) {
+                if (self::indexStatus($db, $indexName, $targetSchema) === true) {
                     return;
                 }
             } catch (QueryException $e) {
@@ -77,7 +80,7 @@ final readonly class OnlineDdl
             }
         }
 
-        if (self::indexStatus($db, $indexName) !== true) {
+        if (self::indexStatus($db, $indexName, $targetSchema) !== true) {
             throw new RuntimeException("Index {$indexName} failed to reach pg_index.indisvalid = true.");
         }
     }
@@ -89,16 +92,16 @@ final readonly class OnlineDdl
         return is_string($value) ? $value : '0';
     }
 
-    private static function indexStatus(Connection $db, string $indexName): ?bool
+    private static function indexStatus(Connection $db, string $indexName, string $schema): ?bool
     {
         $row = $db->selectOne(<<<'SQL'
             SELECT i.indisvalid
             FROM pg_index i
             JOIN pg_class c ON c.oid = i.indexrelid
             JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname = 'public'
+            WHERE n.nspname = ?
               AND c.relname = ?
-            SQL, [$indexName], false);
+            SQL, [$schema, $indexName], false);
 
         if ($row === null) {
             return null;

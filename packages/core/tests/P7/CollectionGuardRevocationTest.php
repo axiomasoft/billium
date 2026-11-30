@@ -12,6 +12,7 @@ use Billium\Collection\Enums\TombstoneKind;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\P7\Support\CollectionAdmissionScenario as Scenario;
 use Billium\Core\Tests\P7\Support\ExecutableCollectionTestCase;
 use Billium\Core\Tests\Support\FixedSessionAdmission;
@@ -212,7 +213,7 @@ final class CollectionGuardRevocationTest extends ExecutableCollectionTestCase
         $this->dunningCaseService()->authorizeCollection(Scenario::command());
         $this->application()->make(RootPaymentCommands::class)->admit(Fixture::scope(), $this->commandFromOutbox())->orThrow();
         $owner = $this->owner();
-        $owner->unprepared("CREATE FUNCTION public.billium_test_p73_refuse() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'");
+        $owner->unprepared('CREATE FUNCTION '.BilliumSchema::current().".billium_test_p73_refuse() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'");
         $owner->unprepared("CREATE TRIGGER billium_test_p73_refuse BEFORE UPDATE ON billium_execution_attempt FOR EACH ROW WHEN (OLD.state='admitted' AND NEW.state='dispatching') EXECUTE FUNCTION billium_test_p73_refuse()");
         try {
             $this->assertRefused(ProblemCode::RecoveryRequired, fn () => $this->dispatch());
@@ -222,7 +223,7 @@ final class CollectionGuardRevocationTest extends ExecutableCollectionTestCase
             self::assertSame(0, UnknownResultTest::events($this->journal, 'provider.call'));
         } finally {
             $owner->unprepared('DROP TRIGGER billium_test_p73_refuse ON billium_execution_attempt');
-            $owner->unprepared('DROP FUNCTION public.billium_test_p73_refuse()');
+            $owner->unprepared('DROP FUNCTION '.BilliumSchema::current().'.billium_test_p73_refuse()');
         }
     }
 

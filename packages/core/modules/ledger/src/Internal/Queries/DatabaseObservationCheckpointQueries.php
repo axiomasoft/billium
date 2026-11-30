@@ -9,6 +9,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Ledger\Contracts\ObservationCheckpointQueries;
 use Billium\Ledger\Data\Allocations\AllocationReceipt;
 use Billium\Ledger\Data\Allocations\ObservationCheckpoint;
@@ -41,12 +42,12 @@ final readonly class DatabaseObservationCheckpointQueries implements Observation
 
             $bindingKey = ObservationOwnership::bindingKey('o');
             $root = $observation->originalPaymentRef ?? $observation->operationRef;
-            $revision = $db->selectOne(<<<SQL
+            $revision = $db->selectOne(BilliumSchema::sql(<<<SQL
                 SELECT o.id AS observed_id, r.material_digest
-                FROM public.billium_observed_payment o
-                JOIN public.billium_observed_payment_revision r ON
+                FROM {schema}.billium_observed_payment o
+                JOIN {schema}.billium_observed_payment_revision r ON
                     (r.installation_ref,r.seller_ref,r.environment,r.observed_payment_id) = (o.installation_ref,o.seller_ref,o.environment,o.id)
-                JOIN public.billium_observation_owner_binding b ON
+                JOIN {schema}.billium_observation_owner_binding b ON
                     b.operation_key = {$bindingKey}
                 WHERE (o.installation_ref,o.seller_ref,o.environment,o.source_authority,o.operation_ref,o.provider_account_ref,o.kind)
                     = (?,?,?,?,?,?,?)
@@ -55,7 +56,7 @@ final readonly class DatabaseObservationCheckpointQueries implements Observation
                   AND b.intent_owner_namespace = ? AND b.root_operation_ref = ?
                   AND r.revision = ? AND r.payload->>'contentDigest' = ? AND r.payload->>'eventId' = ?
                   AND r.payload->>'sourceLineage' = ? AND r.payload->>'partitionRef' = ?
-                SQL, [$caller->installationRef, $caller->sellerRef, $caller->environment, $source, $observation->operationRef,
+                SQL), [$caller->installationRef, $caller->sellerRef, $caller->environment, $source, $observation->operationRef,
                 $observation->providerAccountRef, $observation->operationKind, $owner, $root, $observation->operationRevision,
                 $observation->contentDigest, $observation->eventId, $observation->sourceLineage, $observation->partitionRef]);
             if (! $revision instanceof stdClass) {

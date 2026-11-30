@@ -8,6 +8,7 @@ use Billium\Contracts\Contracts\Codec;
 use Billium\Contracts\Data\Envelopes\MetricVersion;
 use Billium\Contracts\Data\Envelopes\UsageFactV2;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Usage\Data\FactRevision;
 use Billium\Usage\Data\WindowSelector;
 use Billium\Usage\Internal\Canonical\CanonicalJson;
@@ -97,13 +98,13 @@ final readonly class DatabaseEffectiveFactSource implements EffectiveFactSource
         // A LEFT JOIN retains the metric/policy row for validation even when no facts exist.
         // Every revision is projected by this ONE READ COMMITTED statement; filtering revisions is done afterward.
         $rows = $this->databases->connection($connectionName)->select(
-            query: "SELECT f.*,m.body AS metric_body,p.semantics,p.gauge_policy,p.quantity_scale,
+            query: 'SELECT f.*,m.body AS metric_body,p.semantics,p.gauge_policy,p.quantity_scale,
                     p.identity_key_version,p.identity_namespace,p.cross_source_identity_policy,c.required_sources
-                FROM public.billium_usage_metric m
-                JOIN public.billium_usage_aggregation_policy p USING (seller_ref,environment,metric_ref,metric_version)
-                JOIN public.billium_usage_source_finality_contract c ON c.seller_ref=p.seller_ref AND c.environment=p.environment
+                FROM '.BilliumSchema::current().'.billium_usage_metric m
+                JOIN '.BilliumSchema::current().'.billium_usage_aggregation_policy p USING (seller_ref,environment,metric_ref,metric_version)
+                JOIN '.BilliumSchema::current().'.billium_usage_source_finality_contract c ON c.seller_ref=p.seller_ref AND c.environment=p.environment
                     AND c.contract_ref=p.finality_contract_ref AND c.version=p.finality_contract_version
-                LEFT JOIN public.billium_usage_fact f ON f.seller_ref=m.seller_ref AND f.environment=m.environment
+                LEFT JOIN '.BilliumSchema::current().".billium_usage_fact f ON f.seller_ref=m.seller_ref AND f.environment=m.environment
                     AND f.metric_ref=m.metric_ref AND f.metric_version=m.metric_version AND {$where}
                 WHERE m.seller_ref=? AND m.environment=? AND m.metric_ref=? AND m.metric_version=?",
             bindings: [...$bindings, $window->sellerRef, $window->environment, $window->metricRef, $window->metricVersion],

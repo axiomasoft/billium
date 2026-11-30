@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Core\Tests\Drill;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Database\OnlineDdl;
 use Billium\Platform\Tests\PlatformTestCase;
 use LogicException;
@@ -19,7 +20,7 @@ final class InterruptedOnlineIndexUpgradeTest extends PlatformTestCase
 
         $owner->statement('DROP INDEX CONCURRENTLY IF EXISTS public.'.$indexName);
         // Simulate an interrupted CREATE INDEX CONCURRENTLY that left an INVALID index behind
-        $owner->statement('CREATE INDEX '.$indexName.' ON public.billium_feed_command_lease (seller_ref, environment)');
+        $owner->statement('CREATE INDEX '.$indexName.' ON '.BilliumSchema::current().'.billium_feed_command_lease (seller_ref, environment)');
         $owner->update(<<<'SQL'
             UPDATE pg_index
             SET indisvalid = false
@@ -43,7 +44,7 @@ final class InterruptedOnlineIndexUpgradeTest extends PlatformTestCase
         OnlineDdl::createIndexConcurrently(
             $owner,
             $indexName,
-            'CREATE INDEX CONCURRENTLY IF NOT EXISTS '.$indexName.' ON public.billium_feed_command_lease (seller_ref, environment)',
+            'CREATE INDEX CONCURRENTLY IF NOT EXISTS '.$indexName.' ON '.BilliumSchema::current().'.billium_feed_command_lease (seller_ref, environment)',
         );
 
         $after = $owner->scalar(<<<'SQL'
@@ -69,7 +70,7 @@ final class InterruptedOnlineIndexUpgradeTest extends PlatformTestCase
             OnlineDdl::createIndexConcurrently(
                 $owner,
                 $indexName,
-                'CREATE INDEX CONCURRENTLY '.$indexName.' ON public.billium_feed_command_lease (environment)',
+                'CREATE INDEX CONCURRENTLY '.$indexName.' ON '.BilliumSchema::current().'.billium_feed_command_lease (environment)',
                 lockTimeoutMs: 500,
             );
 
@@ -87,7 +88,7 @@ final class InterruptedOnlineIndexUpgradeTest extends PlatformTestCase
         OnlineDdl::createIndexConcurrently(
             self::connection('billium_owner'),
             'idx_billium_drill_blocking_test',
-            'CREATE INDEX idx_billium_drill_blocking_test ON public.billium_feed_command_lease (environment)',
+            'CREATE INDEX idx_billium_drill_blocking_test ON '.BilliumSchema::current().'.billium_feed_command_lease (environment)',
         );
     }
 }

@@ -28,6 +28,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runner\LockScope;
@@ -212,8 +213,8 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
 
                 $now = RowCast::formatUtc(new DateTimeImmutable('now', new DateTimeZone('UTC')));
                 $inserted = $db->selectOne(
-                    <<<'SQL'
-                    INSERT INTO public.billium_collection_dunning_policy (
+                    BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_collection_dunning_policy (
                         seller_ref, environment, policy_ref, policy_version,
                         allowed_channels, ordered_steps,
                         max_business_decline_attempts, max_delivery_retries,
@@ -232,7 +233,7 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
                     )
                     ON CONFLICT (seller_ref, environment, policy_ref, policy_version) DO NOTHING
                     RETURNING id
-                    SQL,
+                    SQL),
                     [
                         $caller->sellerRef,
                         $caller->environment,
@@ -387,8 +388,8 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
                 $db->beginTransaction();
                 try {
                     $inserted = $db->selectOne(
-                        <<<'SQL'
-                        INSERT INTO public.billium_collection_recurring_owner (
+                        BilliumSchema::sql(<<<'SQL'
+                        INSERT INTO {schema}.billium_collection_recurring_owner (
                             seller_ref, environment, agreement_ref, component_ref,
                             owner_mode, owner_ref, owner_revision, status, retired_reason,
                             config_digest, recorded_at, updated_at
@@ -399,7 +400,7 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
                         )
                         ON CONFLICT (seller_ref, environment, component_ref) WHERE status = 'active' DO NOTHING
                         RETURNING id
-                        SQL,
+                        SQL),
                         [
                             $caller->sellerRef,
                             $caller->environment,

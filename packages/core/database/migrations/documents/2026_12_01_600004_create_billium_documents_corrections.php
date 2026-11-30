@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -13,16 +14,16 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
-            CREATE TABLE public.billium_document_correction (
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
+            CREATE TABLE __SCHEMA__.billium_document_correction (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
                 correction_ref text NOT NULL,
                 correction_kind text NOT NULL CHECK (correction_kind IN ('credit_note','document_correction','void_reissue','write_off')),
-                original_legal_document_id bigint NOT NULL REFERENCES public.billium_document_legal(id),
+                original_legal_document_id bigint NOT NULL REFERENCES __SCHEMA__.billium_document_legal(id),
                 original_legal_document_ref text NOT NULL,
-                resulting_legal_document_id bigint NULL REFERENCES public.billium_document_legal(id),
+                resulting_legal_document_id bigint NULL REFERENCES __SCHEMA__.billium_document_legal(id),
                 resulting_legal_document_ref text NULL,
                 ledger_credit_note_ref text NULL,
                 ledger_obligation_ref text NULL,
@@ -44,15 +45,15 @@ return new class extends PackmanMigration
             );
 
             CREATE TRIGGER billium_document_correction_immutable
-                BEFORE UPDATE OR DELETE ON public.billium_document_correction
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_document_correction
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_document_credit_note_line (
+            CREATE TABLE __SCHEMA__.billium_document_credit_note_line (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
-                credit_note_id bigint NOT NULL REFERENCES public.billium_document_correction(id),
-                original_legal_document_id bigint NOT NULL REFERENCES public.billium_document_legal(id),
+                credit_note_id bigint NOT NULL REFERENCES __SCHEMA__.billium_document_correction(id),
+                original_legal_document_id bigint NOT NULL REFERENCES __SCHEMA__.billium_document_legal(id),
                 original_invoice_line_id text NOT NULL,
                 original_obligation_ref text NOT NULL,
                 original_component_ref text NOT NULL,
@@ -74,20 +75,20 @@ return new class extends PackmanMigration
             );
 
             CREATE TRIGGER billium_document_credit_note_line_immutable
-                BEFORE UPDATE OR DELETE ON public.billium_document_credit_note_line
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_document_credit_note_line
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE OR REPLACE FUNCTION public.billium_documents_check_credit_note_sums()
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_documents_check_credit_note_sums()
             RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             DECLARE
-                v_corr public.billium_document_correction;
+                v_corr __SCHEMA__.billium_document_correction;
                 v_sum_net bigint;
                 v_sum_tax bigint;
                 v_sum_gross bigint;
                 v_cum_net bigint;
                 v_cum_tax bigint;
                 v_cum_gross bigint;
-                v_orig public.billium_document_legal;
+                v_orig __SCHEMA__.billium_document_legal;
             BEGIN
                 IF TG_TABLE_NAME = 'billium_document_correction' THEN
                     IF NEW.correction_kind <> 'credit_note' THEN
@@ -95,7 +96,7 @@ return new class extends PackmanMigration
                     END IF;
                     SELECT COALESCE(SUM(net_minor), 0)::bigint, COALESCE(SUM(tax_minor), 0)::bigint, COALESCE(SUM(gross_minor), 0)::bigint
                       INTO v_sum_net, v_sum_tax, v_sum_gross
-                      FROM public.billium_document_credit_note_line
+                      FROM __SCHEMA__.billium_document_credit_note_line
                      WHERE credit_note_id = NEW.id;
                     IF v_sum_gross <= 0 OR v_sum_net <> NEW.net_minor OR v_sum_tax <> NEW.tax_minor OR v_sum_gross <> NEW.gross_minor THEN
                         RAISE EXCEPTION 'credit note line totals must equal header totals' USING ERRCODE = '23514';
@@ -103,18 +104,18 @@ return new class extends PackmanMigration
                     RETURN NULL;
                 END IF;
 
-                SELECT * INTO v_corr FROM public.billium_document_correction WHERE id = NEW.credit_note_id;
+                SELECT * INTO v_corr FROM __SCHEMA__.billium_document_correction WHERE id = NEW.credit_note_id;
                 IF NOT FOUND THEN
                     RAISE EXCEPTION 'credit note header missing' USING ERRCODE = '23514';
                 END IF;
-                SELECT * INTO v_orig FROM public.billium_document_legal WHERE id = NEW.original_legal_document_id;
+                SELECT * INTO v_orig FROM __SCHEMA__.billium_document_legal WHERE id = NEW.original_legal_document_id;
                 IF NOT FOUND OR v_corr.seller_ref <> NEW.seller_ref OR v_corr.environment <> NEW.environment OR v_orig.seller_ref <> NEW.seller_ref OR v_orig.environment <> NEW.environment THEN
                     RAISE EXCEPTION 'credit note line scope mismatch with correction/original document' USING ERRCODE = '23514';
                 END IF;
 
                 SELECT COALESCE(SUM(net_minor), 0)::bigint, COALESCE(SUM(tax_minor), 0)::bigint, COALESCE(SUM(gross_minor), 0)::bigint
                   INTO v_cum_net, v_cum_tax, v_cum_gross
-                  FROM public.billium_document_credit_note_line
+                  FROM __SCHEMA__.billium_document_credit_note_line
                  WHERE seller_ref = NEW.seller_ref
                    AND environment = NEW.environment
                    AND original_legal_document_id = NEW.original_legal_document_id
@@ -128,24 +129,24 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NULL;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_documents_check_credit_note_sums() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_documents_check_credit_note_sums() FROM PUBLIC;
 
             CREATE CONSTRAINT TRIGGER billium_document_correction_sums_trg
-                AFTER INSERT ON public.billium_document_correction
-                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.billium_documents_check_credit_note_sums();
+                AFTER INSERT ON __SCHEMA__.billium_document_correction
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_documents_check_credit_note_sums();
 
             CREATE CONSTRAINT TRIGGER billium_document_credit_note_line_sums_trg
-                AFTER INSERT ON public.billium_document_credit_note_line
-                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.billium_documents_check_credit_note_sums();
+                AFTER INSERT ON __SCHEMA__.billium_document_credit_note_line
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_documents_check_credit_note_sums();
 
             -- A document correction sums the prior credit note lines of its original invoice before it caps the new credit.
             -- Without an index that read walked every credit note line of the seller inside the correction transaction.
             CREATE INDEX billium_document_credit_note_line_original_idx
-                ON public.billium_document_credit_note_line (seller_ref, environment, original_legal_document_id);
-            SQL);
+                ON __SCHEMA__.billium_document_credit_note_line (seller_ref, environment, original_legal_document_id);
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_document_correction');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_document_credit_note_line');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_document_correction');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_document_credit_note_line');
     }
 
     public function down(): never

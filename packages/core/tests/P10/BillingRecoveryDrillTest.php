@@ -14,6 +14,7 @@ use Billium\Core\Contracts\Runtime\FinancialAuthorityEvidence;
 use Billium\Core\Contracts\Runtime\FinancialSessionAdmission;
 use Billium\Core\Data\Runner\Receipt;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\Drill\ExecutionRestoreTest;
@@ -424,10 +425,10 @@ final class BillingRecoveryDrillTest extends ExecutionTestCase
             self::assertTrue($ledger->allocate($firstAlloc)->orThrow()->accepted);
 
             // 1. Expand phase: additive nullable column + NOT VALID check constraint; immutable amount_minor remains guarded.
-            $owner->unprepared(<<<'SQL'
+            $owner->unprepared(BilliumSchema::sql(<<<'SQL'
                 ALTER TABLE billium_allocation ADD COLUMN IF NOT EXISTS p105_drill_note text;
                 ALTER TABLE billium_allocation ADD CONSTRAINT billium_p105_note_len CHECK (p105_drill_note IS NULL OR length(p105_drill_note) <= 64) NOT VALID;
-                CREATE OR REPLACE FUNCTION public.billium_p105_allocation_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+                CREATE OR REPLACE FUNCTION {schema}.billium_p105_allocation_guard() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN
                     IF TG_OP = 'UPDATE' AND (to_jsonb(OLD) - 'p105_drill_note') = (to_jsonb(NEW) - 'p105_drill_note') THEN
                         RETURN NEW;
@@ -437,8 +438,8 @@ final class BillingRecoveryDrillTest extends ExecutionTestCase
                 $$;
                 DROP TRIGGER IF EXISTS billium_allocation_append_only ON billium_allocation;
                 CREATE TRIGGER billium_allocation_append_only BEFORE UPDATE OR DELETE ON billium_allocation
-                    FOR EACH ROW EXECUTE FUNCTION public.billium_p105_allocation_guard();
-                SQL);
+                    FOR EACH ROW EXECUTE FUNCTION {schema}.billium_p105_allocation_guard();
+                SQL));
             $expanded = true;
             self::assertFalse($this->value("SELECT convalidated FROM pg_constraint WHERE conname='billium_p105_note_len'"));
 
@@ -503,14 +504,14 @@ final class BillingRecoveryDrillTest extends ExecutionTestCase
                     SQL);
             }
             if ($expanded) {
-                $owner->unprepared(<<<'SQL'
+                $owner->unprepared(BilliumSchema::sql(<<<'SQL'
                     DROP TRIGGER IF EXISTS billium_allocation_append_only ON billium_allocation;
                     CREATE TRIGGER billium_allocation_append_only BEFORE UPDATE OR DELETE ON billium_allocation
-                        FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
-                    DROP FUNCTION IF EXISTS public.billium_p105_allocation_guard();
+                        FOR EACH ROW EXECUTE FUNCTION {schema}.billium_append_only();
+                    DROP FUNCTION IF EXISTS {schema}.billium_p105_allocation_guard();
                     ALTER TABLE billium_allocation DROP CONSTRAINT IF EXISTS billium_p105_note_len;
                     ALTER TABLE billium_allocation DROP COLUMN IF EXISTS p105_drill_note;
-                    SQL);
+                    SQL));
             }
             foreach (glob($path.'*') ?: [] as $file) {
                 unlink($file);

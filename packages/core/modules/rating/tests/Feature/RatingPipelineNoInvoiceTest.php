@@ -6,6 +6,7 @@ namespace Billium\Rating\Tests\Feature;
 
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Configuration\BilliumOptions;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Exceptions\Modules\ModuleAdmissionRefused;
 use Billium\Core\Tests\Support\UsesFreshProfileDatabase;
 use Billium\Rating\Contracts\PriceVersionStore;
@@ -119,7 +120,7 @@ final class RatingPipelineNoInvoiceTest extends RatingTestCase
         foreach (['billium_invoice', 'billium_payment'] as $table) {
             self::assertSame(0, $this->rows($table));
         }
-        self::assertNull($this->value("SELECT to_regclass('public.billium_execution_operation')::text"));
+        self::assertNull($this->value("SELECT to_regclass('".BilliumSchema::current().".billium_execution_operation')::text"));
     }
 
     public function test_disabled_ledger_freezes_only_then_posts_the_same_basis_once(): void

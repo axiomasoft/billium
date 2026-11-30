@@ -9,6 +9,7 @@ use Billium\Contracts\Data\Envelopes\FeedBootstrapRequest;
 use Billium\Contracts\Data\Envelopes\UsageFactV2;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Contracts\Feed\EventFeed;
 use Billium\Platform\Data\Feed\FeedScope;
 use Billium\Platform\Internal\Installation\Rows;
@@ -28,11 +29,11 @@ final class SellerScopedRlsTest extends UsageTestCase
     public function test_optional_seller_scoped_rls_isolates_all_table_classes_without_tenant_id(): void
     {
         $owner = self::connection('billium_owner');
-        $owner->unprepared(<<<'SQL'
-            DROP POLICY IF EXISTS billium_feed_command_lease_seller_scope ON public.billium_feed_command_lease;
-            ALTER TABLE public.billium_feed_command_lease ENABLE ROW LEVEL SECURITY;
-            ALTER TABLE public.billium_feed_command_lease FORCE ROW LEVEL SECURITY;
-            CREATE POLICY billium_feed_command_lease_seller_scope ON public.billium_feed_command_lease
+        $owner->unprepared(BilliumSchema::sql(<<<'SQL'
+            DROP POLICY IF EXISTS billium_feed_command_lease_seller_scope ON {schema}.billium_feed_command_lease;
+            ALTER TABLE {schema}.billium_feed_command_lease ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE {schema}.billium_feed_command_lease FORCE ROW LEVEL SECURITY;
+            CREATE POLICY billium_feed_command_lease_seller_scope ON {schema}.billium_feed_command_lease
                 USING (
                     installation_ref = nullif(current_setting('billium.installation_ref', true), '')
                     AND seller_ref   = nullif(current_setting('billium.seller_ref', true), '')
@@ -44,10 +45,10 @@ final class SellerScopedRlsTest extends UsageTestCase
                     AND environment  = nullif(current_setting('billium.environment', true), '')
                 );
 
-            DROP POLICY IF EXISTS billium_usage_metric_seller_scope ON public.billium_usage_metric;
-            ALTER TABLE public.billium_usage_metric ENABLE ROW LEVEL SECURITY;
-            ALTER TABLE public.billium_usage_metric FORCE ROW LEVEL SECURITY;
-            CREATE POLICY billium_usage_metric_seller_scope ON public.billium_usage_metric
+            DROP POLICY IF EXISTS billium_usage_metric_seller_scope ON {schema}.billium_usage_metric;
+            ALTER TABLE {schema}.billium_usage_metric ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE {schema}.billium_usage_metric FORCE ROW LEVEL SECURITY;
+            CREATE POLICY billium_usage_metric_seller_scope ON {schema}.billium_usage_metric
                 USING (
                     seller_ref      = nullif(current_setting('billium.seller_ref', true), '')
                     AND environment = nullif(current_setting('billium.environment', true), '')
@@ -57,10 +58,10 @@ final class SellerScopedRlsTest extends UsageTestCase
                     AND environment = nullif(current_setting('billium.environment', true), '')
                 );
 
-            DROP POLICY IF EXISTS billium_usage_fact_seller_scope ON public.billium_usage_fact;
-            ALTER TABLE public.billium_usage_fact ENABLE ROW LEVEL SECURITY;
-            ALTER TABLE public.billium_usage_fact FORCE ROW LEVEL SECURITY;
-            CREATE POLICY billium_usage_fact_seller_scope ON public.billium_usage_fact
+            DROP POLICY IF EXISTS billium_usage_fact_seller_scope ON {schema}.billium_usage_fact;
+            ALTER TABLE {schema}.billium_usage_fact ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE {schema}.billium_usage_fact FORCE ROW LEVEL SECURITY;
+            CREATE POLICY billium_usage_fact_seller_scope ON {schema}.billium_usage_fact
                 USING (
                     seller_ref      = nullif(current_setting('billium.seller_ref', true), '')
                     AND environment = nullif(current_setting('billium.environment', true), '')
@@ -70,10 +71,10 @@ final class SellerScopedRlsTest extends UsageTestCase
                     AND environment = nullif(current_setting('billium.environment', true), '')
                 );
 
-            DROP POLICY IF EXISTS billium_idempotency_receipt_seller_scope ON public.billium_idempotency_receipt;
-            ALTER TABLE public.billium_idempotency_receipt ENABLE ROW LEVEL SECURITY;
-            ALTER TABLE public.billium_idempotency_receipt FORCE ROW LEVEL SECURITY;
-            CREATE POLICY billium_idempotency_receipt_seller_scope ON public.billium_idempotency_receipt
+            DROP POLICY IF EXISTS billium_idempotency_receipt_seller_scope ON {schema}.billium_idempotency_receipt;
+            ALTER TABLE {schema}.billium_idempotency_receipt ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE {schema}.billium_idempotency_receipt FORCE ROW LEVEL SECURITY;
+            CREATE POLICY billium_idempotency_receipt_seller_scope ON {schema}.billium_idempotency_receipt
                 USING (
                     seller_ref      = nullif(current_setting('billium.seller_ref', true), '')
                     AND environment = nullif(current_setting('billium.environment', true), '')
@@ -83,10 +84,10 @@ final class SellerScopedRlsTest extends UsageTestCase
                     AND environment = nullif(current_setting('billium.environment', true), '')
                 );
 
-            DROP POLICY IF EXISTS billium_installation_state_scope ON public.billium_installation_state;
-            ALTER TABLE public.billium_installation_state ENABLE ROW LEVEL SECURITY;
-            ALTER TABLE public.billium_installation_state FORCE ROW LEVEL SECURITY;
-            CREATE POLICY billium_installation_state_scope ON public.billium_installation_state
+            DROP POLICY IF EXISTS billium_installation_state_scope ON {schema}.billium_installation_state;
+            ALTER TABLE {schema}.billium_installation_state ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE {schema}.billium_installation_state FORCE ROW LEVEL SECURITY;
+            CREATE POLICY billium_installation_state_scope ON {schema}.billium_installation_state
                 USING (
                     installation_ref = nullif(current_setting('billium.installation_ref', true), '')
                 )
@@ -94,10 +95,10 @@ final class SellerScopedRlsTest extends UsageTestCase
                     installation_ref = nullif(current_setting('billium.installation_ref', true), '')
                 );
 
-            DROP POLICY IF EXISTS billium_feed_subscription_seller_scope ON public.billium_feed_subscription;
-            ALTER TABLE public.billium_feed_subscription ENABLE ROW LEVEL SECURITY;
-            ALTER TABLE public.billium_feed_subscription FORCE ROW LEVEL SECURITY;
-            CREATE POLICY billium_feed_subscription_seller_scope ON public.billium_feed_subscription
+            DROP POLICY IF EXISTS billium_feed_subscription_seller_scope ON {schema}.billium_feed_subscription;
+            ALTER TABLE {schema}.billium_feed_subscription ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE {schema}.billium_feed_subscription FORCE ROW LEVEL SECURITY;
+            CREATE POLICY billium_feed_subscription_seller_scope ON {schema}.billium_feed_subscription
                 USING (
                     (source_scope::jsonb->>'installationRef') = nullif(current_setting('billium.installation_ref', true), '')
                     AND (source_scope::jsonb->>'sellerRef')   = nullif(current_setting('billium.seller_ref', true), '')
@@ -109,10 +110,10 @@ final class SellerScopedRlsTest extends UsageTestCase
                     AND (source_scope::jsonb->>'environment') = nullif(current_setting('billium.environment', true), '')
                 );
 
-            DROP POLICY IF EXISTS billium_feed_bootstrap_lease_seller_scope ON public.billium_feed_bootstrap_lease;
-            ALTER TABLE public.billium_feed_bootstrap_lease ENABLE ROW LEVEL SECURITY;
-            ALTER TABLE public.billium_feed_bootstrap_lease FORCE ROW LEVEL SECURITY;
-            CREATE POLICY billium_feed_bootstrap_lease_seller_scope ON public.billium_feed_bootstrap_lease
+            DROP POLICY IF EXISTS billium_feed_bootstrap_lease_seller_scope ON {schema}.billium_feed_bootstrap_lease;
+            ALTER TABLE {schema}.billium_feed_bootstrap_lease ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE {schema}.billium_feed_bootstrap_lease FORCE ROW LEVEL SECURITY;
+            CREATE POLICY billium_feed_bootstrap_lease_seller_scope ON {schema}.billium_feed_bootstrap_lease
                 USING (
                     (source_scope::jsonb->>'installationRef') = nullif(current_setting('billium.installation_ref', true), '')
                     AND (source_scope::jsonb->>'sellerRef')   = nullif(current_setting('billium.seller_ref', true), '')
@@ -123,7 +124,7 @@ final class SellerScopedRlsTest extends UsageTestCase
                     AND (source_scope::jsonb->>'sellerRef')   = nullif(current_setting('billium.seller_ref', true), '')
                     AND (source_scope::jsonb->>'environment') = nullif(current_setting('billium.environment', true), '')
                 );
-            SQL);
+            SQL));
         try {
 
             config([
@@ -174,25 +175,25 @@ final class SellerScopedRlsTest extends UsageTestCase
             $runtime = self::connection('pgsql');
 
             // 3. Raw SELECT without set_config returns 0 rows
-            self::assertSame(0, Rows::int($runtime->scalar('SELECT count(*) FROM public.billium_usage_fact')));
-            self::assertSame(0, Rows::int($runtime->scalar('SELECT count(*) FROM public.billium_feed_subscription')));
-            self::assertSame(0, Rows::int($runtime->scalar('SELECT count(*) FROM public.billium_feed_bootstrap_lease')));
+            self::assertSame(0, Rows::int($runtime->scalar('SELECT count(*) FROM '.BilliumSchema::current().'.billium_usage_fact')));
+            self::assertSame(0, Rows::int($runtime->scalar('SELECT count(*) FROM '.BilliumSchema::current().'.billium_feed_subscription')));
+            self::assertSame(0, Rows::int($runtime->scalar('SELECT count(*) FROM '.BilliumSchema::current().'.billium_feed_bootstrap_lease')));
 
             // 4. Class D isolation: seller-a sees its subscription/pin; seller-b sees 0 rows
             $sellerASubs = $runtime->transaction(static function () use ($runtime): int {
                 $runtime->selectOne("SELECT set_config('billium.installation_ref', ?, true), set_config('billium.seller_ref', 'seller-a', true), set_config('billium.environment', 'test', true)", [self::INSTALLATION]);
 
-                return Rows::int($runtime->scalar('SELECT count(*) FROM public.billium_feed_subscription'));
+                return Rows::int($runtime->scalar('SELECT count(*) FROM '.BilliumSchema::current().'.billium_feed_subscription'));
             });
             $sellerBSubs = $runtime->transaction(static function () use ($runtime): int {
                 $runtime->selectOne("SELECT set_config('billium.installation_ref', ?, true), set_config('billium.seller_ref', 'seller-b', true), set_config('billium.environment', 'test', true)", [self::INSTALLATION]);
 
-                return Rows::int($runtime->scalar('SELECT count(*) FROM public.billium_feed_subscription'));
+                return Rows::int($runtime->scalar('SELECT count(*) FROM '.BilliumSchema::current().'.billium_feed_subscription'));
             });
             $sellerBPins = $runtime->transaction(static function () use ($runtime): int {
                 $runtime->selectOne("SELECT set_config('billium.installation_ref', ?, true), set_config('billium.seller_ref', 'seller-b', true), set_config('billium.environment', 'test', true)", [self::INSTALLATION]);
 
-                return Rows::int($runtime->scalar('SELECT count(*) FROM public.billium_feed_bootstrap_lease'));
+                return Rows::int($runtime->scalar('SELECT count(*) FROM '.BilliumSchema::current().'.billium_feed_bootstrap_lease'));
             });
             self::assertSame(1, $sellerASubs);
             self::assertSame(0, $sellerBSubs);
@@ -203,7 +204,7 @@ final class SellerScopedRlsTest extends UsageTestCase
                 $runtime->transaction(static function () use ($runtime): void {
                     $runtime->selectOne("SELECT set_config('billium.installation_ref', ?, true), set_config('billium.seller_ref', 'seller-a', true), set_config('billium.environment', 'test', true)", [self::INSTALLATION]);
                     $runtime->insert(
-                        "INSERT INTO public.billium_feed_command_lease(lease_key,installation_ref,seller_ref,environment,lease_token,lease_epoch,owner_ref,lease_until) VALUES (?,'inst','seller-b','test',?,1,'x',clock_timestamp() + interval '5 seconds')",
+                        'INSERT INTO '.BilliumSchema::current().".billium_feed_command_lease(lease_key,installation_ref,seller_ref,environment,lease_token,lease_epoch,owner_ref,lease_until) VALUES (?,'inst','seller-b','test',?,1,'x',clock_timestamp() + interval '5 seconds')",
                         ['sha256:'.str_repeat('c', 64), str_repeat('a', 48)],
                     );
                 });
@@ -212,22 +213,22 @@ final class SellerScopedRlsTest extends UsageTestCase
                 self::assertSame('42501', $e->getCode());
             }
         } finally {
-            $owner->unprepared(<<<'SQL'
-                DROP POLICY IF EXISTS billium_feed_command_lease_seller_scope ON public.billium_feed_command_lease;
-                ALTER TABLE public.billium_feed_command_lease DISABLE ROW LEVEL SECURITY;
-                DROP POLICY IF EXISTS billium_usage_metric_seller_scope ON public.billium_usage_metric;
-                ALTER TABLE public.billium_usage_metric DISABLE ROW LEVEL SECURITY;
-                DROP POLICY IF EXISTS billium_usage_fact_seller_scope ON public.billium_usage_fact;
-                ALTER TABLE public.billium_usage_fact DISABLE ROW LEVEL SECURITY;
-                DROP POLICY IF EXISTS billium_idempotency_receipt_seller_scope ON public.billium_idempotency_receipt;
-                ALTER TABLE public.billium_idempotency_receipt DISABLE ROW LEVEL SECURITY;
-                DROP POLICY IF EXISTS billium_installation_state_scope ON public.billium_installation_state;
-                ALTER TABLE public.billium_installation_state DISABLE ROW LEVEL SECURITY;
-                DROP POLICY IF EXISTS billium_feed_subscription_seller_scope ON public.billium_feed_subscription;
-                ALTER TABLE public.billium_feed_subscription DISABLE ROW LEVEL SECURITY;
-                DROP POLICY IF EXISTS billium_feed_bootstrap_lease_seller_scope ON public.billium_feed_bootstrap_lease;
-                ALTER TABLE public.billium_feed_bootstrap_lease DISABLE ROW LEVEL SECURITY;
-                SQL);
+            $owner->unprepared(BilliumSchema::sql(<<<'SQL'
+                DROP POLICY IF EXISTS billium_feed_command_lease_seller_scope ON {schema}.billium_feed_command_lease;
+                ALTER TABLE {schema}.billium_feed_command_lease DISABLE ROW LEVEL SECURITY;
+                DROP POLICY IF EXISTS billium_usage_metric_seller_scope ON {schema}.billium_usage_metric;
+                ALTER TABLE {schema}.billium_usage_metric DISABLE ROW LEVEL SECURITY;
+                DROP POLICY IF EXISTS billium_usage_fact_seller_scope ON {schema}.billium_usage_fact;
+                ALTER TABLE {schema}.billium_usage_fact DISABLE ROW LEVEL SECURITY;
+                DROP POLICY IF EXISTS billium_idempotency_receipt_seller_scope ON {schema}.billium_idempotency_receipt;
+                ALTER TABLE {schema}.billium_idempotency_receipt DISABLE ROW LEVEL SECURITY;
+                DROP POLICY IF EXISTS billium_installation_state_scope ON {schema}.billium_installation_state;
+                ALTER TABLE {schema}.billium_installation_state DISABLE ROW LEVEL SECURITY;
+                DROP POLICY IF EXISTS billium_feed_subscription_seller_scope ON {schema}.billium_feed_subscription;
+                ALTER TABLE {schema}.billium_feed_subscription DISABLE ROW LEVEL SECURITY;
+                DROP POLICY IF EXISTS billium_feed_bootstrap_lease_seller_scope ON {schema}.billium_feed_bootstrap_lease;
+                ALTER TABLE {schema}.billium_feed_bootstrap_lease DISABLE ROW LEVEL SECURITY;
+                SQL));
         }
     }
 }

@@ -13,6 +13,7 @@ use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\Receipt;
 use Billium\Core\Data\Runner\StoredOutcome;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
 use Billium\Ledger\Contracts\Ledger;
 use Billium\Ledger\Contracts\LedgerParticipants;
@@ -82,16 +83,16 @@ final class ImportParticipantAtomicityTest extends PlatformTestCase
             'billium_idempotency_receipt',
             'billium_money_commit_log',
         ];
-        $this->owner()->unprepared(<<<'SQL'
-            CREATE FUNCTION public.billium_test_import_tx() RETURNS trigger LANGUAGE plpgsql AS $$
+        $this->owner()->unprepared(BilliumSchema::sql(<<<'SQL'
+            CREATE FUNCTION {schema}.billium_test_import_tx() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
-                INSERT INTO public.billium_test_effect(seller_ref, environment, ref, note)
+                INSERT INTO {schema}.billium_test_effect(seller_ref, environment, ref, note)
                 VALUES ('seller-a', 'test', TG_TABLE_NAME, txid_current()::text);
                 RETURN NEW;
             END $$;
-            SQL);
+            SQL));
         foreach ($tables as $table) {
-            $this->owner()->unprepared("CREATE TRIGGER billium_test_import_tx AFTER INSERT ON {$table} FOR EACH ROW EXECUTE FUNCTION public.billium_test_import_tx()");
+            $this->owner()->unprepared("CREATE TRIGGER billium_test_import_tx AFTER INSERT ON {$table} FOR EACH ROW EXECUTE FUNCTION ".BilliumSchema::current().'.billium_test_import_tx()');
         }
 
         try {
@@ -113,7 +114,7 @@ final class ImportParticipantAtomicityTest extends PlatformTestCase
             foreach ($tables as $table) {
                 $this->owner()->unprepared("DROP TRIGGER IF EXISTS billium_test_import_tx ON {$table}");
             }
-            $this->owner()->unprepared('DROP FUNCTION IF EXISTS public.billium_test_import_tx()');
+            $this->owner()->unprepared('DROP FUNCTION IF EXISTS '.BilliumSchema::current().'.billium_test_import_tx()');
         }
     }
 
@@ -192,8 +193,8 @@ final class ImportParticipantAtomicityTest extends PlatformTestCase
         // Also test trigger faults on billium_import_receipt and billium_outbox_event after participant completes.
         $fault->shouldFail = false;
         foreach (['billium_import_receipt', 'billium_outbox_event'] as $faultTable) {
-            $this->owner()->unprepared("CREATE FUNCTION public.billium_test_import_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'simulated {$faultTable} fault'; END $$");
-            $this->owner()->unprepared("CREATE TRIGGER billium_test_import_fault AFTER INSERT ON {$faultTable} FOR EACH ROW EXECUTE FUNCTION public.billium_test_import_fault()");
+            $this->owner()->unprepared('CREATE FUNCTION '.BilliumSchema::current().".billium_test_import_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'simulated {$faultTable} fault'; END $$");
+            $this->owner()->unprepared("CREATE TRIGGER billium_test_import_fault AFTER INSERT ON {$faultTable} FOR EACH ROW EXECUTE FUNCTION ".BilliumSchema::current().'.billium_test_import_fault()');
             try {
                 $this->applier()->resume(
                     $manifest->batchId,
@@ -206,7 +207,7 @@ final class ImportParticipantAtomicityTest extends PlatformTestCase
             } catch (QueryException $qe) {
                 self::assertStringContainsString("simulated {$faultTable} fault", $qe->getMessage());
             } finally {
-                $this->owner()->unprepared("DROP TRIGGER IF EXISTS billium_test_import_fault ON {$faultTable}; DROP FUNCTION IF EXISTS public.billium_test_import_fault()");
+                $this->owner()->unprepared("DROP TRIGGER IF EXISTS billium_test_import_fault ON {$faultTable}; DROP FUNCTION IF EXISTS ".BilliumSchema::current().'.billium_test_import_fault()');
             }
             self::assertSame(0, $this->rows('billium_obligation'));
             self::assertSame(0, $this->rows('billium_import_mapping'));

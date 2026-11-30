@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Billium\Core\Tests\Drill;
 
 use Billium\Contracts\Data\Money;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\TestEnvironment;
 use Billium\Ledger\Data\Allocations\Allocate;
 use Billium\Ledger\Data\Settlements\DeclareSettlementIntent;
@@ -134,16 +135,16 @@ final class RollingUpgradeTest extends LedgerTestCase
     private function cleanupFixture(): void
     {
         // Fixture cleanup retains the expanded column; no contract migration runs in this drill.
-        $this->owner()->unprepared(<<<'SQL'
+        $this->owner()->unprepared(BilliumSchema::sql(<<<'SQL'
             DROP TRIGGER IF EXISTS billium_drill_note ON billium_allocation;
-            DROP FUNCTION IF EXISTS public.billium_drill_note();
+            DROP FUNCTION IF EXISTS {schema}.billium_drill_note();
             DROP TRIGGER IF EXISTS billium_allocation_append_only ON billium_allocation;
             CREATE TRIGGER billium_allocation_append_only BEFORE UPDATE OR DELETE ON billium_allocation
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
-            DROP FUNCTION IF EXISTS public.billium_drill_allocation_guard();
+                FOR EACH ROW EXECUTE FUNCTION {schema}.billium_append_only();
+            DROP FUNCTION IF EXISTS {schema}.billium_drill_allocation_guard();
             ALTER TABLE billium_allocation DROP CONSTRAINT IF EXISTS billium_drill_note_length;
             DROP TABLE IF EXISTS billium_drill_workers;
-            SQL);
+            SQL));
     }
 
     /** @return array<string, mixed> */

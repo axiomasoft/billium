@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Platform\Internal\Installation;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Data\Installation\FinancialSessionView;
 use Illuminate\Database\Connection;
 use Packman\Attributes\Internal;
@@ -20,14 +21,14 @@ final class Sessions
     /** The current session is the latest epoch of the installation. */
     public static function currentId(Connection $db, string $installationRef): ?int
     {
-        $row = $db->selectOne('SELECT id FROM public.billium_financial_session WHERE installation_ref = ? ORDER BY epoch DESC LIMIT 1', [$installationRef]);
+        $row = $db->selectOne('SELECT id FROM '.BilliumSchema::current().'.billium_financial_session WHERE installation_ref = ? ORDER BY epoch DESC LIMIT 1', [$installationRef]);
 
         return is_object($row) ? Rows::int(Rows::field($row, 'id')) : null;
     }
 
     public static function find(Connection $db, int $id): ?FinancialSessionView
     {
-        $row = $db->selectOne('SELECT '.self::COLUMNS.' FROM public.billium_financial_session WHERE id = ?', [$id]);
+        $row = $db->selectOne('SELECT '.self::COLUMNS.' FROM '.BilliumSchema::current().'.billium_financial_session WHERE id = ?', [$id]);
 
         return is_object($row) ? self::view($row) : null;
     }
@@ -39,8 +40,8 @@ final class Sessions
     public static function findIfCurrent(Connection $db, int $id, string $installationRef): ?FinancialSessionView
     {
         $row = $db->selectOne(
-            'SELECT '.self::COLUMNS.' FROM public.billium_financial_session WHERE id = ? AND installation_ref = ? '
-            .'AND id = (SELECT c.id FROM public.billium_financial_session c WHERE c.installation_ref = ? ORDER BY c.epoch DESC LIMIT 1)',
+            'SELECT '.self::COLUMNS.' FROM '.BilliumSchema::current().'.billium_financial_session WHERE id = ? AND installation_ref = ? '
+            .'AND id = (SELECT c.id FROM '.BilliumSchema::current().'.billium_financial_session c WHERE c.installation_ref = ? ORDER BY c.epoch DESC LIMIT 1)',
             [$id, $installationRef, $installationRef],
         );
 

@@ -6,6 +6,7 @@ namespace Billium\Core\Internal\Runner;
 
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Runner\LockScope;
 use Billium\Core\Exceptions\Runner\LockOrderViolation;
 use Closure;
@@ -27,7 +28,11 @@ final class LockSet
     private array $position = [0, 0, null];
 
     /** @param Closure(string, list<mixed>): list<int|string> $executor runs one locking SELECT and returns the locked keys */
-    public function __construct(private readonly Closure $executor, private readonly Caller $caller) {}
+    public function __construct(
+        private readonly Closure $executor,
+        private readonly Caller $caller,
+        private readonly ?string $schema = null,
+    ) {}
 
     /** @return list<int|string> locked keys among those requested, in lock order */
     public function acquire(LockRequest ...$requests): array
@@ -127,14 +132,15 @@ final class LockSet
             static fn (int|string $key): string => $text ? '"'.addcslashes((string) $key, '"\\').'"' : (string) $key,
             $keys,
         )).'}';
+        $quotedSchema = BilliumSchema::quoteIdentifier($this->schema ?? BilliumSchema::current());
         // PostgreSQL FOR UPDATE itself requires UPDATE privilege. Protected owners expose lock-only routines.
         if ($request->guardedRoutine !== null) {
             return [
-                'SELECT lock_key FROM public."'.$request->guardedRoutine.'"(?::bigint[], ?::text, ?::text, ?::boolean)',
+                'SELECT lock_key FROM '.$quotedSchema.'."'.$request->guardedRoutine.'"(?::bigint[], ?::text, ?::text, ?::boolean)',
                 [$literal, $this->caller->sellerRef, $this->caller->environment, $request->shared],
             ];
         }
-        $sql = 'SELECT '.$column.' AS lock_key FROM public."'.$request->table.'" WHERE '.$column.' = ANY(?::'.($text ? 'text' : 'bigint').'[])';
+        $sql = 'SELECT '.$column.' AS lock_key FROM '.$quotedSchema.'."'.$request->table.'" WHERE '.$column.' = ANY(?::'.($text ? 'text' : 'bigint').'[])';
         $bindings = [$literal];
         if ($request->scope === LockScope::Seller) {
             $sql .= ' AND seller_ref = ? AND environment = ?';

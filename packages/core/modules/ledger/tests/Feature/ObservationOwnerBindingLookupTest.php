@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Ledger\Tests\Feature;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Support\ObservationFactory;
 use Billium\Ledger\Internal\Observation\ObservationHandler;
 use Billium\Ledger\Internal\Observation\ObservationOwnership;
@@ -19,7 +20,7 @@ final class ObservationOwnerBindingLookupTest extends ObservationTestCase
     public function test_binding_key_matches_the_key_the_claim_routine_stores(): void
     {
         foreach ([['op-1', 'op-1'], ['refund-ü', 'op-1'], [str_repeat('r', 200), str_repeat('r', 200)]] as [$operation, $root]) {
-            self::assertSame('accepted', $this->value("SELECT public.billium_claim_observation_owner(?,?,?,?,?,?,?,?, '{}'::jsonb)",
+            self::assertSame('accepted', $this->value('SELECT '.BilliumSchema::current().".billium_claim_observation_owner(?,?,?,?,?,?,?,?, '{}'::jsonb)",
                 [self::INSTALLATION, 'seller-a', 'test', 'remote-billium', 'pa1', $operation, $root, 'owner-a']));
         }
 

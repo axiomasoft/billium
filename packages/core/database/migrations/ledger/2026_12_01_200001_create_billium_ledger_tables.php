@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Ledger\Internal\Repositories\LedgerPrivileges;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -16,24 +17,24 @@ return new class extends PackmanMigration
     {
         app(LedgerPrivileges::class)->preflight();
 
-        DB::unprepared(<<<'SQL'
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
             -- Authoritative dimensions are relational; numeric intermediates cannot overflow bigint.
             -- migrate:fresh drops tables but retains standalone PostgreSQL functions.
-            CREATE OR REPLACE FUNCTION public.billium_ledger_json_safe(value jsonb) RETURNS boolean
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_ledger_json_safe(value jsonb) RETURNS boolean
             LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, pg_temp AS $$
                 SELECT jsonb_typeof(value) = 'object' AND octet_length(value::text) <= 65536
                    AND value::text !~* '"(password|secret|token|authorization|card_?number|pan|cvv2?|cvc2?|api_?key|access_?token|refresh_?token|client_?secret|provider_?token|card_?cvv)"[[:space:]]*:'
             $$;
-            REVOKE ALL ON FUNCTION public.billium_ledger_json_safe(value jsonb) FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_ledger_json_safe(value jsonb) FROM PUBLIC;
 
-            CREATE OR REPLACE FUNCTION public.billium_invoice_metadata_allowlist(value jsonb) RETURNS boolean
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_invoice_metadata_allowlist(value jsonb) RETURNS boolean
             LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, pg_temp AS $$
-                SELECT public.billium_ledger_json_safe(value)
+                SELECT __SCHEMA__.billium_ledger_json_safe(value)
                    AND NOT EXISTS (SELECT FROM jsonb_object_keys(CASE WHEN jsonb_typeof(value) = 'object' THEN value ELSE '{}'::jsonb END) AS k WHERE k NOT IN ('note', 'external_ref', 'labels'))
             $$;
-            REVOKE ALL ON FUNCTION public.billium_invoice_metadata_allowlist(value jsonb) FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_invoice_metadata_allowlist(value jsonb) FROM PUBLIC;
 
-            CREATE TABLE public.billium_allocation_receipt (
+            CREATE TABLE __SCHEMA__.billium_allocation_receipt (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -44,13 +45,13 @@ return new class extends PackmanMigration
             kind text NOT NULL CHECK (kind <> ''),
             source_ref text NULL,
             semantic_digest text NOT NULL CHECK (semantic_digest ~ '^sha256:[0-9a-f]{64}$'),
-            body jsonb NOT NULL CHECK (public.billium_ledger_json_safe(body)),
+            body jsonb NOT NULL CHECK (__SCHEMA__.billium_ledger_json_safe(body)),
             schema_version integer NOT NULL DEFAULT 1 CHECK (schema_version = 1),
             created_at timestamptz NOT NULL DEFAULT now(),
             UNIQUE (seller_ref,environment,receipt_ref),
             UNIQUE (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref));
 
-            CREATE TABLE public.billium_invoice (
+            CREATE TABLE __SCHEMA__.billium_invoice (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -67,8 +68,8 @@ return new class extends PackmanMigration
             credited_minor bigint NOT NULL DEFAULT 0 CHECK (credited_minor >= 0),
             open_minor bigint GENERATED ALWAYS AS ((total_minor::numeric-allocated_minor-credited_minor)::bigint) STORED,
             revision bigint NOT NULL DEFAULT 1 CHECK (revision >= 1),
-            snapshot jsonb NOT NULL DEFAULT '{}' CHECK (public.billium_ledger_json_safe(snapshot)),
-            metadata jsonb NOT NULL DEFAULT '{}' CHECK (public.billium_invoice_metadata_allowlist(metadata)),
+            snapshot jsonb NOT NULL DEFAULT '{}' CHECK (__SCHEMA__.billium_ledger_json_safe(snapshot)),
+            metadata jsonb NOT NULL DEFAULT '{}' CHECK (__SCHEMA__.billium_invoice_metadata_allowlist(metadata)),
             metadata_schema_version integer NOT NULL DEFAULT 1 CHECK (metadata_schema_version = 1),
             issued_at timestamptz NULL,
             legal_document_ref text NULL,
@@ -79,9 +80,9 @@ return new class extends PackmanMigration
             UNIQUE (installation_ref, seller_ref, environment, billing_account_ref, currency, id)
             );
 
-            CREATE INDEX billium_invoice_open_idx ON public.billium_invoice(seller_ref,environment,status,open_minor,id) WHERE open_minor>0;
+            CREATE INDEX billium_invoice_open_idx ON __SCHEMA__.billium_invoice(seller_ref,environment,status,open_minor,id) WHERE open_minor>0;
 
-            CREATE TABLE public.billium_obligation (
+            CREATE TABLE __SCHEMA__.billium_obligation (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -119,13 +120,13 @@ return new class extends PackmanMigration
             UNIQUE (seller_ref,environment,obligation_ref),
             UNIQUE (seller_ref,environment,basis_ref),
             UNIQUE (installation_ref, seller_ref, environment, billing_account_ref, currency, id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,billed_invoice_id) REFERENCES public.billium_invoice(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES public.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,billed_invoice_id) REFERENCES __SCHEMA__.billium_invoice(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES __SCHEMA__.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
             );
 
-            CREATE INDEX billium_obligation_due_idx ON public.billium_obligation(seller_ref,environment,status,due_at,id) WHERE due_at IS NOT NULL;
+            CREATE INDEX billium_obligation_due_idx ON __SCHEMA__.billium_obligation(seller_ref,environment,status,due_at,id) WHERE due_at IS NOT NULL;
 
-            CREATE TABLE public.billium_adjustment (
+            CREATE TABLE __SCHEMA__.billium_adjustment (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -143,13 +144,13 @@ return new class extends PackmanMigration
             created_at timestamptz NOT NULL DEFAULT now(),
             UNIQUE (seller_ref,environment,adjustment_ref),
             UNIQUE (seller_ref,environment,obligation_id,revision),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,obligation_id) REFERENCES public.billium_obligation(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES public.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,obligation_id) REFERENCES __SCHEMA__.billium_obligation(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES __SCHEMA__.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
             );
 
-            CREATE TRIGGER billium_adjustment_append_only BEFORE UPDATE OR DELETE ON public.billium_adjustment FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_adjustment_append_only BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_adjustment FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_customer_credit (
+            CREATE TABLE __SCHEMA__.billium_customer_credit (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -167,10 +168,10 @@ return new class extends PackmanMigration
             UNIQUE (seller_ref,environment,credit_ref),
             UNIQUE (seller_ref,environment,source_ref),
             UNIQUE (installation_ref, seller_ref, environment, billing_account_ref, currency, id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES public.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES __SCHEMA__.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
             );
 
-            CREATE TABLE public.billium_settlement_intent (
+            CREATE TABLE __SCHEMA__.billium_settlement_intent (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -186,10 +187,10 @@ return new class extends PackmanMigration
             created_at timestamptz NOT NULL DEFAULT now(),
             UNIQUE (seller_ref,environment,business_intent_ref),
             UNIQUE (installation_ref, seller_ref, environment, billing_account_ref, currency, id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES public.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES __SCHEMA__.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
             );
 
-            CREATE TABLE public.billium_settlement_target (
+            CREATE TABLE __SCHEMA__.billium_settlement_target (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -201,11 +202,11 @@ return new class extends PackmanMigration
             position integer NOT NULL CHECK (position >= 0),
             UNIQUE (seller_ref,environment,settlement_intent_id,position),
             UNIQUE (seller_ref,environment,settlement_intent_id,obligation_id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,settlement_intent_id) REFERENCES public.billium_settlement_intent(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,obligation_id) REFERENCES public.billium_obligation(installation_ref,seller_ref,environment,billing_account_ref,currency,id)
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,settlement_intent_id) REFERENCES __SCHEMA__.billium_settlement_intent(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,obligation_id) REFERENCES __SCHEMA__.billium_obligation(installation_ref,seller_ref,environment,billing_account_ref,currency,id)
             );
 
-            CREATE TABLE public.billium_settlement_intent_closure (
+            CREATE TABLE __SCHEMA__.billium_settlement_intent_closure (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -225,11 +226,11 @@ return new class extends PackmanMigration
             UNIQUE (seller_ref,environment,closure_ref),
             UNIQUE (seller_ref,environment,receipt_ref),
             UNIQUE (seller_ref,environment,settlement_intent_id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,settlement_intent_id) REFERENCES public.billium_settlement_intent(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES public.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,settlement_intent_id) REFERENCES __SCHEMA__.billium_settlement_intent(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES __SCHEMA__.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
             );
 
-            CREATE TABLE public.billium_observed_payment (
+            CREATE TABLE __SCHEMA__.billium_observed_payment (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -252,14 +253,14 @@ return new class extends PackmanMigration
             voided_minor bigint NOT NULL CHECK (voided_minor >= 0),
             provider_account_ref text NOT NULL,
             evidence_ref text NOT NULL,
-            provider_metadata jsonb NOT NULL DEFAULT '{}' CHECK (public.billium_ledger_json_safe(provider_metadata)),
+            provider_metadata jsonb NOT NULL DEFAULT '{}' CHECK (__SCHEMA__.billium_ledger_json_safe(provider_metadata)),
             metadata_schema_version integer NOT NULL DEFAULT 1 CHECK (metadata_schema_version = 1),
             received_at timestamptz NOT NULL DEFAULT now(),
             UNIQUE (seller_ref,environment,id),
                 CONSTRAINT billium_observed_authority_operation_key UNIQUE (seller_ref,environment,source_authority,operation_ref)
             );
 
-            CREATE TABLE public.billium_observed_payment_revision (
+            CREATE TABLE __SCHEMA__.billium_observed_payment_revision (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -276,15 +277,15 @@ return new class extends PackmanMigration
             voided_minor bigint NOT NULL CHECK (voided_minor >= 0),
             currency text NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
             evidence_ref text NOT NULL,
-            payload jsonb NOT NULL DEFAULT '{}' CHECK (public.billium_ledger_json_safe(payload)),
+            payload jsonb NOT NULL DEFAULT '{}' CHECK (__SCHEMA__.billium_ledger_json_safe(payload)),
             schema_version integer NOT NULL DEFAULT 1 CHECK (schema_version = 1),
             received_at timestamptz NOT NULL DEFAULT now(),
                 provider_account_ref text,
             UNIQUE (seller_ref,environment,observed_payment_id,revision),
-            FOREIGN KEY (seller_ref,environment,observed_payment_id) REFERENCES public.billium_observed_payment(seller_ref,environment,id)
+            FOREIGN KEY (seller_ref,environment,observed_payment_id) REFERENCES __SCHEMA__.billium_observed_payment(seller_ref,environment,id)
             );
 
-            CREATE TABLE public.billium_payment (
+            CREATE TABLE __SCHEMA__.billium_payment (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -314,17 +315,17 @@ return new class extends PackmanMigration
             CHECK ((kind = 'charge' AND original_payment_id IS NULL) OR (kind = 'refund' AND original_payment_id IS NOT NULL)),
             UNIQUE (seller_ref, environment, id),
             UNIQUE (installation_ref, seller_ref, environment, billing_account_ref, currency, id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,settlement_intent_id) REFERENCES public.billium_settlement_intent(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,original_payment_id) REFERENCES public.billium_payment(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,settlement_intent_id) REFERENCES __SCHEMA__.billium_settlement_intent(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,original_payment_id) REFERENCES __SCHEMA__.billium_payment(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
                 CONSTRAINT billium_payment_authority_ref_key UNIQUE (seller_ref,environment,source_authority,payment_ref),
                 CONSTRAINT billium_payment_authority_operation_key UNIQUE (seller_ref,environment,source_authority,operation_ref)
             );
 
-            CREATE INDEX billium_payment_intent_idx ON public.billium_payment(seller_ref,environment,settlement_intent_id) WHERE settlement_intent_id IS NOT NULL;
+            CREATE INDEX billium_payment_intent_idx ON __SCHEMA__.billium_payment(seller_ref,environment,settlement_intent_id) WHERE settlement_intent_id IS NOT NULL;
 
-            CREATE INDEX billium_payment_ref_idx ON public.billium_payment (installation_ref, seller_ref, environment, payment_ref);
+            CREATE INDEX billium_payment_ref_idx ON __SCHEMA__.billium_payment (installation_ref, seller_ref, environment, payment_ref);
 
-            CREATE TABLE public.billium_payment_revision (
+            CREATE TABLE __SCHEMA__.billium_payment_revision (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -342,11 +343,11 @@ return new class extends PackmanMigration
             receipt_ref text NOT NULL,
             created_at timestamptz NOT NULL DEFAULT now(),
             UNIQUE (seller_ref,environment,payment_id,revision),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,payment_id) REFERENCES public.billium_payment(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES public.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,payment_id) REFERENCES __SCHEMA__.billium_payment(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES __SCHEMA__.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
             );
 
-            CREATE TABLE public.billium_allocation (
+            CREATE TABLE __SCHEMA__.billium_allocation (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -367,43 +368,43 @@ return new class extends PackmanMigration
             CHECK ((reverses_id IS NULL AND amount_minor > 0) OR (reverses_id IS NOT NULL AND amount_minor < 0)),
             UNIQUE (seller_ref,environment,reverses_id),
             UNIQUE (installation_ref, seller_ref, environment, billing_account_ref, currency, id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,obligation_id) REFERENCES public.billium_obligation(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,payment_id) REFERENCES public.billium_payment(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,customer_credit_id) REFERENCES public.billium_customer_credit(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,settlement_intent_id) REFERENCES public.billium_settlement_intent(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,reverses_id) REFERENCES public.billium_allocation(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES public.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,obligation_id) REFERENCES __SCHEMA__.billium_obligation(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,payment_id) REFERENCES __SCHEMA__.billium_payment(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,customer_credit_id) REFERENCES __SCHEMA__.billium_customer_credit(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,settlement_intent_id) REFERENCES __SCHEMA__.billium_settlement_intent(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,reverses_id) REFERENCES __SCHEMA__.billium_allocation(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES __SCHEMA__.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
             );
 
-            CREATE INDEX billium_allocation_obligation_idx ON public.billium_allocation(seller_ref,environment,obligation_id,id);
+            CREATE INDEX billium_allocation_obligation_idx ON __SCHEMA__.billium_allocation(seller_ref,environment,obligation_id,id);
 
-            CREATE INDEX billium_allocation_payment_idx ON public.billium_allocation(seller_ref,environment,payment_id,id) WHERE payment_id IS NOT NULL;
+            CREATE INDEX billium_allocation_payment_idx ON __SCHEMA__.billium_allocation(seller_ref,environment,payment_id,id) WHERE payment_id IS NOT NULL;
 
-            CREATE INDEX billium_allocation_credit_idx ON public.billium_allocation(seller_ref,environment,customer_credit_id,id) WHERE customer_credit_id IS NOT NULL;
+            CREATE INDEX billium_allocation_credit_idx ON __SCHEMA__.billium_allocation(seller_ref,environment,customer_credit_id,id) WHERE customer_credit_id IS NOT NULL;
 
-            CREATE TRIGGER billium_allocation_append_only BEFORE UPDATE OR DELETE ON public.billium_allocation FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_allocation_append_only BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_allocation FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
             -- reverseAllocation addresses the original allocation by its public reference (receipt_ref) and reads it twice,
             -- before and after taking its lock plan. Without an index each reversal walked every allocation of the seller.
             CREATE INDEX billium_allocation_receipt_ref_idx
-                ON public.billium_allocation (seller_ref, environment, receipt_ref);
+                ON __SCHEMA__.billium_allocation (seller_ref, environment, receipt_ref);
 
-            CREATE TRIGGER billium_allocation_receipt_append_only BEFORE UPDATE OR DELETE ON public.billium_allocation_receipt FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_allocation_receipt_append_only BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_allocation_receipt FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
             -- Refund detail replay (billium_record_refund_detail), refund reconciliation, payment status and checkpoint
             -- reads find a receipt by its semantic digest. Without an index each lookup walked every receipt of the seller.
             CREATE INDEX billium_allocation_receipt_digest_idx
-                ON public.billium_allocation_receipt (seller_ref, environment, semantic_digest);
+                ON __SCHEMA__.billium_allocation_receipt (seller_ref, environment, semantic_digest);
 
-            CREATE TRIGGER billium_settlement_target_append_only BEFORE UPDATE OR DELETE ON public.billium_settlement_target FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_settlement_target_append_only BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_settlement_target FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TRIGGER billium_settlement_intent_closure_append_only BEFORE UPDATE OR DELETE ON public.billium_settlement_intent_closure FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_settlement_intent_closure_append_only BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_settlement_intent_closure FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TRIGGER billium_payment_revision_append_only BEFORE UPDATE OR DELETE ON public.billium_payment_revision FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_payment_revision_append_only BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_payment_revision FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TRIGGER billium_observed_payment_revision_append_only BEFORE UPDATE OR DELETE ON public.billium_observed_payment_revision FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_observed_payment_revision_append_only BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_observed_payment_revision FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_invoice_line (
+            CREATE TABLE __SCHEMA__.billium_invoice_line (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -416,15 +417,15 @@ return new class extends PackmanMigration
             subtotal_minor bigint NOT NULL CHECK (subtotal_minor >= 0),
             tax_minor bigint NOT NULL CHECK (tax_minor >= 0),
             amount_minor bigint NOT NULL CHECK (amount_minor >= 0 AND amount_minor::numeric = subtotal_minor::numeric + tax_minor),
-            snapshot jsonb NOT NULL DEFAULT '{}' CHECK (public.billium_ledger_json_safe(snapshot)),
+            snapshot jsonb NOT NULL DEFAULT '{}' CHECK (__SCHEMA__.billium_ledger_json_safe(snapshot)),
             snapshot_schema_version integer NOT NULL DEFAULT 1 CHECK (snapshot_schema_version = 1),
             UNIQUE (seller_ref,environment,invoice_id,position),
             UNIQUE (seller_ref,environment,invoice_id,obligation_id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,invoice_id) REFERENCES public.billium_invoice(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,obligation_id) REFERENCES public.billium_obligation(installation_ref,seller_ref,environment,billing_account_ref,currency,id)
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,invoice_id) REFERENCES __SCHEMA__.billium_invoice(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,obligation_id) REFERENCES __SCHEMA__.billium_obligation(installation_ref,seller_ref,environment,billing_account_ref,currency,id)
             );
 
-            CREATE TABLE public.billium_credit_note (
+            CREATE TABLE __SCHEMA__.billium_credit_note (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -441,16 +442,16 @@ return new class extends PackmanMigration
             receipt_ref text NOT NULL,
             created_at timestamptz NOT NULL DEFAULT now(),
             UNIQUE (seller_ref,environment,credit_note_ref),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,invoice_id) REFERENCES public.billium_invoice(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,obligation_id) REFERENCES public.billium_obligation(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
-            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES public.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,invoice_id) REFERENCES __SCHEMA__.billium_invoice(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,obligation_id) REFERENCES __SCHEMA__.billium_obligation(installation_ref,seller_ref,environment,billing_account_ref,currency,id),
+            FOREIGN KEY (installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref) REFERENCES __SCHEMA__.billium_allocation_receipt(installation_ref,seller_ref,environment,billing_account_ref,currency,receipt_ref)
             );
 
-            CREATE INDEX billium_credit_note_obligation_idx ON public.billium_credit_note(seller_ref,environment,obligation_id,id);
+            CREATE INDEX billium_credit_note_obligation_idx ON __SCHEMA__.billium_credit_note(seller_ref,environment,obligation_id,id);
 
-            CREATE TRIGGER billium_credit_note_append_only BEFORE UPDATE OR DELETE ON public.billium_credit_note FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_credit_note_append_only BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_credit_note FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_ledger_discrepancy (
+            CREATE TABLE __SCHEMA__.billium_ledger_discrepancy (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -469,17 +470,17 @@ return new class extends PackmanMigration
             created_at timestamptz NOT NULL DEFAULT now(),
             UNIQUE (seller_ref,environment,fingerprint),
             UNIQUE (seller_ref,environment,id),
-            FOREIGN KEY (seller_ref,environment,observed_payment_id,observed_revision) REFERENCES public.billium_observed_payment_revision(seller_ref,environment,observed_payment_id,revision)
+            FOREIGN KEY (seller_ref,environment,observed_payment_id,observed_revision) REFERENCES __SCHEMA__.billium_observed_payment_revision(seller_ref,environment,observed_payment_id,revision)
             );
 
-            CREATE TRIGGER billium_ledger_discrepancy_append_only BEFORE UPDATE OR DELETE ON public.billium_ledger_discrepancy FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_ledger_discrepancy_append_only BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_ledger_discrepancy FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
             -- A payment status read asks for the unresolved discrepancies of one charge and its refunds. Without these
             -- indexes every read walks the seller's discrepancies and hashes the resolution events of all sellers.
             CREATE INDEX billium_ledger_discrepancy_observed_idx
-                ON public.billium_ledger_discrepancy (seller_ref, environment, observed_payment_id);
+                ON __SCHEMA__.billium_ledger_discrepancy (seller_ref, environment, observed_payment_id);
 
-            CREATE TABLE public.billium_discrepancy_event (
+            CREATE TABLE __SCHEMA__.billium_discrepancy_event (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
             seller_ref text NOT NULL CHECK (seller_ref <> '' AND length(seller_ref) <= 200),
@@ -491,15 +492,15 @@ return new class extends PackmanMigration
             evidence_ref text NOT NULL CHECK (evidence_ref <> ''),
             created_at timestamptz NOT NULL DEFAULT now(),
             UNIQUE (seller_ref,environment,event_ref),
-            FOREIGN KEY (seller_ref,environment,discrepancy_id) REFERENCES public.billium_ledger_discrepancy(seller_ref,environment,id)
+            FOREIGN KEY (seller_ref,environment,discrepancy_id) REFERENCES __SCHEMA__.billium_ledger_discrepancy(seller_ref,environment,id)
             );
 
-            CREATE TRIGGER billium_discrepancy_event_append_only BEFORE UPDATE OR DELETE ON public.billium_discrepancy_event FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_discrepancy_event_append_only BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_discrepancy_event FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
             CREATE INDEX billium_discrepancy_event_discrepancy_idx
-                ON public.billium_discrepancy_event (discrepancy_id, kind);
+                ON __SCHEMA__.billium_discrepancy_event (discrepancy_id, kind);
 
-            CREATE OR REPLACE FUNCTION public.billium_observed_payment_guard() RETURNS trigger
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_observed_payment_guard() RETURNS trigger
             LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 IF TG_OP='DELETE' THEN RAISE EXCEPTION 'billium: observed evidence is retained' USING ERRCODE='55000'; END IF;
@@ -512,17 +513,17 @@ return new class extends PackmanMigration
                 THEN RAISE EXCEPTION 'billium: observed revision must advance' USING ERRCODE='55000'; END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_observed_payment_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_observed_payment_guard() FROM PUBLIC;
 
-            CREATE TRIGGER billium_observed_payment_guard BEFORE UPDATE OR DELETE ON public.billium_observed_payment FOR EACH ROW EXECUTE FUNCTION public.billium_observed_payment_guard();
+            CREATE TRIGGER billium_observed_payment_guard BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_observed_payment FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_observed_payment_guard();
 
             -- Payment views, refund reconciliation and import look up the refunds of one original charge. No index led
             -- with original_ref, so each lookup scanned every observation of the seller's source authority.
             CREATE INDEX billium_observed_payment_refund_original_idx
-                ON public.billium_observed_payment (seller_ref, environment, source_authority, original_ref)
+                ON __SCHEMA__.billium_observed_payment (seller_ref, environment, source_authority, original_ref)
                 WHERE original_ref IS NOT NULL;
 
-            CREATE OR REPLACE FUNCTION public.billium_obligation_terms_immutable() RETURNS trigger
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_obligation_terms_immutable() RETURNS trigger
             LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'billium: immutable obligation' USING ERRCODE = '55000'; END IF;
@@ -534,18 +535,18 @@ return new class extends PackmanMigration
                 THEN RAISE EXCEPTION 'billium: immutable obligation terms' USING ERRCODE = '55000'; END IF;
                 IF NEW.revision <> OLD.revision + 1 THEN RAISE EXCEPTION 'billium: obligation revision' USING ERRCODE = '55000'; END IF;
                 IF NEW.adjusted_minor IS DISTINCT FROM OLD.adjusted_minor AND OLD.billed_invoice_id IS NOT NULL THEN
-                    PERFORM 1 FROM public.billium_invoice WHERE id = OLD.billed_invoice_id AND seller_ref = OLD.seller_ref AND environment = OLD.environment AND status <> 'draft';
+                    PERFORM 1 FROM __SCHEMA__.billium_invoice WHERE id = OLD.billed_invoice_id AND seller_ref = OLD.seller_ref AND environment = OLD.environment AND status <> 'draft';
                     IF FOUND THEN RAISE EXCEPTION 'billium.invoice.frozen' USING ERRCODE = 'P0001'; END IF;
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_obligation_terms_immutable() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_obligation_terms_immutable() FROM PUBLIC;
 
-            CREATE TRIGGER billium_obligation_terms_immutable BEFORE UPDATE OR DELETE ON public.billium_obligation FOR EACH ROW EXECUTE FUNCTION public.billium_obligation_terms_immutable();
+            CREATE TRIGGER billium_obligation_terms_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_obligation FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_obligation_terms_immutable();
 
-            CREATE INDEX billium_obligation_account_due_idx ON public.billium_obligation (installation_ref, seller_ref, environment, billing_account_ref, status, due_at, id) WHERE status = 'open' AND due_at IS NOT NULL;
+            CREATE INDEX billium_obligation_account_due_idx ON __SCHEMA__.billium_obligation (installation_ref, seller_ref, environment, billing_account_ref, status, due_at, id) WHERE status = 'open' AND due_at IS NOT NULL;
 
-            CREATE OR REPLACE FUNCTION public.billium_invoice_freeze() RETURNS trigger
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_invoice_freeze() RETURNS trigger
             LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'billium.invoice.frozen' USING ERRCODE = '55000'; END IF;
@@ -566,32 +567,32 @@ return new class extends PackmanMigration
                 IF NEW.status = 'void' AND NEW.allocated_minor <> 0 THEN RAISE EXCEPTION 'billium.invoice.transition_invalid' USING ERRCODE = 'P0001'; END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_invoice_freeze() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_invoice_freeze() FROM PUBLIC;
 
-            CREATE TRIGGER billium_invoice_freeze BEFORE UPDATE OR DELETE ON public.billium_invoice FOR EACH ROW EXECUTE FUNCTION public.billium_invoice_freeze();
+            CREATE TRIGGER billium_invoice_freeze BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_invoice FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_invoice_freeze();
 
-            CREATE OR REPLACE FUNCTION public.billium_invoice_line_freeze() RETURNS trigger
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_invoice_line_freeze() RETURNS trigger
             LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             DECLARE v_invoice bigint; v_seller text; v_environment text;
             BEGIN
                 IF TG_OP <> 'INSERT' THEN
                     v_invoice := OLD.invoice_id; v_seller := OLD.seller_ref; v_environment := OLD.environment;
-                    PERFORM 1 FROM public.billium_invoice WHERE id = v_invoice AND seller_ref = v_seller AND environment = v_environment AND status <> 'draft' FOR UPDATE;
+                    PERFORM 1 FROM __SCHEMA__.billium_invoice WHERE id = v_invoice AND seller_ref = v_seller AND environment = v_environment AND status <> 'draft' FOR UPDATE;
                     IF FOUND THEN RAISE EXCEPTION 'billium.invoice.frozen' USING ERRCODE = '55000'; END IF;
                 END IF;
                 IF TG_OP <> 'DELETE' THEN
-                    PERFORM 1 FROM public.billium_invoice WHERE id = NEW.invoice_id AND seller_ref = NEW.seller_ref AND environment = NEW.environment FOR UPDATE;
-                    PERFORM 1 FROM public.billium_invoice WHERE id = NEW.invoice_id AND seller_ref = NEW.seller_ref AND environment = NEW.environment AND status <> 'draft';
+                    PERFORM 1 FROM __SCHEMA__.billium_invoice WHERE id = NEW.invoice_id AND seller_ref = NEW.seller_ref AND environment = NEW.environment FOR UPDATE;
+                    PERFORM 1 FROM __SCHEMA__.billium_invoice WHERE id = NEW.invoice_id AND seller_ref = NEW.seller_ref AND environment = NEW.environment AND status <> 'draft';
                     IF FOUND THEN RAISE EXCEPTION 'billium.invoice.frozen' USING ERRCODE = '55000'; END IF;
                     RETURN NEW;
                 END IF;
                 RETURN OLD;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_invoice_line_freeze() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_invoice_line_freeze() FROM PUBLIC;
 
-            CREATE TRIGGER billium_invoice_line_freeze BEFORE INSERT OR UPDATE OR DELETE ON public.billium_invoice_line FOR EACH ROW EXECUTE FUNCTION public.billium_invoice_line_freeze();
+            CREATE TRIGGER billium_invoice_line_freeze BEFORE INSERT OR UPDATE OR DELETE ON __SCHEMA__.billium_invoice_line FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_invoice_line_freeze();
 
-            CREATE OR REPLACE FUNCTION public.billium_settlement_intent_guard() RETURNS trigger
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_settlement_intent_guard() RETURNS trigger
             LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'billium: immutable intent' USING ERRCODE = '55000'; END IF;
@@ -600,10 +601,10 @@ return new class extends PackmanMigration
                 THEN RAISE EXCEPTION 'billium: immutable intent identity or invalid revision' USING ERRCODE = '55000'; END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_settlement_intent_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_settlement_intent_guard() FROM PUBLIC;
 
-            CREATE TRIGGER billium_settlement_intent_guard BEFORE UPDATE OR DELETE ON public.billium_settlement_intent FOR EACH ROW EXECUTE FUNCTION public.billium_settlement_intent_guard();
-            SQL);
+            CREATE TRIGGER billium_settlement_intent_guard BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_settlement_intent FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_settlement_intent_guard();
+            SQL));
     }
 
     public function down(): never

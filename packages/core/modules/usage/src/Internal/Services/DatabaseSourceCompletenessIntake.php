@@ -9,6 +9,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runtime\FinancialMode;
@@ -42,7 +43,7 @@ final readonly class DatabaseSourceCompletenessIntake implements SourceCompleten
             body: function (TransactionContext $context) use ($command, $evidence): FreezeReceipt {
                 $this->runner->assertCurrent(context: $context, moduleId: 'usage');
                 $db = $this->store->database($context->connectionName());
-                $db->statement(query: 'INSERT INTO public.billium_usage_source_head (seller_ref,environment,source_ref)
+                $db->statement(query: 'INSERT INTO '.BilliumSchema::current().'.billium_usage_source_head (seller_ref,environment,source_ref)
                     VALUES (?,?,?) ON CONFLICT DO NOTHING', bindings: [$command->sellerRef, $command->environment, $evidence->sourceRef]);
                 $context->lock(new LockRequest(
                     rank: LockRank::UsageSeries, table: 'billium_usage_source_head', keys: [$evidence->sourceRef], keyColumn: 'source_ref',

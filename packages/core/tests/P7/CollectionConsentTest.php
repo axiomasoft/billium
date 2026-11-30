@@ -34,6 +34,7 @@ use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Contracts\Runtime\FinancialSessionAdmission;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\Receipt;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Diagnostics\BilliumCompatibilityDoctorCheck;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
@@ -193,8 +194,8 @@ final class CollectionConsentTest extends CollectionTestCase
         // DB CHECK constraint backstop also blocks direct raw PAN insert into billium_collection_consent_binding.
         $ownerPdo = TestEnvironment::pdo(owner: true);
         try {
-            $ownerPdo->exec(<<<'SQL'
-                INSERT INTO public.billium_collection_consent_binding (
+            $ownerPdo->exec(BilliumSchema::sql(<<<'SQL'
+                INSERT INTO {schema}.billium_collection_consent_binding (
                     seller_ref, environment, billing_account_ref, customer_ref,
                     consent_ref, consent_version, payment_method_ref, token_locator,
                     merchant_account_ref, merchant_config_revision, provider_id, driver_id,
@@ -209,15 +210,15 @@ final class CollectionConsentTest extends CollectionTestCase
                     'ev', 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
                     'sha256:0000000000000000000000000000000000000000000000000000000000000000', now()
                 )
-                SQL);
+                SQL));
             self::fail('PostgreSQL CHECK constraint must reject raw PAN');
         } catch (PDOException $exception) {
             self::assertSame('23514', $exception->getCode());
         }
 
         try {
-            $ownerPdo->exec(<<<'SQL'
-                INSERT INTO public.billium_collection_consent_binding (
+            $ownerPdo->exec(BilliumSchema::sql(<<<'SQL'
+                INSERT INTO {schema}.billium_collection_consent_binding (
                     seller_ref, environment, billing_account_ref, customer_ref,
                     consent_ref, consent_version, payment_method_ref, token_locator,
                     merchant_account_ref, merchant_config_revision, provider_id, driver_id,
@@ -232,14 +233,14 @@ final class CollectionConsentTest extends CollectionTestCase
                     'ev', 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
                     'sha256:0000000000000000000000000000000000000000000000000000000000000000', now()
                 )
-                SQL);
+                SQL));
             self::fail('PostgreSQL CHECK constraint must reject a cvv label in token_locator');
         } catch (PDOException $exception) {
             self::assertSame('23514', $exception->getCode());
         }
 
-        $policy = $ownerPdo->query(<<<'SQL'
-            INSERT INTO public.billium_collection_dunning_policy (
+        $policy = $ownerPdo->query(BilliumSchema::sql(<<<'SQL'
+            INSERT INTO {schema}.billium_collection_dunning_policy (
                 seller_ref, environment, policy_ref, policy_version, allowed_channels, ordered_steps,
                 max_business_decline_attempts, max_delivery_retries, retryable_decline_categories,
                 recovery_horizon_seconds, min_outstanding_minor, policy_digest, created_at
@@ -247,12 +248,12 @@ final class CollectionConsentTest extends CollectionTestCase
                 'seller-a', 'test', 'policy-sql-guard', 1, '["sms"]'::jsonb, '[{"channel":"sms"}]'::jsonb,
                 1, 1, '[]'::jsonb, 86400, 0, 'digest', now()
             ) RETURNING id
-            SQL);
+            SQL));
         self::assertNotFalse($policy);
         $policyId = $policy->fetchColumn();
         self::assertTrue(is_int($policyId) || (is_string($policyId) && ctype_digit($policyId)));
-        $case = $ownerPdo->query(<<<SQL
-            INSERT INTO public.billium_collection_dunning_case (
+        $case = $ownerPdo->query(BilliumSchema::sql(<<<SQL
+            INSERT INTO {schema}.billium_collection_dunning_case (
                 seller_ref, environment, case_ref, billing_account_ref, obligation_ref,
                 collection_generation, policy_id, policy_ref, policy_version, currency,
                 initial_amount_minor, current_open_minor, status, case_revision,
@@ -265,7 +266,7 @@ final class CollectionConsentTest extends CollectionTestCase
                 0, 1,
                 now() + interval '1 day', now(), now(), 'digest'
             ) RETURNING id
-            SQL);
+            SQL));
         self::assertNotFalse($case);
         $caseId = $case->fetchColumn();
         self::assertTrue(is_int($caseId) || (is_string($caseId) && ctype_digit($caseId)));
@@ -274,8 +275,8 @@ final class CollectionConsentTest extends CollectionTestCase
             'sql-cvv-key' => '{"cvv":"123"}',
         ] as $messageId => $payload) {
             try {
-                $ownerPdo->exec(<<<SQL
-                    INSERT INTO public.billium_collection_notification (
+                $ownerPdo->exec(BilliumSchema::sql(<<<SQL
+                    INSERT INTO {schema}.billium_collection_notification (
                         seller_ref, environment, message_id, dunning_case_id, case_ref, step_no,
                         template_ref, template_revision, recipient_channel, recipient_ref,
                         payload, payload_digest, status, notification_revision, delivery_attempts,
@@ -286,7 +287,7 @@ final class CollectionConsentTest extends CollectionTestCase
                         '{$payload}'::jsonb, 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
                         'pending', 1, 0, now(), now()
                     )
-                    SQL);
+                    SQL));
                 self::fail('PostgreSQL CHECK constraint must reject notification payload '.$messageId);
             } catch (PDOException $exception) {
                 self::assertSame('23514', $exception->getCode(), $messageId);
@@ -912,10 +913,10 @@ final class CollectionConsentTest extends CollectionTestCase
         // PostgreSQL immutability & non-revival triggers reject raw SQL tampering even as owner.
         $ownerPdo = TestEnvironment::pdo(owner: true);
         foreach ([
-            ["UPDATE public.billium_collection_consent_binding SET payment_method_ref = 'pm_tampered' WHERE consent_ref = 'consent-rev'", '55000'],
-            ["UPDATE public.billium_collection_guard_tombstone SET reason = 'tampered' WHERE consent_ref = 'consent-rev'", '55000'],
-            ["UPDATE public.billium_collection_consent_guard SET status = 'active', guard_revision = guard_revision + 1, revoked_at = NULL, revocation_receipt_ref = NULL, effective_at = NULL WHERE consent_ref = 'consent-rev'", '23514'],
-            ["DELETE FROM public.billium_collection_consent_guard WHERE consent_ref = 'consent-rev'", '23514'],
+            ['UPDATE '.BilliumSchema::current().".billium_collection_consent_binding SET payment_method_ref = 'pm_tampered' WHERE consent_ref = 'consent-rev'", '55000'],
+            ['UPDATE '.BilliumSchema::current().".billium_collection_guard_tombstone SET reason = 'tampered' WHERE consent_ref = 'consent-rev'", '55000'],
+            ['UPDATE '.BilliumSchema::current().".billium_collection_consent_guard SET status = 'active', guard_revision = guard_revision + 1, revoked_at = NULL, revocation_receipt_ref = NULL, effective_at = NULL WHERE consent_ref = 'consent-rev'", '23514'],
+            ['DELETE FROM '.BilliumSchema::current().".billium_collection_consent_guard WHERE consent_ref = 'consent-rev'", '23514'],
         ] as [$sql, $expectedState]) {
             try {
                 $ownerPdo->exec($sql);

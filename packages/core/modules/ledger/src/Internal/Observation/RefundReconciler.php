@@ -9,6 +9,7 @@ use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Ledger\Internal\Commands\AllocateLockPlan;
 use Billium\Ledger\Internal\Receipts\AllocationReceiptWriter;
@@ -50,28 +51,28 @@ final readonly class RefundReconciler
             throw new InvalidArgumentException('The consistency window is nonnegative and the limit between 1 and 1000');
         }
         $caller = $this->callers->current();
-        $candidates = $this->roots->connection()->select(<<<'SQL'
-            SELECT p.id FROM public.billium_payment p
-            LEFT JOIN public.billium_refund_reconcile_progress progress ON progress.payment_id = p.id
+        $candidates = $this->roots->connection()->select(BilliumSchema::sql(<<<'SQL'
+            SELECT p.id FROM {schema}.billium_payment p
+            LEFT JOIN {schema}.billium_refund_reconcile_progress progress ON progress.payment_id = p.id
             WHERE p.seller_ref = ? AND p.environment = ? AND p.kind = 'charge' AND (
                 p.refunded_minor > 0
-                OR EXISTS (SELECT 1 FROM public.billium_observed_payment r WHERE r.installation_ref = p.installation_ref AND r.seller_ref = p.seller_ref AND r.environment = p.environment
+                OR EXISTS (SELECT 1 FROM {schema}.billium_observed_payment r WHERE r.installation_ref = p.installation_ref AND r.seller_ref = p.seller_ref AND r.environment = p.environment
                     AND r.currency = p.currency AND r.billing_account_ref = p.billing_account_ref
                     AND r.kind = 'refund' AND r.original_ref = p.payment_ref AND r.source_authority = p.source_authority)
-                OR EXISTS (SELECT 1 FROM public.billium_ledger_discrepancy d JOIN public.billium_observed_payment c ON c.id = d.observed_payment_id
+                OR EXISTS (SELECT 1 FROM {schema}.billium_ledger_discrepancy d JOIN {schema}.billium_observed_payment c ON c.id = d.observed_payment_id
                     WHERE d.seller_ref = p.seller_ref AND d.environment = p.environment AND d.reason = 'refund_basis_mismatch'
                       AND c.operation_ref = p.operation_ref AND c.source_authority = p.source_authority
-                      AND NOT EXISTS (SELECT 1 FROM public.billium_discrepancy_event e WHERE e.discrepancy_id = d.id AND e.kind = 'resolved')))
+                      AND NOT EXISTS (SELECT 1 FROM {schema}.billium_discrepancy_event e WHERE e.discrepancy_id = d.id AND e.kind = 'resolved')))
               AND greatest(
-                  (SELECT max(v.created_at) FROM public.billium_payment_revision v WHERE v.seller_ref = p.seller_ref AND v.environment = p.environment AND v.payment_id = p.id),
-                  (SELECT max(v.received_at) FROM public.billium_observed_payment r JOIN public.billium_observed_payment_revision v
+                  (SELECT max(v.created_at) FROM {schema}.billium_payment_revision v WHERE v.seller_ref = p.seller_ref AND v.environment = p.environment AND v.payment_id = p.id),
+                  (SELECT max(v.received_at) FROM {schema}.billium_observed_payment r JOIN {schema}.billium_observed_payment_revision v
                        ON v.seller_ref = r.seller_ref AND v.environment = r.environment AND v.observed_payment_id = r.id
                    WHERE r.installation_ref = p.installation_ref AND r.seller_ref = p.seller_ref AND r.environment = p.environment
                      AND r.currency = p.currency AND r.billing_account_ref = p.billing_account_ref AND r.kind = 'refund' AND r.original_ref = p.payment_ref
                      AND r.source_authority = p.source_authority),
                   p.created_at) <= now() - make_interval(secs => ?)
             ORDER BY progress.compared_at NULLS FIRST, p.id LIMIT ?
-            SQL, [$caller->sellerRef, $caller->environment, $window, $limit]);
+            SQL), [$caller->sellerRef, $caller->environment, $window, $limit]);
         $report = new RefundReconcileReport;
         foreach ($candidates as $candidate) {
             $payment = is_object($candidate) && is_int($candidate->id ?? null) ? $candidate->id : throw new LogicException('Expected a payment id');

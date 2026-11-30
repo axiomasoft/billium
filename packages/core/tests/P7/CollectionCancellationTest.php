@@ -24,6 +24,7 @@ use Billium\Contracts\Data\Envelopes\ExecutePayment;
 use Billium\Contracts\Data\Money;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\P7\Support\CollectionAdmissionScenario as Scenario;
 use Billium\Core\Tests\P7\Support\CollectionTestCase;
 use Billium\Core\Tests\Support\FixedSessionAdmission;
@@ -240,8 +241,8 @@ final class CollectionCancellationTest extends CollectionTestCase
         $app = $this->application();
         $app->make(RootPaymentCommands::class)->admit(Provider::scope(), $this->paymentFromOutbox())->orThrow();
         $owner = $this->owner();
-        $owner->unprepared("CREATE FUNCTION public.billium_test_cancel_dispatch_cas() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'");
-        $owner->unprepared("CREATE TRIGGER billium_test_cancel_dispatch_cas BEFORE UPDATE ON billium_execution_attempt FOR EACH ROW WHEN (OLD.state='admitted' AND NEW.state='dispatching') EXECUTE FUNCTION public.billium_test_cancel_dispatch_cas()");
+        $owner->unprepared('CREATE FUNCTION '.BilliumSchema::current().".billium_test_cancel_dispatch_cas() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'");
+        $owner->unprepared("CREATE TRIGGER billium_test_cancel_dispatch_cas BEFORE UPDATE ON billium_execution_attempt FOR EACH ROW WHEN (OLD.state='admitted' AND NEW.state='dispatching') EXECUTE FUNCTION ".BilliumSchema::current().'.billium_test_cancel_dispatch_cas()');
         try {
             $this->refuses(ProblemCode::RecoveryRequired, fn () => $this->dispatch('root-a'));
             self::assertSame(0, $this->rows('billium_collection_dispatch_permit'));
@@ -249,7 +250,7 @@ final class CollectionCancellationTest extends CollectionTestCase
             self::assertSame('authorized', $this->value('SELECT status FROM billium_collection_step'));
         } finally {
             $owner->unprepared('DROP TRIGGER billium_test_cancel_dispatch_cas ON billium_execution_attempt');
-            $owner->unprepared('DROP FUNCTION public.billium_test_cancel_dispatch_cas()');
+            $owner->unprepared('DROP FUNCTION '.BilliumSchema::current().'.billium_test_cancel_dispatch_cas()');
         }
         $this->retireComponent();
         $closure = $app->make(CollectionParticipants::class)->closeRevoked(Provider::scope(), $ref);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 // Unset retention refuses pruning; batches never share an economic root Tx.
 return [
     'connection' => null,
+    'schema' => env('BILLIUM_SCHEMA', 'public'),
     'installation_ref' => env('BILLIUM_INSTALLATION_REF'),
     // Every root Tx has a hard deadline; a seal waits for admitted roots only up to its lock timeout.
     'runner' => ['max_attempts' => 3, 'root_deadline_ms' => 30000],

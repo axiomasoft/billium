@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -13,9 +14,9 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
             -- Owner schedule. Host agreement state and grants are never copied here.
-            CREATE TABLE public.billium_schedule_component (
+            CREATE TABLE __SCHEMA__.billium_schedule_component (
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
                 component_key text COLLATE "C" NOT NULL,
@@ -35,7 +36,7 @@ return new class extends PackmanMigration
                     OR (agreement_revision>0 AND terms IS NOT NULL AND effective_at IS NOT NULL AND covered_until IS NOT NULL))
             );
 
-            CREATE TABLE public.billium_schedule_quote (
+            CREATE TABLE __SCHEMA__.billium_schedule_quote (
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
                 quote_ref text NOT NULL,
@@ -52,10 +53,10 @@ return new class extends PackmanMigration
                 UNIQUE (seller_ref, environment, quote_ref, component_ref, agreement_ref, agreement_revision, cancellation_generation, terms_digest)
             );
 
-            CREATE TRIGGER billium_schedule_quote_immutable BEFORE UPDATE OR DELETE ON public.billium_schedule_quote
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_schedule_quote_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_schedule_quote
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_schedule_revision (
+            CREATE TABLE __SCHEMA__.billium_schedule_revision (
                 seller_ref text NOT NULL,
                 environment text NOT NULL,
                 component_ref text NOT NULL,
@@ -72,15 +73,15 @@ return new class extends PackmanMigration
                 PRIMARY KEY (seller_ref, environment, component_ref, agreement_revision),
                 UNIQUE (seller_ref, environment, quote_ref),
                 FOREIGN KEY (seller_ref,environment,component_ref,agreement_ref)
-                    REFERENCES public.billium_schedule_component (seller_ref,environment,component_ref,agreement_ref),
+                    REFERENCES __SCHEMA__.billium_schedule_component (seller_ref,environment,component_ref,agreement_ref),
                 FOREIGN KEY (seller_ref,environment,quote_ref,component_ref,agreement_ref,agreement_revision,cancellation_generation,terms_digest)
-                    REFERENCES public.billium_schedule_quote (seller_ref,environment,quote_ref,component_ref,agreement_ref,agreement_revision,cancellation_generation,terms_digest)
+                    REFERENCES __SCHEMA__.billium_schedule_quote (seller_ref,environment,quote_ref,component_ref,agreement_ref,agreement_revision,cancellation_generation,terms_digest)
             );
 
-            CREATE TRIGGER billium_schedule_revision_immutable BEFORE UPDATE OR DELETE ON public.billium_schedule_revision
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_schedule_revision_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_schedule_revision
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_schedule_period (
+            CREATE TABLE __SCHEMA__.billium_schedule_period (
                 seller_ref text NOT NULL,
                 environment text NOT NULL,
                 period_ref text NOT NULL,
@@ -101,19 +102,19 @@ return new class extends PackmanMigration
                 UNIQUE (seller_ref,environment,coverage_ref),
                 UNIQUE (seller_ref,environment,occurrence_ref),
                 FOREIGN KEY (seller_ref,environment,component_ref,agreement_revision)
-                    REFERENCES public.billium_schedule_revision (seller_ref,environment,component_ref,agreement_revision)
+                    REFERENCES __SCHEMA__.billium_schedule_revision (seller_ref,environment,component_ref,agreement_revision)
                     DEFERRABLE INITIALLY DEFERRED
             );
 
-            CREATE TRIGGER billium_schedule_period_immutable BEFORE UPDATE OR DELETE ON public.billium_schedule_period
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
-            SQL);
+            CREATE TRIGGER billium_schedule_period_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_schedule_period
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_schedule_component');
-        RuntimeGrants::grant('UPDATE (agreement_revision, cancellation_generation, funding_revision, action, effective_at, covered_until, terms)', 'public.billium_schedule_component');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_schedule_quote');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_schedule_revision');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_schedule_period');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_schedule_component');
+        RuntimeGrants::grant('UPDATE (agreement_revision, cancellation_generation, funding_revision, action, effective_at, covered_until, terms)', 'billium_schedule_component');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_schedule_quote');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_schedule_revision');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_schedule_period');
     }
 
     public function down(): never

@@ -8,6 +8,7 @@ use Billium\Contracts\Data\Envelopes\PaymentObservation;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder;
 use Packman\Attributes\Internal;
@@ -45,7 +46,7 @@ final class ObservationOwnership
             || $expected->environment !== $o->environment || $expected->sourceAuthority !== $o->sourceAuthority) {
             throw new ProblemException(ProblemCode::AuthDenied, 'Original revision proof differs from admitted scope');
         }
-        $verdict = $db->scalar('SELECT public.billium_prove_observation_revision(?,?,?,?,?,?,?,?,?::jsonb,?)', [
+        $verdict = $db->scalar('SELECT '.BilliumSchema::current().'.billium_prove_observation_revision(?,?,?,?,?,?,?,?,?::jsonb,?)', [
             $o->installationRef, $o->sellerRef, $o->environment, $o->sourceAuthority, $o->providerAccountRef, $o->operationRef, $o->originalPaymentRef ?? $o->operationRef,
             $expected->intentOwnerNamespace, json_encode($o->raw, JSON_THROW_ON_ERROR), $proof]);
         if ($verdict === 'denied') {
@@ -56,7 +57,7 @@ final class ObservationOwnership
     public static function check(Connection $db, TransactionContext $context, PaymentObservation $observation): void
     {
         $caller = $context->caller();
-        $binding = $db->selectOne('SELECT public.billium_claim_observation_owner(?,?,?,?,?,?,?,?,?::jsonb) AS verdict', [
+        $binding = $db->selectOne('SELECT '.BilliumSchema::current().'.billium_claim_observation_owner(?,?,?,?,?,?,?,?,?::jsonb) AS verdict', [
             $caller->installationRef, $caller->sellerRef, $caller->environment, $observation->sourceAuthority, $observation->providerAccountRef,
             $observation->operationRef, $observation->originalPaymentRef ?? $observation->operationRef, $context->spec()->financialScope?->intentOwnerNamespace,
             json_encode($observation->raw, JSON_THROW_ON_ERROR),
