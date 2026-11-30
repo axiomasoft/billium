@@ -388,7 +388,7 @@ final class CommercialModuleCompositionTest extends CompositionTestCase
     public function test_fresh_composition_quotes_and_freezes_fixed_price_without_ledger_or_usage(): void
     {
         foreach (['billium_obligation', 'billium_usage_fact', 'billium_invoice', 'billium_execution_operation'] as $table) {
-            self::assertNull($this->owner()->scalar("SELECT to_regclass('public.{$table}')::text"));
+            self::assertNull($this->owner()->scalar("SELECT to_regclass('".BilliumSchema::current().".{$table}')::text"));
         }
         self::assertFalse($this->application()->bound(Ledger::class));
         self::assertFalse($this->application()->bound(Usage::class));

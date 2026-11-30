@@ -8,6 +8,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\ExecutionTestCase;
@@ -61,7 +62,8 @@ final class FinancialSessionSealTest extends ExecutionTestCase
         $this->application()->forgetInstance(DatabaseInstallation::class);
         $holder = TestEnvironment::pdo();
         $holder->beginTransaction();
-        self::pdoValue($holder, 'SELECT id FROM billium_financial_session WHERE epoch=1 FOR SHARE');
+        $holder->prepare("SELECT set_config('billium.installation_ref', ?, true)")->execute([self::INSTALLATION]);
+        self::pdoValue($holder, 'SELECT id FROM '.BilliumSchema::current().'.billium_financial_session WHERE epoch=1 FOR SHARE');
         self::assertNotSame(self::pdoValue($holder, 'SELECT pg_backend_pid()'), $this->value('SELECT pg_backend_pid()'));
         try {
             $this->authority->issueTransition('seal', 'bounded-seal', [1]);

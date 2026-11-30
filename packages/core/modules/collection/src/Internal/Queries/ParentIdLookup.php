@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Collection\Internal\Queries;
 
+use Billium\Core\Database\BilliumSchema;
 use Closure;
 use Illuminate\Database\Query\Builder;
 use Packman\Attributes\Internal;
@@ -39,7 +40,7 @@ final class ParentIdLookup
     {
         return static function (Builder $query) use ($table, $refColumn, $sellerRef, $environment, $ref): void {
             $query->select('id')
-                ->from($table)
+                ->from(BilliumSchema::qualify($table))
                 ->where('seller_ref', $sellerRef)
                 ->where('environment', $environment)
                 ->where($refColumn, $ref);

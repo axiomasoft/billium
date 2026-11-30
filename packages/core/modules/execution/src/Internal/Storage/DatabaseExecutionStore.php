@@ -12,6 +12,7 @@ use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Contracts\Runtime\FinancialSessionAdmission;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runtime\FinancialMode;
@@ -105,44 +106,45 @@ final class DatabaseExecutionStore implements ExecutionStore, RootIdentityStore
 
     public function plan(ExecutionScope $executionScope, string $operationRef, bool $includeChildren = false, ?TransactionContext $context = null): ExecutionLockPlan
     {
-        $this->tables->assertScope($executionScope, $context);
-        $operation = $this->operation($executionScope, $operationRef, $context);
-        if ($operation === null) {
-            return new ExecutionLockPlan($executionScope, $operationRef, [], ['execution', 'platform'], ExecutionCodec::digest([$executionScope, $operationRef, []]));
-        }
-        $root = $operation->rootOperationRef;
-        $locks = [];
-        $parts = $this->tables->query('observation_partition', $executionScope, $context)->where('root_operation_ref', $root)->orderBy('id')->pluck('id')->all();
-        if ($parts !== []) {
-            $locks[] = new LockRequest(LockRank::FeedPartition, 'billium_execution_observation_partition', array_values(array_map(ExecutionRows::integer(...), $parts)));
-        }
-        $row = $this->tables->query('operation', $executionScope, $context)->where('operation_ref', $root)->first();
-        if ($row !== null) {
-            $locks[] = new LockRequest(LockRank::RootCharge, 'billium_execution_operation', [ExecutionRows::integer($row->id)]);
-        }
-
-        $children = $this->tables->query('operation', $executionScope, $context)->where('root_operation_ref', $root)->where('operation_ref', '<>', $root);
-        $ids = array_values(array_map(ExecutionRows::integer(...), $children->orderBy('id')->pluck('id')->all()));
-        if ($ids !== []) {
-            $locks[] = new LockRequest(LockRank::ChildEffect, 'billium_execution_operation', $ids);
-        }
-
-        $capacity = $this->tables->query('capacity', $executionScope, $context)->where('root_operation_ref', $root)->first();
-        if ($capacity !== null) {
-            $locks[] = new LockRequest(LockRank::Capacity, 'billium_execution_capacity', [ExecutionRows::integer($capacity->id)]);
-        }
-        foreach ([1 => 'reservation', 2 => 'authorization'] as $segment => $table) {
-            $rows = $this->tables->query($table, $executionScope, $context)->where('root_operation_ref', $root)->orderBy('id')->pluck('id')->all();
-            if ($rows !== []) {
-                $locks[] = new LockRequest(LockRank::Capacity, 'billium_execution_'.$table, array_values(array_map(ExecutionRows::integer(...), $rows)), segment: $segment);
+        return $this->tables->withScope($executionScope, function () use ($executionScope, $operationRef, $context): ExecutionLockPlan {
+            $operation = $this->operation($executionScope, $operationRef, $context);
+            if ($operation === null) {
+                return new ExecutionLockPlan($executionScope, $operationRef, [], ['execution', 'platform'], ExecutionCodec::digest([$executionScope, $operationRef, []]));
             }
-        }
-        $attemptIds = $this->tables->query('attempt', $executionScope, $context)->whereIn('operation_ref', $this->tables->query('operation', $executionScope, $context)->where('root_operation_ref', $root)->pluck('operation_ref')->all())->orderBy('id')->pluck('id')->all();
-        if ($attemptIds !== []) {
-            $locks[] = new LockRequest(LockRank::Attempt, 'billium_execution_attempt', array_values(array_map(ExecutionRows::integer(...), $attemptIds)));
-        }
+            $root = $operation->rootOperationRef;
+            $locks = [];
+            $parts = $this->tables->query('observation_partition', $executionScope, $context)->where('root_operation_ref', $root)->orderBy('id')->pluck('id')->all();
+            if ($parts !== []) {
+                $locks[] = new LockRequest(LockRank::FeedPartition, 'billium_execution_observation_partition', array_values(array_map(ExecutionRows::integer(...), $parts)));
+            }
+            $row = $this->tables->query('operation', $executionScope, $context)->where('operation_ref', $root)->first();
+            if ($row !== null) {
+                $locks[] = new LockRequest(LockRank::RootCharge, 'billium_execution_operation', [ExecutionRows::integer($row->id)]);
+            }
 
-        return new ExecutionLockPlan($executionScope, $root, $locks, ['execution', 'platform'], ExecutionCodec::digest([$executionScope, $root, $locks]));
+            $children = $this->tables->query('operation', $executionScope, $context)->where('root_operation_ref', $root)->where('operation_ref', '<>', $root);
+            $ids = array_values(array_map(ExecutionRows::integer(...), $children->orderBy('id')->pluck('id')->all()));
+            if ($ids !== []) {
+                $locks[] = new LockRequest(LockRank::ChildEffect, 'billium_execution_operation', $ids);
+            }
+
+            $capacity = $this->tables->query('capacity', $executionScope, $context)->where('root_operation_ref', $root)->first();
+            if ($capacity !== null) {
+                $locks[] = new LockRequest(LockRank::Capacity, 'billium_execution_capacity', [ExecutionRows::integer($capacity->id)]);
+            }
+            foreach ([1 => 'reservation', 2 => 'authorization'] as $segment => $table) {
+                $rows = $this->tables->query($table, $executionScope, $context)->where('root_operation_ref', $root)->orderBy('id')->pluck('id')->all();
+                if ($rows !== []) {
+                    $locks[] = new LockRequest(LockRank::Capacity, 'billium_execution_'.$table, array_values(array_map(ExecutionRows::integer(...), $rows)), segment: $segment);
+                }
+            }
+            $attemptIds = $this->tables->query('attempt', $executionScope, $context)->whereIn('operation_ref', $this->tables->query('operation', $executionScope, $context)->where('root_operation_ref', $root)->pluck('operation_ref')->all())->orderBy('id')->pluck('id')->all();
+            if ($attemptIds !== []) {
+                $locks[] = new LockRequest(LockRank::Attempt, 'billium_execution_attempt', array_values(array_map(ExecutionRows::integer(...), $attemptIds)));
+            }
+
+            return new ExecutionLockPlan($executionScope, $root, $locks, ['execution', 'platform'], ExecutionCodec::digest([$executionScope, $root, $locks]));
+        }, $context);
     }
 
     public function lock(TransactionContext $transactionContext, ExecutionLockPlan $executionLockPlan): void
@@ -257,7 +259,7 @@ final class DatabaseExecutionStore implements ExecutionStore, RootIdentityStore
             throw new ProblemException(ProblemCode::IdempotencyConflict, 'Original receipt or operation has another retained owner');
         }
         $this->insertArchivedExecution($ctx, $identity);
-        $this->tables->database($ctx)->table('billium_execution_original_identity_import')->insert(ExecutionTables::scope($scope) + [
+        $this->tables->database($ctx)->table(BilliumSchema::qualify('billium_execution_original_identity_import'))->insert(ExecutionTables::scope($scope) + [
             'intent_owner_namespace' => $scope->intentOwnerNamespace, 'operation_ref' => $identity->operationRef, 'attempt_ref' => $identity->attemptRef,
             'command_key_digest' => $identity->qualifiedKeyDigest, 'input_digest' => $identity->inputDigest, 'manifest_digest' => $identity->manifestDigest,
             'source_journal_digest' => $identity->sourceJournalDigest, 'identity_digest' => $digest, 'original_lineage' => $identity->originalLineage,
@@ -296,19 +298,19 @@ final class DatabaseExecutionStore implements ExecutionStore, RootIdentityStore
             }
             $identity += $terms + ['reason_code' => $a->reasonCode, 'category' => $a->category, 'receipt_ref' => PaymentIdentity::reference($scope, $a->operationRef, 'admission')];
         }
-        if ($db->table('billium_execution_'.$table)->insertOrIgnore($identity) !== 1) {
+        if ($db->table(BilliumSchema::qualify('billium_execution_'.$table))->insertOrIgnore($identity) !== 1) {
             throw new ProblemException(ProblemCode::IdempotencyConflict, 'The global original business identity or reference already has an owner');
         }
-        $db->table('billium_execution_operation')->insert($shared + $terms + [
+        $db->table(BilliumSchema::qualify('billium_execution_operation'))->insert($shared + $terms + [
             'kind' => $a->kind->value, 'business_intent_ref' => $b->businessIntentRef, 'binding_digest' => ExecutionCodec::bindingDigest($b),
             'merchant_revision_ref' => $b->merchantRevisionRef, 'merchant_account_ref' => $b->merchantAccountRef, 'driver_id' => $b->driverId,
             'driver_contract_version' => $b->driverContractVersion, 'capability_digest' => $b->capabilityDigest, 'state' => 'unknown', 'revision' => 0,
             'economic_digest' => $a->semanticDigest, 'collection_authorization_ref' => $b->collectionAuthorizationRef,
         ]);
         if ($root) {
-            $db->table('billium_execution_capacity')->insert(ExecutionTables::scope($scope) + ['root_operation_ref' => $b->rootOperationRef, 'currency' => $a->requested->currency->code]);
+            $db->table(BilliumSchema::qualify('billium_execution_capacity'))->insert(ExecutionTables::scope($scope) + ['root_operation_ref' => $b->rootOperationRef, 'currency' => $a->requested->currency->code]);
         }
-        $db->table('billium_execution_attempt')->insert(ExecutionTables::scope($scope) + ['attempt_ref' => $a->attemptRef, 'operation_ref' => $a->operationRef,
+        $db->table(BilliumSchema::qualify('billium_execution_attempt'))->insert(ExecutionTables::scope($scope) + ['attempt_ref' => $a->attemptRef, 'operation_ref' => $a->operationRef,
             'provider_reference' => $a->providerReference, 'provider_id' => $a->providerId, 'merchant_account_ref' => $b->merchantAccountRef,
             'state' => 'unknown', 'lease_fence' => $a->originalFence + 1, 'session_epoch' => $a->originalEpoch, 'owner_session_ref' => $a->originalOwner,
             'request_digest' => $a->requestDigest, 'started_at' => ExecutionRows::stamp($a->startedAt), 'request_deadline_at' => ExecutionRows::stamp($a->deadline),

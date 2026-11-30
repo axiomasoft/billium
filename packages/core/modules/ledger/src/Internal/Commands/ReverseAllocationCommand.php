@@ -8,6 +8,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
 use Billium\Ledger\Data\Allocations\ReverseAllocation;
 use Billium\Ledger\Data\Runtime\LedgerReceipt;
@@ -56,7 +57,7 @@ final readonly class ReverseAllocationCommand
         }
         $connection = $this->databases->connection($context->connectionName());
         $read = function () use ($connection, $caller, $command): array {
-            $rows = $connection->table('billium_allocation as a')->join('billium_obligation as o', 'o.id', '=', 'a.obligation_id')
+            $rows = $connection->table(BilliumSchema::qualify('billium_allocation').' as a')->join(BilliumSchema::qualify('billium_obligation').' as o', 'o.id', '=', 'a.obligation_id')
                 ->where('a.seller_ref', $caller->sellerRef)->where('a.environment', $caller->environment)
                 ->where(is_int($command->allocationRef) ? 'a.id' : 'a.receipt_ref',
                     is_int($command->allocationRef) ? $command->allocationRef : 'allocation:'.$command->allocationRef)
@@ -98,7 +99,7 @@ final readonly class ReverseAllocationCommand
         ], 'ledger.allocation_reversal', $plan->invoices);
         if (! $receipt->replayed) {
             $body = $receipt->body();
-            $revision = $connection->table('billium_obligation')->where('id', $before['obligation'])->value('revision');
+            $revision = $connection->table(BilliumSchema::qualify('billium_obligation'))->where('id', $before['obligation'])->value('revision');
             $invoice = $before['invoice'] === null ? null : ($invoices[$before['invoice']] ?? null);
             $this->writer->event($context, 'allocation.applied.v1', $before['obligation_ref'], AllocationReceiptWriter::int($revision), [
                 'receipt_ref' => $receiptRef,

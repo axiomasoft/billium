@@ -7,6 +7,7 @@ namespace Billium\Execution\Internal\Storage;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
@@ -23,7 +24,11 @@ final readonly class NamespaceStorage
 
     public function namespace(ExecutionScope $executionScope, ?TransactionContext $context = null): NamespaceRecord
     {
-        $row = $this->tables->query('namespace', $executionScope, $context)->where('intent_owner_namespace', $executionScope->intentOwnerNamespace)->first();
+        $row = $this->tables->withScope(
+            $executionScope,
+            fn () => $this->tables->query('namespace', $executionScope, $context)->where('intent_owner_namespace', $executionScope->intentOwnerNamespace)->first(),
+            $context,
+        );
 
         return ExecutionRecords::namespace($executionScope, $row);
     }
@@ -52,7 +57,7 @@ final readonly class NamespaceStorage
         }
         $q = $this->tables->query('namespace', $executionScope, $transactionContext)->where('intent_owner_namespace', $executionScope->intentOwnerNamespace);
         if ($expectedGeneration === 0) {
-            $inserted = $this->tables->database($transactionContext)->table('billium_execution_namespace')->insertOrIgnore(ExecutionTables::scope($executionScope) + ['intent_owner_namespace' => $executionScope->intentOwnerNamespace, 'state' => $namespaceState->value, 'canonicalization_version' => 'execution.intent.v1', 'completeness_receipt_ref' => $authorityEvidenceRef, 'generation' => 1]);
+            $inserted = $this->tables->database($transactionContext)->table(BilliumSchema::qualify('billium_execution_namespace'))->insertOrIgnore(ExecutionTables::scope($executionScope) + ['intent_owner_namespace' => $executionScope->intentOwnerNamespace, 'state' => $namespaceState->value, 'canonicalization_version' => 'execution.intent.v1', 'completeness_receipt_ref' => $authorityEvidenceRef, 'generation' => 1]);
             if ($inserted !== 1) {
                 ExecutionTables::refuse('Namespace creation race');
             }

@@ -37,7 +37,16 @@ final readonly class RuntimeGrants
         if (preg_match('/^[A-Z, ()a-z0-9_]+$/', $privileges) !== 1) {
             throw new LogicException("Unsafe runtime grant {$privileges} ON {$object}");
         }
-        $qualified = self::qualify($object);
+        self::grantQualified($privileges, self::qualify($object));
+    }
+
+    public static function grantSchemaUsage(string $schema): void
+    {
+        self::grantQualified('USAGE', 'SCHEMA '.BilliumSchema::quoteIdentifier($schema));
+    }
+
+    private static function grantQualified(string $privileges, string $qualified): void
+    {
         $role = self::role();
         if ($role === null) {
             return;

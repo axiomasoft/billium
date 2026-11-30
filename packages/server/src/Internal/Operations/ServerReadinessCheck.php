@@ -8,11 +8,13 @@ use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\FinancialAuthorityEvidence;
 use Billium\Core\Contracts\Runtime\FinancialSessionAdmission;
 use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Execution\Contracts\ExecutionReadiness;
 use Billium\Server\Internal\Readiness;
 use DateTimeImmutable;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Override;
 use Packman\Attributes\Internal;
@@ -88,9 +90,13 @@ final readonly class ServerReadinessCheck implements DoctorCheck
         }
 
         try {
-            $accepting = $db->table($schema.'.billium_module_state')->useWritePdo()
-                ->where('installation_ref', $installation)->where('state', 'accepting')
-                ->whereIn('module_id', $this->options->modules->enabled)->count();
+            $accepting = $this->withInstallationRls(
+                $db,
+                $installation,
+                fn (): int => $db->table($schema.'.billium_module_state')->useWritePdo()
+                    ->where('installation_ref', $installation)->where('state', 'accepting')
+                    ->whereIn('module_id', $this->options->modules->enabled)->count(),
+            );
             if ($accepting !== count($this->options->modules->enabled)) {
                 return 'billium.server.modules_not_accepting';
             }
@@ -140,15 +146,20 @@ final readonly class ServerReadinessCheck implements DoctorCheck
             }
 
             $schema = BilliumSchema::assertValid($this->options->schema);
-            $session = (array) $this->databases->connection($this->options->connection)->selectOne(<<<SQL
-                SELECT s.epoch, s.state, s.external_owner_session_ref AS owner_session_ref, s.deployment_generation,
-                    s.external_attachment_generation AS attachment_generation,
-                    s.authority_epoch, s.activation_certificate_ref, (
-                        SELECT e.transition_ref FROM {$schema}.billium_financial_session_event e
-                        WHERE e.session_id = s.id AND e.transition = 'activated' ORDER BY e.id DESC LIMIT 1
-                    ) AS transition_ref
-                FROM {$schema}.billium_financial_session s WHERE s.installation_ref = ? ORDER BY s.epoch DESC LIMIT 1
-                SQL, [$installation], false);
+            $db = $this->databases->connection($this->options->connection);
+            $session = (array) $this->withInstallationRls(
+                $db,
+                $installation,
+                fn (): mixed => $db->selectOne(<<<SQL
+                    SELECT s.epoch, s.state, s.external_owner_session_ref AS owner_session_ref, s.deployment_generation,
+                        s.external_attachment_generation AS attachment_generation,
+                        s.authority_epoch, s.activation_certificate_ref, (
+                            SELECT e.transition_ref FROM {$schema}.billium_financial_session_event e
+                            WHERE e.session_id = s.id AND e.transition = 'activated' ORDER BY e.id DESC LIMIT 1
+                        ) AS transition_ref
+                    FROM {$schema}.billium_financial_session s WHERE s.installation_ref = ? ORDER BY s.epoch DESC LIMIT 1
+                    SQL, [$installation], false),
+            );
             $epoch = $session['epoch'] ?? null;
             $transition = $session['transition_ref'] ?? null;
             if (! is_int($epoch) || ! is_string($transition) || ($session['state'] ?? null) !== 'active'
@@ -194,5 +205,26 @@ final readonly class ServerReadinessCheck implements DoctorCheck
         }
 
         return false;
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @return T
+     */
+    private function withInstallationRls(Connection $db, string $installationRef, Closure $read): mixed
+    {
+        if ($db->transactionLevel() > 0) {
+            RlsSessionContext::applyForValues($db, $installationRef, '', '');
+
+            return $read();
+        }
+
+        return $db->transaction(static function () use ($db, $installationRef, $read): mixed {
+            RlsSessionContext::applyForValues($db, $installationRef, '', '');
+
+            return $read();
+        });
     }
 }

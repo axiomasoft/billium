@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Testkit\Faults;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Data\FrozenBinding;
 use Billium\Execution\Enums\EffectKind;
 use Billium\Testkit\Drivers\ProviderRecord;
@@ -83,7 +84,7 @@ final readonly class ConservationVerifier
         }
 
         $capRow = $db->selectOne(
-            'SELECT authorized_limit_minor, confirmed_capture_minor, confirmed_refund_minor, released_authorization_minor, held_capture_minor, held_void_minor, held_refund_minor FROM billium_execution_capacity WHERE root_operation_ref = ?',
+            BilliumSchema::sql('SELECT authorized_limit_minor, confirmed_capture_minor, confirmed_refund_minor, released_authorization_minor, held_capture_minor, held_void_minor, held_refund_minor FROM {schema}.billium_execution_capacity WHERE root_operation_ref = ?'),
             [$rootOperationRef],
         );
         if (! is_object($capRow)) {
@@ -122,9 +123,9 @@ final readonly class ConservationVerifier
             }
         }
 
-        $attempts = self::asInt($db->scalar('SELECT count(*) FROM billium_execution_attempt'));
-        $providerFacts = self::asInt($db->scalar('SELECT count(*) FROM billium_execution_provider_fact'));
-        $allocationReceipts = self::asInt($db->scalar("SELECT count(*) FROM billium_allocation_receipt WHERE kind = 'payment_observation'"));
+        $attempts = self::asInt($db->scalar(BilliumSchema::sql('SELECT count(*) FROM {schema}.billium_execution_attempt')));
+        $providerFacts = self::asInt($db->scalar(BilliumSchema::sql('SELECT count(*) FROM {schema}.billium_execution_provider_fact')));
+        $allocationReceipts = self::asInt($db->scalar(BilliumSchema::sql("SELECT count(*) FROM {schema}.billium_allocation_receipt WHERE kind = 'payment_observation'")));
 
         if ($providerCalls > $attempts) {
             throw new RuntimeException('Provider calls exceed persisted attempts');
@@ -135,7 +136,7 @@ final readonly class ConservationVerifier
 
         $payment = null;
         $paymentRow = $db->selectOne(
-            'SELECT id, captured_minor, refunded_minor, allocated_minor FROM billium_payment WHERE operation_ref = ?',
+            BilliumSchema::sql('SELECT id, captured_minor, refunded_minor, allocated_minor FROM {schema}.billium_payment WHERE operation_ref = ?'),
             [$rootOperationRef],
         );
         if (is_object($paymentRow)) {
@@ -151,7 +152,7 @@ final readonly class ConservationVerifier
                 throw new RuntimeException('Ledger payment conservation violated');
             }
             $sumAllocations = self::asInt($db->scalar(
-                'SELECT COALESCE(SUM(amount_minor), 0) FROM billium_allocation WHERE payment_id = ?',
+                BilliumSchema::sql('SELECT COALESCE(SUM(amount_minor), 0) FROM {schema}.billium_allocation WHERE payment_id = ?'),
                 [self::intCol($paymentRow, 'id')],
             ));
             if ($sumAllocations !== $payment['allocated']) {
@@ -162,7 +163,7 @@ final readonly class ConservationVerifier
         $obligation = null;
         if ($obligationRef !== null) {
             $obRow = $db->selectOne(
-                'SELECT amount_due_minor, adjusted_minor, allocated_minor, credited_minor, open_minor FROM billium_obligation WHERE obligation_ref = ?',
+                BilliumSchema::sql('SELECT amount_due_minor, adjusted_minor, allocated_minor, credited_minor, open_minor FROM {schema}.billium_obligation WHERE obligation_ref = ?'),
                 [$obligationRef],
             );
             if (! is_object($obRow)) {

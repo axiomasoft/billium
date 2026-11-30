@@ -7,6 +7,7 @@ namespace Billium\Execution\Internal\Repair;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Contracts\ExecutionStore;
 use Billium\Execution\Data\OperationRecord;
 use Billium\Execution\Data\ProviderFact;
@@ -67,12 +68,12 @@ final readonly class LinkedCorrectionApproval
             || ExecutionCodec::digest($basis) !== $review->basis_digest) {
             $this->refuse();
         }
-        $item = $db->table('billium_execution_recon_item')->where(['review_ref' => $review->event_ref, 'root_ref' => $root->operationRef,
+        $item = $db->table(BilliumSchema::qualify('billium_execution_recon_item'))->where(['review_ref' => $review->event_ref, 'root_ref' => $root->operationRef,
             'kind' => 'balance_comparison', 'disposition' => 'exposure', 'evidence_ref' => $statement, 'source_digest' => $review->source_digest])
             ->whereRaw('comparison_basis = ?::jsonb AND observed = ?::jsonb', [$review->expected, $review->observed])->exists();
-        $custody = $db->table('billium_execution_provider_evidence')->where($route)->where('evidence_ref', $evidence)
+        $custody = $db->table(BilliumSchema::qualify('billium_execution_provider_evidence'))->where($route)->where('evidence_ref', $evidence)
             ->where('received_at', '<=', $observedAt)->exists();
-        $identity = $db->table('billium_execution_child_identity')->where($route)->where(['operation_kind' => 'refund', 'operation_ref' => $child->operationRef,
+        $identity = $db->table(BilliumSchema::qualify('billium_execution_child_identity'))->where($route)->where(['operation_kind' => 'refund', 'operation_ref' => $child->operationRef,
             'root_operation_ref' => $root->operationRef, 'intent_owner_namespace' => $action->scope->intentOwnerNamespace, 'source_context' => $root->binding->sourceContext,
             'reason_code' => $statement, 'category' => 'reconciliation_correction', 'currency' => $s->currency])->first(['receipt_ref', 'semantic_digest']);
         $reservation = $this->store->reservationForOperation($ctx, $child->operationRef);
@@ -80,7 +81,7 @@ final readonly class LinkedCorrectionApproval
             || $reservation->rootOperationRef !== $root->operationRef || $reservation->consumed->minor !== $s->operationAmount->minor || $reservation->releaseEvidenceRef !== $evidence) {
             $this->refuse();
         }
-        $revisions = $db->table('billium_execution_operation_revision')->where($route);
+        $revisions = $db->table(BilliumSchema::qualify('billium_execution_operation_revision'))->where($route);
         $applied = (clone $revisions)->where('operation_ref', $child->operationRef)->where('revision', $child->revision)
             ->where('material_digest', $child->economicDigest)->whereJsonContains('evidence_refs', $evidence)
             ->whereRaw('observed = ?::jsonb', [ExecutionCodec::encode($s)])->value('receipt_ref');
@@ -113,7 +114,7 @@ final readonly class LinkedCorrectionApproval
     private function precedingRevision(Connection $db, array $route, stdClass $row, OperationRecord $operation, string $admissionDigest): void
     {
         $revision = $operation->revision - 1;
-        $digest = $revision === 0 ? $admissionDigest : $db->table('billium_execution_operation_revision')->where($route)
+        $digest = $revision === 0 ? $admissionDigest : $db->table(BilliumSchema::qualify('billium_execution_operation_revision'))->where($route)
             ->where('operation_ref', $operation->operationRef)->where('revision', $revision)->value('material_digest');
         if (! is_string($digest)) {
             $this->refuse();

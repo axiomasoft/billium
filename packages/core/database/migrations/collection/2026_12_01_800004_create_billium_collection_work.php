@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -62,6 +63,8 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('UPDATE (status, next_attempt_at, fence, delivery_claims, last_reason)', 'billium_collection_work');
         RuntimeGrants::grant('EXECUTE', 'FUNCTION billium_lock_collection_dunning_case(p_ids bigint[], p_seller text, p_environment text, p_shared boolean)');
         RuntimeGrants::grant('EXECUTE', 'FUNCTION billium_collection_select_work(p_installation text, p_seller text, p_environment text, p_namespace text, p_profile text, p_recovery boolean, p_parked_step bigint, p_limit integer)');
+
+        BilliumRls::groupB(DB::connection($this->getConnection()), ['billium_collection_work']);
     }
 
     public function down(): never

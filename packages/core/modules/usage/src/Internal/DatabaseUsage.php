@@ -67,7 +67,7 @@ final readonly class DatabaseUsage implements Usage
                 if (! $stored instanceof stdClass || $stored->mode !== $stream->mode || $stored->normalization_ref !== $stream->normalizationRef) {
                     throw new ProblemException(ProblemCode::UsageConflict, 'commercial basis already has a different gross/net stream');
                 }
-                $db->table('billium_usage_metric')->insert([
+                $db->table(BilliumSchema::qualify('billium_usage_metric'))->insert([
                     'seller_ref' => $caller->sellerRef, 'environment' => $caller->environment,
                     'metric_ref' => $metric->metricRef, 'metric_version' => $metric->metricVersion,
                     'digest' => $metric->digest, 'unit' => $metric->unit, 'model' => $metric->model->id,
@@ -124,7 +124,7 @@ final readonly class DatabaseUsage implements Usage
         $exists = $db->transaction(static function () use ($db, $caller, $fact): bool {
             RlsSessionContext::apply($db, $caller);
 
-            return $db->table('billium_usage_fact')->useWritePdo()->where([
+            return $db->table(BilliumSchema::qualify('billium_usage_fact'))->useWritePdo()->where([
                 'seller_ref' => $caller->sellerRef, 'environment' => $caller->environment,
                 'source' => $fact->source, 'fact_id' => $fact->factId, 'revision' => $fact->revision,
             ])->exists();
@@ -140,7 +140,7 @@ final readonly class DatabaseUsage implements Usage
                 // Usage owns this leaf lock. No later platform or financial locks are acquired in the body.
                 $db->selectOne(query: 'SELECT pg_advisory_xact_lock(hashtextextended(?, 4202))',
                     bindings: [$this->codec->canonicalize([$caller->sellerRef, $caller->environment, $fact->source, $fact->factId])]);
-                $row = $db->table('billium_usage_metric')->where([
+                $row = $db->table(BilliumSchema::qualify('billium_usage_metric'))->where([
                     'seller_ref' => $caller->sellerRef, 'environment' => $caller->environment,
                     'metric_ref' => $fact->metricRef, 'metric_version' => $fact->metricVersion,
                 ])->first();
@@ -149,7 +149,7 @@ final readonly class DatabaseUsage implements Usage
                 }
                 $metric = $this->codec->decode(self::text($row->body));
                 assert($metric instanceof MetricVersion);
-                $previous = $db->table('billium_usage_fact')->where([
+                $previous = $db->table(BilliumSchema::qualify('billium_usage_fact'))->where([
                     'seller_ref' => $caller->sellerRef, 'environment' => $caller->environment,
                     'source' => $fact->source, 'fact_id' => $fact->factId,
                 ])->orderByDesc('revision')->first();
@@ -176,7 +176,7 @@ final readonly class DatabaseUsage implements Usage
                 }
                 $receipt = $this->codec->decode($this->codec->canonicalize($body));
                 assert($receipt instanceof UsageReceiptV2 || $receipt instanceof UsageReceipt);
-                $db->table('billium_usage_fact')->insert([
+                $db->table(BilliumSchema::qualify('billium_usage_fact'))->insert([
                     'seller_ref' => $caller->sellerRef, 'environment' => $caller->environment,
                     'source' => $fact->source, 'fact_id' => $fact->factId, 'revision' => $fact->revision,
                     'digest' => $fact->digest, 'metric_ref' => $fact->metricRef, 'metric_version' => $fact->metricVersion,

@@ -50,12 +50,12 @@ final readonly class DatabaseSourceCompletenessIntake implements SourceCompleten
                 ));
                 $scope = ['seller_ref' => $command->sellerRef, 'environment' => $command->environment,
                     'source_ref' => $evidence->sourceRef, 'evidence_seq' => $evidence->evidenceSeq];
-                $existing = $db->table('billium_usage_source_completeness')->where($scope)->first();
+                $existing = $db->table(BilliumSchema::qualify('billium_usage_source_completeness'))->where($scope)->first();
                 if ($existing !== null && $existing->evidence_digest !== $evidence->evidenceDigest) {
                     throw UsageProblems::error('completeness_conflict');
                 }
                 if ($existing === null) {
-                    $db->table('billium_usage_source_completeness')->insert([
+                    $db->table(BilliumSchema::qualify('billium_usage_source_completeness'))->insert([
                         ...$scope, 'status' => $evidence->status->value,
                         'range_start_micros' => $evidence->rangeStartMicros, 'range_end_micros' => $evidence->rangeEndMicros,
                         'watermark_micros' => $evidence->watermarkMicros, 'repair_or_replay_ref' => $evidence->repairOrReplayRef,

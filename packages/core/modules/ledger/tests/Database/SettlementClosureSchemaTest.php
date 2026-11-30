@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Ledger\Tests\Database;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\TestEnvironment;
 use Billium\Ledger\Data\Settlements\DeclareSettlementIntent;
 use Billium\Ledger\Tests\Schema\LedgerTestCase;
@@ -86,13 +87,14 @@ final class SettlementClosureSchemaTest extends LedgerTestCase
 
     public function test_guarded_routines_have_fixed_search_path_no_public_execute_and_one_owner(): void
     {
-        $rows = $this->table("SELECT p.proname,p.prosecdef,p.proconfig,p.proowner=(SELECT relowner FROM pg_class WHERE oid='billium_allocation'::regclass) AS same_owner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname IN ('billium_close_settlement_intent_no_effect','billium_allocate','billium_record_obligation','billium_lock_settlement_intent')");
+        $schema = BilliumSchema::current();
+        $rows = $this->table("SELECT p.proname,p.prosecdef,p.proconfig,p.proowner=(SELECT relowner FROM pg_class WHERE oid='{$schema}.billium_allocation'::regclass) AS same_owner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='{$schema}' AND p.proname IN ('billium_close_settlement_intent_no_effect','billium_allocate','billium_record_obligation','billium_lock_settlement_intent')");
         self::assertCount(4, $rows);
         foreach ($rows as $row) {
             self::assertTrue($row['prosecdef']);
             self::assertTrue($row['same_owner']);
             self::assertStringContainsString('search_path=pg_catalog, pg_temp', self::text($row['proconfig']));
         }
-        self::assertSame(0, $this->rows('pg_proc p', "p.pronamespace='public'::regnamespace AND p.proname LIKE 'billium_%' AND p.prosecdef AND EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE')"));
+        self::assertSame(0, $this->rows('pg_proc p', "p.pronamespace='".BilliumSchema::current()."'::regnamespace AND p.proname LIKE 'billium_%' AND p.prosecdef AND EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE')"));
     }
 }

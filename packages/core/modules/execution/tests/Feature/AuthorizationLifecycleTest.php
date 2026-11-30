@@ -16,6 +16,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\ExecutionTestCase;
 use Billium\Core\Tests\Support\FixedSessionAdmission;
 use Billium\Core\Tests\Support\SimulatedFinancialAuthorityEvidence;
@@ -110,7 +111,7 @@ final class AuthorizationLifecycleTest extends ExecutionTestCase
     public static function dispatchAndReduce(Application $app, string $ref): ReductionResult
     {
         self::dispatch($app, $ref);
-        $work = $app->make(DatabaseManager::class)->connection()->table('billium_execution_provider_work')
+        $work = $app->make(DatabaseManager::class)->connection('billium_owner')->table(BilliumSchema::qualify('billium_execution_provider_work'))
             ->where('operation_hint', $ref)->where('state', 'due')->value('work_ref');
         self::assertIsString($work);
         $result = $app->make(EvidenceReducer::class)->reduce($work);

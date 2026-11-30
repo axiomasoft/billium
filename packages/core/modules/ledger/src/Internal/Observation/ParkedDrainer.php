@@ -14,6 +14,7 @@ use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\Receipt;
 use Billium\Core\Data\Runtime\FinancialScope;
 use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Ledger\Data\Runtime\LedgerReceipt;
@@ -191,20 +192,25 @@ final readonly class ParkedDrainer
         $attemptedInboxes = [];
         while (count($statuses) < $limit) {
             // Re-select after each root so releasing an earlier bootstrap park admits its waiting revision.
-            $row = $this->connection()->selectOne(BilliumSchema::sql(<<<SQL
-            SELECT k.id, k.inbox_id, o.source_authority, binding.intent_owner_namespace FROM {schema}.billium_observation_park k
-            JOIN {schema}.billium_observed_payment o
-              ON o.id = k.observed_payment_id AND o.seller_ref = k.seller_ref AND o.environment = k.environment
-            LEFT JOIN {schema}.billium_observation_owner_binding binding ON binding.operation_key={$bindingKey}
-               AND binding.seller_ref=o.seller_ref AND binding.environment=o.environment
-               AND binding.installation_ref=o.installation_ref AND binding.source_authority=o.source_authority AND binding.operation_ref=o.operation_ref
-               AND binding.provider_account_ref=o.provider_account_ref
-            WHERE (binding.intent_owner_namespace IS NULL OR binding.intent_owner_namespace IN (SELECT jsonb_array_elements_text(?::jsonb)))
-              AND k.seller_ref = ? AND k.environment = ? AND k.released_at IS NULL
-              AND o.installation_ref = ? AND o.source_authority IN ({$authorities})
-              AND NOT (k.id = ANY(?::bigint[])) AND ({$ready})
-            ORDER BY k.revision, k.id LIMIT 1
-            SQL), [json_encode($caller->intentOwnerNamespaces, JSON_THROW_ON_ERROR), $caller->sellerRef, $caller->environment, $caller->installationRef, ...$caller->sourceAuthorities, '{'.implode(',', $attemptedParks).'}']);
+            $db = $this->connection();
+            $row = $db->transaction(static function () use ($db, $caller, $bindingKey, $authorities, $ready, $attemptedParks): mixed {
+                RlsSessionContext::apply($db, $caller);
+
+                return $db->selectOne(BilliumSchema::sql(<<<SQL
+                SELECT k.id, k.inbox_id, o.source_authority, binding.intent_owner_namespace FROM {schema}.billium_observation_park k
+                JOIN {schema}.billium_observed_payment o
+                  ON o.id = k.observed_payment_id AND o.seller_ref = k.seller_ref AND o.environment = k.environment
+                LEFT JOIN {schema}.billium_observation_owner_binding binding ON binding.operation_key={$bindingKey}
+                   AND binding.seller_ref=o.seller_ref AND binding.environment=o.environment
+                   AND binding.installation_ref=o.installation_ref AND binding.source_authority=o.source_authority AND binding.operation_ref=o.operation_ref
+                   AND binding.provider_account_ref=o.provider_account_ref
+                WHERE (binding.intent_owner_namespace IS NULL OR binding.intent_owner_namespace IN (SELECT jsonb_array_elements_text(?::jsonb)))
+                  AND k.seller_ref = ? AND k.environment = ? AND k.released_at IS NULL
+                  AND o.installation_ref = ? AND o.source_authority IN ({$authorities})
+                  AND NOT (k.id = ANY(?::bigint[])) AND ({$ready})
+                ORDER BY k.revision, k.id LIMIT 1
+                SQL), [json_encode($caller->intentOwnerNamespaces, JSON_THROW_ON_ERROR), $caller->sellerRef, $caller->environment, $caller->installationRef, ...$caller->sourceAuthorities, '{'.implode(',', $attemptedParks).'}']);
+            });
             try {
                 if ($row === null) {
                     // Custody can park a later revision before the ledger handler sees it. Recover it even if the
@@ -284,11 +290,11 @@ final readonly class ParkedDrainer
     {
         $db = $this->databases->connection($context->connectionName());
         $caller = $context->caller();
-        $row = $db->table('billium_observation_park as k')
-            ->join('billium_observed_payment as o', static function (JoinClause $join): void {
+        $row = $db->table(BilliumSchema::qualify('billium_observation_park').' as k')
+            ->join(BilliumSchema::qualify('billium_observed_payment').' as o', static function (JoinClause $join): void {
                 $join->on('o.id', '=', 'k.observed_payment_id')->on('o.seller_ref', '=', 'k.seller_ref')->on('o.environment', '=', 'k.environment');
             })
-            ->join('billium_observed_payment_revision as r', static function (JoinClause $join): void {
+            ->join(BilliumSchema::qualify('billium_observed_payment_revision').' as r', static function (JoinClause $join): void {
                 $join->on('r.seller_ref', '=', 'k.seller_ref')->on('r.environment', '=', 'k.environment')
                     ->on('r.observed_payment_id', '=', 'k.observed_payment_id')->on('r.revision', '=', 'k.revision');
             })

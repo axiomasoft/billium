@@ -31,10 +31,10 @@ final class ObservationOwnership
 
     public static function hasLegacyRevision(Connection $db, PaymentObservation $o): bool
     {
-        return $db->table('billium_observed_payment as p')->where('p.installation_ref', $o->installationRef)->where('p.seller_ref', $o->sellerRef)
+        return $db->table(BilliumSchema::qualify('billium_observed_payment').' as p')->where('p.installation_ref', $o->installationRef)->where('p.seller_ref', $o->sellerRef)
             ->where('p.environment', $o->environment)->where('p.source_authority', $o->sourceAuthority)->where('p.provider_account_ref', $o->providerAccountRef)
             ->where('p.operation_ref', $o->operationRef)->whereNotExists(static fn (Builder $q) => $q->selectRaw('1')
-            ->from('billium_observation_owner_binding as b')->whereRaw('b.operation_key = '.self::bindingKey('p'))
+            ->from(BilliumSchema::qualify('billium_observation_owner_binding').' as b')->whereRaw('b.operation_key = '.self::bindingKey('p'))
             ->whereColumn('b.seller_ref', 'p.seller_ref')->whereColumn('b.environment', 'p.environment')
             ->whereColumn('b.source_authority', 'p.source_authority')->whereColumn('b.operation_ref', 'p.operation_ref'))->exists();
     }

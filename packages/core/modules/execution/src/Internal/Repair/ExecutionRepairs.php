@@ -9,6 +9,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Modules\ModuleRegistry;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Data\Runner\StoredOutcome;
 use Billium\Execution\Contracts\ExecutionStore;
 use Billium\Execution\Contracts\RepairCommands;
@@ -68,7 +69,7 @@ final readonly class ExecutionRepairs implements RepairCommands
             $this->journal->lockRoot($ctx, $scope, $root->operationRef);
             $db = $this->journal->db($ctx);
             $route = ['installation_ref' => $scope->installationRef, 'seller_ref' => $scope->sellerRef, 'environment' => $scope->environment];
-            $reviews = $db->table('billium_execution_recon_review')->where($route)->where(['source_authority' => $source, 'owner_namespace' => $scope->intentOwnerNamespace,
+            $reviews = $db->table(BilliumSchema::qualify('billium_execution_recon_review'))->where($route)->where(['source_authority' => $source, 'owner_namespace' => $scope->intentOwnerNamespace,
                 'merchant_account_ref' => $root->binding->merchantAccountRef, 'revision_ref' => $root->binding->merchantRevisionRef,
                 'currency' => $root->requested->currency->code, 'root_ref' => $root->operationRef]);
             $prior = (clone $reviews)->where('event_ref', $reviewRef)->first();
@@ -87,7 +88,7 @@ final readonly class ExecutionRepairs implements RepairCommands
             $eventRef = 'repair-review:'.substr($semantic, 7);
             $record = get_object_vars($prior);
             unset($record['id']);
-            $db->table('billium_execution_recon_review')->insert(array_replace($record, ['event_ref' => $eventRef, 'provenance' => $action->actionKind,
+            $db->table(BilliumSchema::qualify('billium_execution_recon_review'))->insert(array_replace($record, ['event_ref' => $eventRef, 'provenance' => $action->actionKind,
                 'status' => $status, 'receipt_ref' => $ref, 'created_at' => ExecutionRows::stamp($now),
                 'next_review_at' => $status === 'resolved' ? null : ExecutionRows::stamp($now)]));
             $storedAction = new RecoveryAction($ref, $scope, $action->actionKind, $action->evidenceRefs, $ctx->caller()->actorRef, $action->reason, $semantic, $root->operationRef);
@@ -126,7 +127,7 @@ final readonly class ExecutionRepairs implements RepairCommands
         $facts = [];
         $absenceAttempt = null;
         foreach ($supplement as $evidence) {
-            $work = $db->table('billium_execution_provider_work')->where($route)->where('evidence_ref', $evidence)->where('state', 'processed')->first();
+            $work = $db->table(BilliumSchema::qualify('billium_execution_provider_work'))->where($route)->where('evidence_ref', $evidence)->where('state', 'processed')->first();
             $input = $work === null ? null : $this->store->providerWork(ExecutionRows::text($work->work_ref), $ctx);
             $op = $input?->operationHint === null ? null : $this->store->operation($scope, $input->operationHint, $ctx);
             if ($op === null || $op->rootOperationRef !== $root || $op->binding->merchantAccountRef !== $review->merchant_account_ref
@@ -138,7 +139,7 @@ final readonly class ExecutionRepairs implements RepairCommands
             if ($fact !== null) {
                 $facts[] = $fact;
                 $links[] = $fact->factRef;
-            } elseif ($action->actionKind === 'record_verified_absence' && $db->table('billium_execution_certified_absence')->where($route)
+            } elseif ($action->actionKind === 'record_verified_absence' && $db->table(BilliumSchema::qualify('billium_execution_certified_absence'))->where($route)
                 ->where('evidence_ref', $evidence)->where('attempt_ref', $this->store->attemptForOperation($scope, $op->operationRef, $ctx)?->attemptRef)->exists()) {
                 $absenceAttempt = $this->store->attemptForOperation($scope, $op->operationRef, $ctx)?->attemptRef;
                 $links[] = $evidence;

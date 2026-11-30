@@ -19,6 +19,11 @@ use Billium\Collection\Enums\TombstoneKind;
 use Billium\Collection\Internal\Support\RowCast;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
+use Closure;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Override;
 use Packman\Attributes\Internal;
@@ -40,13 +45,13 @@ final readonly class DatabaseConsentQueries implements ConsentQueries
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($consentRef, 'consentRef');
 
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_consent_binding')
+        $row = $this->inScope($caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_consent_binding'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('consent_ref', $consentRef)
             ->where('consent_version', $consentVersion)
-            ->first();
+            ->first());
 
         return $row === null ? null : self::hydrateBinding($row);
     }
@@ -58,12 +63,12 @@ final readonly class DatabaseConsentQueries implements ConsentQueries
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($consentRef, 'consentRef');
 
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_consent_guard')
+        $row = $this->inScope($caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_consent_guard'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('consent_ref', $consentRef)
-            ->first();
+            ->first());
 
         return $row === null ? null : self::hydrateGuard($row);
     }
@@ -76,14 +81,14 @@ final readonly class DatabaseConsentQueries implements ConsentQueries
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($consentRef, 'consentRef');
 
-        $rows = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_guard_tombstone')
+        $rows = $this->inScope($caller, static fn (Connection $db) => $db
+            ->table(BilliumSchema::qualify('billium_collection_guard_tombstone'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('consent_guard_id', ParentIdLookup::consentGuard($caller->sellerRef, $caller->environment, $consentRef))
             ->where('consent_ref', $consentRef)
             ->orderBy('guard_revision')
-            ->get();
+            ->get());
 
         $out = [];
         foreach ($rows as $row) {
@@ -100,12 +105,12 @@ final readonly class DatabaseConsentQueries implements ConsentQueries
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($actionRef, 'actionRef');
 
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_customer_action')
+        $row = $this->inScope($caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_customer_action'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('action_ref', $actionRef)
-            ->first();
+            ->first());
 
         return $row === null ? null : self::hydrateCustomerAction($row);
     }
@@ -117,12 +122,12 @@ final readonly class DatabaseConsentQueries implements ConsentQueries
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($operationRef, 'operationRef');
 
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_refund_route')
+        $row = $this->inScope($caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_refund_route'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('operation_ref', $operationRef)
-            ->first();
+            ->first());
 
         return $row === null ? null : self::hydrateRefundRoute($row);
     }
@@ -264,5 +269,27 @@ final readonly class DatabaseConsentQueries implements ConsentQueries
             routeDigest: RowCast::str($row->route_digest, 'route_digest'),
             recordedAt: RowCast::utcDateTime($row->recorded_at, 'recorded_at'),
         );
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(Connection): T  $read
+     * @return T
+     */
+    private function inScope(Caller $caller, Closure $read): mixed
+    {
+        $db = $this->databases->connection($this->options->connection);
+        if ($db->transactionLevel() > 0) {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read($db);
+        }
+
+        return $db->transaction(static function () use ($db, $caller, $read): mixed {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read($db);
+        });
     }
 }

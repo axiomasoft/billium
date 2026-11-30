@@ -39,7 +39,7 @@ final class ProvenLegacyGeneration
         if ($unproven !== null) {
             throw new ProblemException(ProblemCode::RecoveryRequired, 'The manifest does not independently prove every retained historical delivery and generation');
         }
-        foreach ($db->table('billium_inbox_message')->where('partition_id', $old->id)->pluck('id') as $id) {
+        foreach ($db->table(BilliumSchema::qualify('billium_inbox_message'))->where('partition_id', $old->id)->pluck('id') as $id) {
             ObservationScopes::link($db, 'inbox_id', Rows::int($id), $root, $proof);
         }
         ObservationScopes::link($db, 'partition_id', $old->id, $root, $proof);

@@ -8,6 +8,8 @@ use Billium\Contracts\Contracts\Codec;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Execution\Data\ExecutionScope;
 use Billium\Execution\Data\ProviderEvidence;
 use Billium\Execution\Data\ProviderWorkClaim;
@@ -39,7 +41,7 @@ final readonly class ProviderCustodyStorage
             'payload_digest' => $providerEvidence->payloadDigest, 'signature_verdict' => $providerEvidence->signatureVerdict,
             'handler_contract_version' => $providerEvidence->handlerContractVersion, 'secure_payload_ref' => $providerEvidence->securePayloadRef];
         $delivery = $scope + $fields + ['received_at' => ExecutionRows::stamp($providerEvidence->receivedAt), 'sanitized_payload' => $payload, 'evidence_ref' => $providerEvidence->evidenceRef];
-        $rows = $db->table('billium_execution_provider_evidence')->where($scope);
+        $rows = $db->table(BilliumSchema::qualify('billium_execution_provider_evidence'))->where($scope);
         $conflict = false;
         if ($providerEvidence->providerEventId !== null && $providerEvidence->signatureVerdict !== 'unverified') {
             // Serialize first deliveries with different receipt references for the same provider event.
@@ -51,7 +53,7 @@ final readonly class ProviderCustodyStorage
             $conflict = $event !== null && ! $this->sameDelivery($event, $fields, $payload);
         }
         if (! $conflict) {
-            if ($db->table('billium_execution_provider_evidence')->insertOrIgnore($delivery) === 1) {
+            if ($db->table(BilliumSchema::qualify('billium_execution_provider_evidence'))->insertOrIgnore($delivery) === 1) {
                 return $providerEvidence->evidenceRef;
             }
             $existing = $rows->where('evidence_ref', $providerEvidence->evidenceRef)->first();
@@ -68,7 +70,7 @@ final readonly class ProviderCustodyStorage
             ExecutionTables::refuse('Evidence payload is not sanitized/bounded');
         }
         $delivery['sanitized_payload'] = $conflictPayload;
-        $db->table('billium_execution_provider_evidence')->insert($delivery);
+        $db->table(BilliumSchema::qualify('billium_execution_provider_evidence'))->insert($delivery);
 
         return $ref;
     }
@@ -77,22 +79,33 @@ final readonly class ProviderCustodyStorage
     {
         $db = $this->tables->database($context);
         $caller = $this->tables->caller($context);
-        $base = ['installation_ref' => $caller->installationRef, 'seller_ref' => $caller->sellerRef, 'environment' => $caller->environment];
-        $deliveries = $db->table('billium_execution_provider_evidence')->where($base)->whereIn('intent_owner_namespace', $caller->intentOwnerNamespaces);
-        if ($context !== null) {
-            $deliveries->where('intent_owner_namespace', $context->spec()->financialScope?->intentOwnerNamespace);
-        }
-        $row = $db->table('billium_execution_provider_work')->where($base)->where('work_ref', $workRef)
-            ->whereIn('evidence_ref', (clone $deliveries)->select('evidence_ref'))->first();
-        if ($row === null) {
-            return null;
-        }
-        $raw = $deliveries->where('evidence_ref', $row->evidence_ref)->sole();
-        $scope = new ExecutionScope($caller->installationRef, $caller->sellerRef, $caller->environment, ExecutionRows::text($raw->intent_owner_namespace));
-        $evidence = ExecutionRecords::evidence($scope, $raw);
-        $hint = ExecutionRows::nullableText($row->operation_hint) ?? $this->transportHint($evidence, $context);
+        $read = function () use ($db, $caller, $workRef, $context): ?ProviderWorkInput {
+            $base = ['installation_ref' => $caller->installationRef, 'seller_ref' => $caller->sellerRef, 'environment' => $caller->environment];
+            $deliveries = $db->table(BilliumSchema::qualify('billium_execution_provider_evidence'))->where($base)->whereIn('intent_owner_namespace', $caller->intentOwnerNamespaces);
+            if ($context !== null) {
+                $deliveries->where('intent_owner_namespace', $context->spec()->financialScope?->intentOwnerNamespace);
+            }
+            $row = $db->table(BilliumSchema::qualify('billium_execution_provider_work'))->where($base)->where('work_ref', $workRef)
+                ->whereIn('evidence_ref', (clone $deliveries)->select('evidence_ref'))->first();
+            if ($row === null) {
+                return null;
+            }
+            $raw = $deliveries->where('evidence_ref', $row->evidence_ref)->sole();
+            $scope = new ExecutionScope($caller->installationRef, $caller->sellerRef, $caller->environment, ExecutionRows::text($raw->intent_owner_namespace));
+            $evidence = ExecutionRecords::evidence($scope, $raw);
+            $hint = ExecutionRows::nullableText($row->operation_hint) ?? $this->transportHint($evidence, $context);
 
-        return new ProviderWorkInput($evidence, ExecutionRows::text($row->handler_contract_version), ExecutionRows::text($row->state), $hint, ExecutionRows::nullableText($row->result_ref), ExecutionRows::nullableText($row->last_error_code));
+            return new ProviderWorkInput($evidence, ExecutionRows::text($row->handler_contract_version), ExecutionRows::text($row->state), $hint, ExecutionRows::nullableText($row->result_ref), ExecutionRows::nullableText($row->last_error_code));
+        };
+        if ($context !== null || $db->transactionLevel() > 0) {
+            return $read();
+        }
+
+        return $db->transaction(static function () use ($db, $caller, $read): ?ProviderWorkInput {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read();
+        });
     }
 
     public function enqueueProviderWork(TransactionContext $transactionContext, string $evidenceRef, string $workRef, string $handlerVersion, ?string $operationHint = null): string
@@ -106,7 +119,7 @@ final readonly class ProviderCustodyStorage
             throw new ProblemException(ProblemCode::AuthDenied, 'Provider work differs from custody scope');
         }
         $state = $evidence->signature_verdict === 'quarantined_conflict' ? 'quarantined' : 'due';
-        $this->tables->database($transactionContext)->table('billium_execution_provider_work')->insertOrIgnore($this->tables->callerScope($transactionContext) + ['evidence_ref' => $evidenceRef,
+        $this->tables->database($transactionContext)->table(BilliumSchema::qualify('billium_execution_provider_work'))->insertOrIgnore($this->tables->callerScope($transactionContext) + ['evidence_ref' => $evidenceRef,
             'work_ref' => $workRef, 'handler_contract_version' => $handlerVersion, 'state' => $state, 'operation_hint' => $operationHint]);
         $stored = $this->scopedWork($transactionContext)->where('work_ref', $workRef)->first();
         $stored ??= $this->scopedWork($transactionContext)->where('evidence_ref', $evidenceRef)->where('handler_contract_version', $handlerVersion)->first();

@@ -13,6 +13,7 @@ use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
 use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
 use Billium\Platform\Contracts\Inbox\CustodyHandler;
 use Billium\Platform\Data\Inbox\CustodyDisposition;
@@ -83,9 +84,25 @@ final readonly class CustodyProcessor
         if (get_object_vars($authenticated) !== get_object_vars($caller)) {
             throw new ProblemException(ProblemCode::AuthDenied, 'The planning scope differs from the authenticated caller');
         }
-        $source = $this->partitions->defaultConnection()->table($table)
-            ->where('seller_ref', $authenticated->sellerRef)->where('environment', $authenticated->environment)
-            ->where('channel', $channel)->where('id', $id)->value('source_authority');
+        $db = $this->partitions->defaultConnection();
+        $read = static function () use ($db, $table, $target, $authenticated, $channel, $id): array {
+            $source = $db->table(BilliumSchema::qualify($table))
+                ->where('seller_ref', $authenticated->sellerRef)->where('environment', $authenticated->environment)
+                ->where('channel', $channel)->where('id', $id)->value('source_authority');
+
+            return [$source, is_string($source) ? ObservationScopes::binding($db, $target, $id) : null];
+        };
+        [$source, $binding] = $db->transactionLevel() > 0
+            ? (static function () use ($db, $authenticated, $read): array {
+                RlsSessionContext::apply($db, $authenticated);
+
+                return $read();
+            })()
+            : $db->transaction(static function () use ($db, $authenticated, $read): array {
+                RlsSessionContext::apply($db, $authenticated);
+
+                return $read();
+            });
         if (! is_string($source)) {
             throw new ProblemException(ProblemCode::ReferenceUnknown, 'Unknown source-scoped reference');
         }
@@ -93,7 +110,7 @@ final readonly class CustodyProcessor
             throw new ProblemException(ProblemCode::AuthDenied, 'The reference is outside the authenticated source scope');
         }
 
-        return ObservationScopes::selection($caller, $source, ObservationScopes::binding($this->partitions->defaultConnection(), $target, $id));
+        return ObservationScopes::selection($caller, $source, $binding);
     }
 
     private function assertSelectedSource(TransactionContext $context, string $source): void

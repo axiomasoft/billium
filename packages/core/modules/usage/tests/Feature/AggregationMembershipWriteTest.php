@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Usage\Tests\Feature;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Usage\Data\FactRevision;
 use Billium\Usage\Data\FreezeAggregate;
 use Billium\Usage\Data\WindowSelector;
@@ -28,10 +29,12 @@ final class AggregationMembershipWriteTest extends AggregationTestCase
     {
         $window = $this->largeDistinctWindow();
         $writes = ['member' => 0, 'distinct' => 0];
-        $this->onQuery(static function (string $sql) use (&$writes): void {
-            if (str_starts_with($sql, 'insert into "billium_usage_aggregate_member"')) {
+        $memberTable = '"'.BilliumSchema::current().'"."billium_usage_aggregate_member"';
+        $distinctTable = '"'.BilliumSchema::current().'"."billium_usage_aggregate_distinct_member"';
+        $this->onQuery(static function (string $sql) use (&$writes, $memberTable, $distinctTable): void {
+            if (str_starts_with($sql, 'insert into '.$memberTable)) {
                 $writes['member']++;
-            } elseif (str_starts_with($sql, 'insert into "billium_usage_aggregate_distinct_member"')) {
+            } elseif (str_starts_with($sql, 'insert into '.$distinctTable)) {
                 $writes['distinct']++;
             }
         });

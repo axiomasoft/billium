@@ -8,6 +8,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Data\Runner\Receipt;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\Support\Concurrency\ConcurrencyStand;
 use Billium\Core\Tests\Support\SimulatedFinancialAuthorityEvidence;
@@ -64,8 +65,9 @@ final class FinancialSessionSealTest extends PlatformTestCase
         $this->application()->forgetInstance(DatabaseInstallation::class);
         $holder = TestEnvironment::pdo();
         $holder->beginTransaction();
+        $holder->prepare("SELECT set_config('billium.installation_ref', ?, true)")->execute([self::INSTALLATION]);
         // An admitted root (or a stuck worker) holds the session row FOR SHARE.
-        self::pdoValue($holder, 'SELECT id FROM billium_financial_session WHERE epoch = 1 FOR SHARE');
+        self::pdoValue($holder, 'SELECT id FROM '.BilliumSchema::current().'.billium_financial_session WHERE epoch = 1 FOR SHARE');
         try {
             SimulatedFinancialAuthorityEvidence::install($this->application())->issueTransition('seal', 'seal-timeout', [1]);
             $this->installation()->seal('seal-timeout', 1);

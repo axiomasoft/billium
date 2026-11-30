@@ -26,6 +26,7 @@ use Billium\Collection\Internal\Canonical\CanonicalJson;
 use Billium\Collection\Internal\CollectionReceipt;
 use Billium\Collection\Internal\Queries\DatabaseConsentQueries;
 use Billium\Collection\Internal\Reducers\ConsentLifecycleReducer;
+use Billium\Collection\Internal\Support\CollectionRls;
 use Billium\Collection\Internal\Support\PanCvvGuard;
 use Billium\Collection\Internal\Support\RowCast;
 use Billium\Contracts\Enums\ProblemCode;
@@ -47,6 +48,7 @@ use Billium\Execution\Data\MerchantRevision;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use LogicException;
 use Override;
@@ -165,7 +167,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                 $db = $this->databases->connection($context->connectionName());
                 $now = RowCast::formatUtc(new DateTimeImmutable('now', new DateTimeZone('UTC')));
 
-                $existingGuard = $db->table('billium_collection_consent_guard')
+                $existingGuard = $db->table(BilliumSchema::qualify('billium_collection_consent_guard'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('consent_ref', $command->consentRef)
@@ -183,12 +185,12 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                     if ($locked !== [$guardId]) {
                         throw new LockPlanChanged('Consent guard row disappeared before lock');
                     }
-                    $existingGuard = $db->table('billium_collection_consent_guard')
+                    $existingGuard = $db->table(BilliumSchema::qualify('billium_collection_consent_guard'))
                         ->where('id', $guardId)
                         ->first() ?? throw new LockPlanChanged('Consent guard missing after lock');
                 }
 
-                $existingBinding = $db->table('billium_collection_consent_binding')
+                $existingBinding = $db->table(BilliumSchema::qualify('billium_collection_consent_binding'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('consent_ref', $command->consentRef)
@@ -213,7 +215,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                 $guardView = $existingGuard === null ? null : DatabaseConsentQueries::hydrateGuard($existingGuard);
                 $activeBindingView = null;
                 if ($guardView !== null) {
-                    $activeBindingRow = $db->table('billium_collection_consent_binding')
+                    $activeBindingRow = $db->table(BilliumSchema::qualify('billium_collection_consent_binding'))
                         ->where('id', $guardView->activeBindingId)
                         ->first();
                     $activeBindingView = $activeBindingRow === null ? null : DatabaseConsentQueries::hydrateBinding($activeBindingRow);
@@ -281,7 +283,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                     ],
                 );
                 if (! $inserted instanceof stdClass) {
-                    $concurrent = $db->table('billium_collection_consent_binding')
+                    $concurrent = $db->table(BilliumSchema::qualify('billium_collection_consent_binding'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('consent_ref', $command->consentRef)
@@ -342,7 +344,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                     }
                 } else {
                     $currentGuardRev = RowCast::integer($existingGuard->guard_revision, 'guard_revision');
-                    $updated = $db->table('billium_collection_consent_guard')
+                    $updated = $db->table(BilliumSchema::qualify('billium_collection_consent_guard'))
                         ->where('id', RowCast::integer($existingGuard->id, 'id'))
                         ->where('guard_revision', $currentGuardRev)
                         ->update([
@@ -367,12 +369,16 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
         )->orThrow();
 
         $bindingId = RowCast::integer($outcome->body['bindingId'] ?? null, 'bindingId');
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_consent_binding')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('id', $bindingId)
-            ->first() ?? throw new LogicException('Registered consent binding vanished');
+        $row = CollectionRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static fn (Connection $db): ?stdClass => $db->table(BilliumSchema::qualify('billium_collection_consent_binding'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('id', $bindingId)
+                ->first(),
+        ) ?? throw new LogicException('Registered consent binding vanished');
 
         return DatabaseConsentQueries::hydrateBinding($row);
     }
@@ -432,7 +438,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                 $this->runner->assertCurrent($context, 'collection');
                 $db = $this->databases->connection($context->connectionName());
 
-                $guard = $db->table('billium_collection_consent_guard')
+                $guard = $db->table(BilliumSchema::qualify('billium_collection_consent_guard'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('consent_ref', $command->consentRef)
@@ -456,11 +462,11 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                 if ($locked !== [$guardId]) {
                     throw new LockPlanChanged('Consent guard row disappeared before lock');
                 }
-                $guard = $db->table('billium_collection_consent_guard')
+                $guard = $db->table(BilliumSchema::qualify('billium_collection_consent_guard'))
                     ->where('id', $guardId)
                     ->first() ?? throw new LockPlanChanged('Consent guard missing after lock');
 
-                $existingTombstone = $db->table('billium_collection_guard_tombstone')
+                $existingTombstone = $db->table(BilliumSchema::qualify('billium_collection_guard_tombstone'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('tombstone_ref', $command->tombstoneRef)
@@ -489,7 +495,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                 $now = RowCast::formatUtc($nowUtc);
                 $decision = $this->reducer->reduceRevocation($command, $guardView, $nowUtc);
 
-                $updated = $db->table('billium_collection_consent_guard')
+                $updated = $db->table(BilliumSchema::qualify('billium_collection_consent_guard'))
                     ->where('id', $guardId)
                     ->where('guard_revision', $guardView->guardRevision)
                     ->update([
@@ -551,12 +557,16 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
 
         $tombstoneRef = RowCast::str($outcome->body['tombstoneRef'] ?? null, 'tombstoneRef');
         $status = ConsentGuardStatus::from(RowCast::str($outcome->body['guardStatus'] ?? null, 'guardStatus'));
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_guard_tombstone')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('tombstone_ref', $tombstoneRef)
-            ->first() ?? throw new LogicException('Recorded tombstone vanished');
+        $row = CollectionRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static fn (Connection $db): ?stdClass => $db->table(BilliumSchema::qualify('billium_collection_guard_tombstone'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('tombstone_ref', $tombstoneRef)
+                ->first(),
+        ) ?? throw new LogicException('Recorded tombstone vanished');
 
         return DatabaseConsentQueries::hydrateTombstone($row, $status);
     }
@@ -612,49 +622,55 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
             $this->runner->assertCurrent($context, 'collection');
         }
         $connectionName = $context?->connectionName() ?? $this->options->connection;
-        $db = $this->databases->connection($connectionName);
-
-        $bindingRow = $db->table('billium_collection_consent_binding')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('consent_ref', $request->consentRef)
-            ->where('consent_version', $request->consentVersion)
-            ->first();
-
-        $binding = $bindingRow === null ? null : DatabaseConsentQueries::hydrateBinding($bindingRow);
-        $guardRow = $binding === null
-            ? null
-            : $db->table('billium_collection_consent_guard')
+        $read = function (Connection $db) use ($caller, $request): ConsentEligibilityVerdict {
+            $bindingRow = $db->table(BilliumSchema::qualify('billium_collection_consent_binding'))
                 ->where('seller_ref', $caller->sellerRef)
                 ->where('environment', $caller->environment)
                 ->where('consent_ref', $request->consentRef)
+                ->where('consent_version', $request->consentVersion)
                 ->first();
-        $guard = $guardRow === null ? null : DatabaseConsentQueries::hydrateGuard($guardRow);
 
-        $authorizationTombstoned = false;
-        if ($binding !== null && $guard !== null && $request->authorizationRef !== null) {
-            $authorizationTombstoned = $db->table('billium_collection_guard_tombstone')
-                ->where('seller_ref', $caller->sellerRef)
-                ->where('environment', $caller->environment)
-                ->where('target_authorization_ref', $request->authorizationRef)
-                ->exists();
-        }
-        $businessIntentTombstoned = false;
-        if ($binding !== null && $guard !== null && $request->businessPaymentIntentRef !== null) {
-            $businessIntentTombstoned = $db->table('billium_collection_guard_tombstone')
-                ->where('seller_ref', $caller->sellerRef)
-                ->where('environment', $caller->environment)
-                ->where('target_business_intent_ref', $request->businessPaymentIntentRef)
-                ->exists();
+            $binding = $bindingRow === null ? null : DatabaseConsentQueries::hydrateBinding($bindingRow);
+            $guardRow = $binding === null
+                ? null
+                : $db->table(BilliumSchema::qualify('billium_collection_consent_guard'))
+                    ->where('seller_ref', $caller->sellerRef)
+                    ->where('environment', $caller->environment)
+                    ->where('consent_ref', $request->consentRef)
+                    ->first();
+            $guard = $guardRow === null ? null : DatabaseConsentQueries::hydrateGuard($guardRow);
+
+            $authorizationTombstoned = false;
+            if ($binding !== null && $guard !== null && $request->authorizationRef !== null) {
+                $authorizationTombstoned = $db->table(BilliumSchema::qualify('billium_collection_guard_tombstone'))
+                    ->where('seller_ref', $caller->sellerRef)
+                    ->where('environment', $caller->environment)
+                    ->where('target_authorization_ref', $request->authorizationRef)
+                    ->exists();
+            }
+            $businessIntentTombstoned = false;
+            if ($binding !== null && $guard !== null && $request->businessPaymentIntentRef !== null) {
+                $businessIntentTombstoned = $db->table(BilliumSchema::qualify('billium_collection_guard_tombstone'))
+                    ->where('seller_ref', $caller->sellerRef)
+                    ->where('environment', $caller->environment)
+                    ->where('target_business_intent_ref', $request->businessPaymentIntentRef)
+                    ->exists();
+            }
+
+            return $this->reducer->evaluateEligibility(
+                $request,
+                $binding,
+                $guard,
+                $authorizationTombstoned,
+                $businessIntentTombstoned,
+            );
+        };
+
+        if ($context === null) {
+            return CollectionRls::inScope($this->databases, $connectionName, $caller, $read);
         }
 
-        return $this->reducer->evaluateEligibility(
-            $request,
-            $binding,
-            $guard,
-            $authorizationTombstoned,
-            $businessIntentTombstoned,
-        );
+        return $read($this->databases->connection($connectionName));
     }
 
     #[Override]
@@ -668,7 +684,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
         RowCast::bounded($consentRef, 'consentRef');
 
         $db = $this->databases->connection($context->connectionName());
-        $existing = $db->table('billium_collection_consent_guard')
+        $existing = $db->table(BilliumSchema::qualify('billium_collection_consent_guard'))
             ->where('seller_ref', $scope->sellerRef)
             ->where('environment', $scope->environment)
             ->where('consent_ref', $consentRef)
@@ -690,7 +706,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
             throw new LockPlanChanged('Consent guard row disappeared during lock');
         }
 
-        $refreshed = $db->table('billium_collection_consent_guard')
+        $refreshed = $db->table(BilliumSchema::qualify('billium_collection_consent_guard'))
             ->where('id', $guardId)
             ->first() ?? throw new LockPlanChanged('Consent guard vanished after lock');
 
@@ -732,7 +748,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                 $this->runner->assertCurrent($context, 'collection');
                 $db = $this->databases->connection($context->connectionName());
 
-                $bindingRow = $db->table('billium_collection_consent_binding')
+                $bindingRow = $db->table(BilliumSchema::qualify('billium_collection_consent_binding'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('consent_ref', $command->consentRef)
@@ -761,7 +777,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                 ]);
 
                 $now = RowCast::formatUtc(new DateTimeImmutable('now', new DateTimeZone('UTC')));
-                $db->table('billium_collection_refund_route')->insertOrIgnore([
+                $db->table(BilliumSchema::qualify('billium_collection_refund_route'))->insertOrIgnore([
                     'seller_ref' => $caller->sellerRef,
                     'environment' => $caller->environment,
                     'operation_ref' => $command->operationRef,
@@ -779,7 +795,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                     'recorded_at' => $now,
                 ]);
 
-                $existing = $db->table('billium_collection_refund_route')
+                $existing = $db->table(BilliumSchema::qualify('billium_collection_refund_route'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('operation_ref', $command->operationRef)
@@ -800,12 +816,16 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
         )->orThrow();
 
         $routeId = RowCast::integer($outcome->body['routeId'] ?? null, 'routeId');
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_refund_route')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('id', $routeId)
-            ->first() ?? throw new LogicException('Recorded refund route missing');
+        $row = CollectionRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static fn (Connection $db): ?stdClass => $db->table(BilliumSchema::qualify('billium_collection_refund_route'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('id', $routeId)
+                ->first(),
+        ) ?? throw new LogicException('Recorded refund route missing');
 
         return DatabaseConsentQueries::hydrateRefundRoute($row);
     }
@@ -823,12 +843,16 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
         RowCast::bounded($merchantAccountRef, 'merchantAccountRef');
         RowCast::bounded($merchantConfigRevision, 'merchantConfigRevision');
 
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_refund_route')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('operation_ref', $operationRef)
-            ->first();
+        $row = CollectionRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static fn (Connection $db): ?stdClass => $db->table(BilliumSchema::qualify('billium_collection_refund_route'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('operation_ref', $operationRef)
+                ->first(),
+        );
 
         if ($row === null) {
             throw new ProblemException(ProblemCode::ReferenceUnknown, 'billium.collection.refund_route_not_found');
@@ -889,7 +913,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                 $this->runner->assertCurrent($context, 'collection');
                 $db = $this->databases->connection($context->connectionName());
 
-                $bindingRow = $db->table('billium_collection_consent_binding')
+                $bindingRow = $db->table(BilliumSchema::qualify('billium_collection_consent_binding'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('consent_ref', $command->consentRef)
@@ -903,7 +927,7 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                 $this->reducer->assertCustomerActionBinding($binding, $command);
 
                 $now = RowCast::formatUtc(new DateTimeImmutable('now', new DateTimeZone('UTC')));
-                $db->table('billium_collection_customer_action')->insertOrIgnore([
+                $db->table(BilliumSchema::qualify('billium_collection_customer_action'))->insertOrIgnore([
                     'seller_ref' => $caller->sellerRef,
                     'environment' => $caller->environment,
                     'action_ref' => $command->actionRef,
@@ -922,13 +946,13 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
                     'recorded_at' => $now,
                 ]);
 
-                $existing = $db->table('billium_collection_customer_action')
+                $existing = $db->table(BilliumSchema::qualify('billium_collection_customer_action'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('action_ref', $command->actionRef)
                     ->first();
                 if ($existing === null) {
-                    $identity = $db->table('billium_collection_customer_action')
+                    $identity = $db->table(BilliumSchema::qualify('billium_collection_customer_action'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('business_payment_intent_ref', $command->businessPaymentIntentRef)
@@ -958,12 +982,16 @@ final readonly class DatabaseConsentBindingService implements ConsentBindingServ
         )->orThrow();
 
         $actionId = RowCast::integer($outcome->body['actionId'] ?? null, 'actionId');
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_customer_action')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('id', $actionId)
-            ->first() ?? throw new LogicException('Customer action receipt missing');
+        $row = CollectionRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static fn (Connection $db): ?stdClass => $db->table(BilliumSchema::qualify('billium_collection_customer_action'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('id', $actionId)
+                ->first(),
+        ) ?? throw new LogicException('Customer action receipt missing');
 
         return DatabaseConsentQueries::hydrateCustomerAction($row);
     }

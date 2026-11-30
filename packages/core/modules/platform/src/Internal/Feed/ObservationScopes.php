@@ -49,7 +49,7 @@ final class ObservationScopes
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (root_key) DO NOTHING
                 SQL), [$key, $channel, $caller->installationRef, $caller->sellerRef, $caller->environment, $source, $account, $root, $owner, $lineage, $partition, $proof]);
         }
-        $row = $db->table('billium_feed_observation_root_scope')->where('root_key', $key)->first();
+        $row = $db->table(BilliumSchema::qualify('billium_feed_observation_root_scope'))->where('root_key', $key)->first();
         if ($row !== null && ([$row->channel, $row->installation_ref, $row->seller_ref, $row->environment, $row->source_authority,
             $row->provider_account_ref, $row->root_operation_ref, $row->intent_owner_namespace] !==
             [$channel, $caller->installationRef, $caller->sellerRef, $caller->environment, $source, $account, $root, $owner])) {
@@ -61,7 +61,7 @@ final class ObservationScopes
 
     public static function binding(Connection $db, string $column, int $id): ?stdClass
     {
-        return $db->table('billium_feed_observation_scope_link as l')->join('billium_feed_observation_root_scope as r', 'r.id', '=', 'l.scope_id')
+        return $db->table(BilliumSchema::qualify('billium_feed_observation_scope_link').' as l')->join(BilliumSchema::qualify('billium_feed_observation_root_scope').' as r', 'r.id', '=', 'l.scope_id')
             ->where('l.'.$column, $id)->first(['r.*', 'l.proof_digest']);
     }
 
@@ -102,7 +102,7 @@ final class ObservationScopes
 
     public static function live(Connection $db, int $rootId): ?PartitionRow
     {
-        $row = $db->table('billium_feed_observation_scope_link as l')->join('billium_feed_partition as p', 'p.id', '=', 'l.partition_id')
+        $row = $db->table(BilliumSchema::qualify('billium_feed_observation_scope_link').' as l')->join(BilliumSchema::qualify('billium_feed_partition').' as p', 'p.id', '=', 'l.partition_id')
             ->where('l.scope_id', $rootId)->where('p.state', '<>', 'retired')->first(['p.*']);
 
         return $row === null ? null : PartitionRow::from($row);
@@ -110,7 +110,7 @@ final class ObservationScopes
 
     public static function openBootstrap(Connection $db, int $rootId): ?int
     {
-        $id = $db->table('billium_feed_observation_scope_link as l')->join('billium_feed_bootstrap_session as s', 's.id', '=', 'l.bootstrap_session_id')
+        $id = $db->table(BilliumSchema::qualify('billium_feed_observation_scope_link').' as l')->join(BilliumSchema::qualify('billium_feed_bootstrap_session').' as s', 's.id', '=', 'l.bootstrap_session_id')
             ->where('l.scope_id', $rootId)->where('s.status', '<>', 'adopted')->value('s.id');
 
         return $id === null ? null : Rows::int($id);

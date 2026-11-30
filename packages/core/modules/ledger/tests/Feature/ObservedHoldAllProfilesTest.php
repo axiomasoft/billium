@@ -6,6 +6,7 @@ namespace Billium\Ledger\Tests\Feature;
 
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Core\Contracts\Modules\ModuleRegistry;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Support\UsesFreshProfileDatabase;
 use Billium\Ledger\Tests\Observation\ObservationTestCase;
 use Billium\Ledger\Tests\Observation\OverRefundVector;
@@ -49,7 +50,7 @@ final class ObservedHoldAllProfilesTest extends ObservationTestCase
         self::assertSame($authority, $this->paymentRow()['source_authority']);
         self::assertTrue($this->paymentRow()['financial_hold']);
         self::assertSame(0, $this->rows('billium_outbox_command'), 'no direct or queued PSP call from the ledger');
-        self::assertSame(0, self::integer($this->value("SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'billium_execution%'")),
+        self::assertSame(0, self::integer($this->value("SELECT count(*) FROM pg_tables WHERE schemaname = '".BilliumSchema::current()."' AND tablename LIKE 'billium_execution%'")),
             'no execution module is installed: the projection does not depend on its registration');
         $ledger = $this->application()->make(ModuleRegistry::class)->descriptor('ledger');
         self::assertNotNull($ledger);

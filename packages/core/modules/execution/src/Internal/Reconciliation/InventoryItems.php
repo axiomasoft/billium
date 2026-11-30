@@ -8,6 +8,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\FinancialScope;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
@@ -137,7 +138,7 @@ final readonly class InventoryItems
             if (ExecutionRows::integer($run->id) !== $runId) {
                 throw new LogicException('Run identity changed');
             }
-            $table = $this->journal->db($ctx)->table('billium_execution_recon_item');
+            $table = $this->journal->db($ctx)->table(BilliumSchema::qualify('billium_execution_recon_item'));
             $key = ['run_id' => $runId, 'page_no' => $pageNo, 'item_no' => $index];
             $old = (clone $table)->where($key)->first();
             if ($old !== null) {

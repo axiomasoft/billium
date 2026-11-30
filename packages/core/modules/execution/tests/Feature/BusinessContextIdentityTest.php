@@ -185,7 +185,7 @@ final class BusinessContextIdentityTest extends ExecutionTestCase
             SQL));
         self::assertNotFalse($explain);
         self::assertStringContainsString('billium_execution_business_identity_digest_unique', implode("\n", array_map(self::text(...), $explain->fetchAll(PDO::FETCH_COLUMN))));
-        self::assertSame(0, $this->rows('pg_indexes', "schemaname='public' AND tablename LIKE 'billium_execution_%' AND indexdef LIKE '%source_context%'"));
+        self::assertSame(0, $this->rows('pg_indexes', "schemaname='".BilliumSchema::current()."' AND tablename LIKE 'billium_execution_%' AND indexdef LIKE '%source_context%'"));
     }
 
     public function test_fresh_key_changed_root_seller_mode_or_amount_cannot_reinterpret_original_charge(): void

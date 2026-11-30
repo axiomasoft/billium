@@ -11,6 +11,8 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Contracts\Runtime\FinancialAuthorityEvidence;
 use Billium\Core\Contracts\Runtime\FinancialSessionAdmission;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialAdmissionToken;
 use Billium\Core\Data\Runtime\FinancialScope;
@@ -222,12 +224,25 @@ final class DispatchAuthority
             }
         } else {
             $s = $r->scope;
-            $marker = $this->databases->connection($this->connectionName)->table('billium_execution_original_replay')
+            $db = $this->databases->connection($this->connectionName);
+            $check = static fn (): bool => $db->table(BilliumSchema::qualify('billium_execution_original_replay'))
                 ->where(['installation_ref' => $s->installationRef, 'seller_ref' => $s->sellerRef, 'environment' => $s->environment,
                     'intent_owner_namespace' => $s->intentOwnerNamespace, 'approval_ref' => $approval->approvalRef,
                     'writer_ticket_ref' => $ticket->ticketRef, 'original_request_digest' => $approval->requestDigest, 'attempt_ref' => $r->attemptRef,
                     'operation_ref' => $r->operationRef, 'lease_fence' => $r->leaseFence, 'deadline' => ExecutionRows::stamp($p->requestDeadlineAt)])
                 ->whereRaw('deadline > clock_timestamp()')->exists();
+            $settings = ['billium.intent_owner_namespace' => $s->intentOwnerNamespace];
+            $marker = $db->transactionLevel() > 0
+                ? (static function () use ($db, $s, $settings, $check): bool {
+                    RlsSessionContext::applyForValues($db, $s->installationRef, $s->sellerRef, $s->environment, $settings);
+
+                    return $check();
+                })()
+                : $db->transaction(static function () use ($db, $s, $settings, $check): bool {
+                    RlsSessionContext::applyForValues($db, $s->installationRef, $s->sellerRef, $s->environment, $settings);
+
+                    return $check();
+                });
             if (! $marker || ! $this->uncertainOriginal($attempt, $operation) || $approval->writerTicketRef !== $ticket->ticketRef
                 || $approval->expiresAt <= new DateTimeImmutable) {
                 $this->refuse('No committed current original-request replay approval');

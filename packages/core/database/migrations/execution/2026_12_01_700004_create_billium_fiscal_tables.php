@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -295,6 +296,13 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_fiscal_intent');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_fiscal_evidence');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_fiscal_projection');
+
+        BilliumRls::groupA(DB::connection($this->getConnection()), [
+            'billium_fiscal_policy',
+            'billium_fiscal_intent',
+            'billium_fiscal_evidence',
+            'billium_fiscal_projection',
+        ]);
     }
 
     public function down(): never

@@ -10,6 +10,7 @@ use Billium\Contracts\Data\Money;
 use Billium\Core\Contracts\Modules\ModuleRegistry;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\FinancialSessionAdmission;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Contracts\ExecutionStore;
 use Billium\Execution\Contracts\OutcomePublication;
 use Billium\Execution\Contracts\PaymentObservationSink;
@@ -83,7 +84,7 @@ final readonly class OutcomeEmitter implements OutcomePublication
         $root = $change->after;
         $scope = $root->binding->scope;
         // The root's cumulative evidence and the child fact that put it on hold may be different.
-        $row = $this->databases->connection($ctx->connectionName())->table('billium_execution_discrepancy')
+        $row = $this->databases->connection($ctx->connectionName())->table(BilliumSchema::qualify('billium_execution_discrepancy'))
             ->where(['installation_ref' => $scope->installationRef, 'seller_ref' => $scope->sellerRef, 'environment' => $scope->environment,
                 'root_operation_ref' => $root->operationRef, 'discrepancy_ref' => $change->discrepancyRef, 'kind' => 'provider_material_conflict'])
             ->where('exposure->reason', $change->reason)->first(['operation_ref', 'observed', 'evidence_refs->0 as evidence_ref']);

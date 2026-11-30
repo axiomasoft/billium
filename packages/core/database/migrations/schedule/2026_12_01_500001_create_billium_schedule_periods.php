@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -115,6 +116,13 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT', 'billium_schedule_quote');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_schedule_revision');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_schedule_period');
+
+        BilliumRls::groupB(DB::connection($this->getConnection()), [
+            'billium_schedule_component',
+            'billium_schedule_quote',
+            'billium_schedule_revision',
+            'billium_schedule_period',
+        ]);
     }
 
     public function down(): never

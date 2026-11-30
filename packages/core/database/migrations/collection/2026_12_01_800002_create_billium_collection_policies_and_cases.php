@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -381,6 +382,14 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_collection_dunning_case');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_collection_case_policy_migration');
         RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_collection_step');
+
+        BilliumRls::groupB(DB::connection($this->getConnection()), [
+            'billium_collection_dunning_policy',
+            'billium_collection_recurring_owner',
+            'billium_collection_dunning_case',
+            'billium_collection_case_policy_migration',
+            'billium_collection_step',
+        ]);
     }
 
     public function down(): never

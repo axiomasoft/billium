@@ -19,7 +19,7 @@ final class LedgerBackstopTest extends LedgerTestCase
     {
         $runtime = TestEnvironment::pdo();
         $owner = TestEnvironment::pdo(owner: true);
-        $tables = $this->table("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename LIKE 'billium_%' AND tablename NOT IN (SELECT tablename FROM pg_tables WHERE tablename LIKE 'billium_test%')");
+        $tables = $this->table("SELECT tablename FROM pg_tables WHERE schemaname='".BilliumSchema::current()."' AND tablename LIKE 'billium_%' AND tablename NOT IN (SELECT tablename FROM pg_tables WHERE tablename LIKE 'billium_test%')");
         $ledger = ['obligation', 'adjustment', 'customer_credit', 'settlement_intent', 'settlement_target', 'settlement_intent_closure', 'invoice', 'invoice_line', 'observed_payment', 'observed_payment_revision', 'payment', 'payment_revision', 'allocation', 'allocation_receipt', 'credit_note', 'ledger_discrepancy', 'discrepancy_event'];
         foreach ($ledger as $name) {
             self::assertSame('42501', self::sqlState($runtime, 'INSERT INTO '.BilliumSchema::current().'.billium_'.$name.' DEFAULT VALUES'), $name);

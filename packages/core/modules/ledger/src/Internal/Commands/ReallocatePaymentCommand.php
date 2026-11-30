@@ -8,6 +8,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
 use Billium\Ledger\Data\Allocations\ReallocatePayment;
 use Billium\Ledger\Data\Allocations\ReallocationMode;
@@ -60,7 +61,7 @@ final readonly class ReallocatePaymentCommand
         }
         $connection = $this->databases->connection($context->connectionName());
         $read = function () use ($connection, $caller, $command): array {
-            $payment = PaymentSource::resolve($connection->table('billium_payment')->where('installation_ref', $caller->installationRef)
+            $payment = PaymentSource::resolve($connection->table(BilliumSchema::qualify('billium_payment'))->where('installation_ref', $caller->installationRef)
                 ->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment), $command->paymentRef);
             if ($payment === null) {
                 throw new ProblemException(ProblemCode::ReferenceUnknown, 'unknown payment');
@@ -70,7 +71,7 @@ final readonly class ReallocatePaymentCommand
             $sourceAuthority = is_string($payment->source_authority) ? $payment->source_authority : throw new LogicException('Expected a source authority');
             $obligations = [];
             $invoices = [];
-            foreach ($connection->table('billium_allocation as a')->join('billium_obligation as o', 'o.id', '=', 'a.obligation_id')
+            foreach ($connection->table(BilliumSchema::qualify('billium_allocation').' as a')->join(BilliumSchema::qualify('billium_obligation').' as o', 'o.id', '=', 'a.obligation_id')
                 ->where('a.seller_ref', $caller->sellerRef)->where('a.environment', $caller->environment)->where('a.payment_id', $id)
                 ->orderBy('a.id')->get(['a.id', 'o.id as obligation_id', 'o.billed_invoice_id']) as $row) {
                 $obligations[] = AllocationReceiptWriter::int($row->obligation_id);
@@ -112,7 +113,7 @@ final readonly class ReallocatePaymentCommand
         ], 'ledger.reallocation', $plan->invoices);
         if (! $receipt->replayed) {
             $body = $receipt->body();
-            $revision = $connection->table('billium_allocation')->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
+            $revision = $connection->table(BilliumSchema::qualify('billium_allocation'))->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
                 ->where('payment_id', $before['id'])->count();
             $common = [
                 'receipt_ref' => 'reallocation:'.$reference,

@@ -66,11 +66,11 @@ final readonly class DatabaseObservationCheckpointQueries implements Observation
             $address = ['installation_ref' => $caller->installationRef, 'seller_ref' => $caller->sellerRef, 'environment' => $caller->environment];
             $isRefund = $observation->operationKind === 'refund';
             $receiptRef = PaymentProjection::receiptRef($isRefund ? 'refund-detail' : 'observation', $source, $observation->operationRef, $observation->operationRevision);
-            $saved = $db->table('billium_allocation_receipt')->where($address)->where('receipt_ref', $receiptRef)
+            $saved = $db->table(BilliumSchema::qualify('billium_allocation_receipt'))->where($address)->where('receipt_ref', $receiptRef)
                 ->where('kind', $isRefund ? 'refund_detail' : 'payment_observation')->where('semantic_digest', LedgerView::text($revision->material_digest))
                 ->first(['kind', 'body']);
             $receipt = $saved === null ? null : new AllocationReceipt($receiptRef, LedgerView::text($saved->kind), LedgerView::json($saved->body), replayed: true);
-            $pending = $db->table('billium_observation_park')->where($address)->where('observed_payment_id', LedgerView::integer($revision->observed_id))
+            $pending = $db->table(BilliumSchema::qualify('billium_observation_park'))->where($address)->where('observed_payment_id', LedgerView::integer($revision->observed_id))
                 ->where('revision', $observation->operationRevision)->whereNull('released_at')->orderByDesc('id')->value('dependency_kind');
             $connection = $db->getName() ?? throw new LogicException('Observation query connection must be named');
             $state = $this->recovery->state($connection, ParkedDrainer::CHANNEL, $source, $observation->partitionRef);

@@ -10,6 +10,7 @@ use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
@@ -21,9 +22,11 @@ use Billium\Documents\Enums\DocumentType;
 use Billium\Documents\Enums\SeriesPeriodPolicy;
 use Billium\Documents\Internal\Canonical\CanonicalJson;
 use Billium\Documents\Internal\DocumentReceipt;
+use Billium\Documents\Internal\Support\DocumentRls;
 use Billium\Documents\Internal\Support\RowCast;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Packman\Attributes\Internal;
 use stdClass;
@@ -88,7 +91,7 @@ final readonly class DatabaseDocumentSeriesRegistry implements DocumentSeriesReg
                     'period_key' => $command->periodKey,
                 ];
 
-                $db->table('billium_document_series')->insertOrIgnore([
+                $db->table(BilliumSchema::qualify('billium_document_series'))->insertOrIgnore([
                     ...$where,
                     'document_type' => $command->documentType->value,
                     'period_policy' => $command->periodPolicy->value,
@@ -103,7 +106,7 @@ final readonly class DatabaseDocumentSeriesRegistry implements DocumentSeriesReg
                     'updated_at' => $now,
                 ]);
 
-                $row = $db->table('billium_document_series')->where($where)->first();
+                $row = $db->table(BilliumSchema::qualify('billium_document_series'))->where($where)->first();
                 if ($row === null || RowCast::str($row->series_digest, 'series_digest') !== $digest) {
                     throw new ProblemException(ProblemCode::ValidationInvalid, 'billium.documents.series_conflict');
                 }
@@ -136,12 +139,17 @@ final readonly class DatabaseDocumentSeriesRegistry implements DocumentSeriesReg
     {
         $caller = $this->callers->current();
         RowCast::assertScope($caller, $scope);
-        $row = $this->databases->connection($this->options->connection)->table('billium_document_series')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('series_ref', $seriesRef)
-            ->where('period_key', $periodKey)
-            ->first();
+        $row = DocumentRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static fn (Connection $db): ?stdClass => $db->table(BilliumSchema::qualify('billium_document_series'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('series_ref', $seriesRef)
+                ->where('period_key', $periodKey)
+                ->first(),
+        );
 
         return $row === null ? null : self::hydrate($row);
     }
