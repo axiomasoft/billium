@@ -84,6 +84,14 @@ final class Codec {
     if (problem != null) {
       throw ProblemException(problem, 'the object does not match $schema');
     }
+    if (schema == 'usage.fact.v1' &&
+        raw['unit'] == 'credit' &&
+        specRevision != '2027-01') {
+      throw const ProblemException(
+        ProblemCode.validationInvalid,
+        'credit requires spec revision 2027-01',
+      );
+    }
     if (p4Schemas.contains(schema)) {
       validateP4Wire(raw, specRevision: specRevision);
       for (final child in raw.values) {

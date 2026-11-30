@@ -42,7 +42,7 @@ final class TokenOverageHttpNegotiationTest extends TestCase
             self::assertSame(200, $v2Res->getStatusCode());
             $v2 = json_decode((string) $v2Res->getContent(), true, 32, JSON_THROW_ON_ERROR);
             self::assertSame('billium.capabilities.v2', $v2['schema']);
-            self::assertSame('2026-12', $v2['specRevision']);
+            self::assertSame('2027-01', $v2['specRevision']);
             self::assertContains('token', $v2['supportedUnits']);
             self::assertContains('usage.fact.v2', $v2['usageIngressSchemas']);
             self::assertContains('per_unit@2', $v2['ratingStrategyVersions']);

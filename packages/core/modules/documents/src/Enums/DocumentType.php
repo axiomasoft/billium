@@ -12,4 +12,11 @@ enum DocumentType: string
     case Invoice = 'invoice';
     case CreditNote = 'credit_note';
     case Correction = 'correction';
+    case Act = 'act';
+    case UniversalTransfer = 'upd';
+
+    public function isClosing(): bool
+    {
+        return $this === self::Act || $this === self::UniversalTransfer;
+    }
 }

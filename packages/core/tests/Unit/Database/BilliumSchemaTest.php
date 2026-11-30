@@ -11,6 +11,7 @@ use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Database\OnlineDdl;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Internal\Runner\LockSet;
+use Billium\Platform\Internal\Installation\BilliumSchema as InstallationSchema;
 use Illuminate\Database\Connection;
 use InvalidArgumentException;
 use LogicException;
@@ -39,6 +40,32 @@ final class BilliumSchemaTest extends TestCase
             'SELECT * FROM billing.billium_invoice WHERE nspname = billing',
             BilliumSchema::sql('SELECT * FROM __SCHEMA__.billium_invoice WHERE nspname = {schema}', 'billing'),
         );
+    }
+
+    public function test_grant_targets_are_restricted_to_the_configured_schema(): void
+    {
+        $schema = InstallationSchema::schema();
+        self::assertSame($schema.'.billium_invoice', InstallationSchema::qualify('billium_invoice'));
+        self::assertSame("FUNCTION {$schema}.billium_lock(bigint[], text)", InstallationSchema::qualify("FUNCTION {$schema}.billium_lock(bigint[], text)"));
+        foreach (['other.billium_invoice', 'FUNCTION other.billium_lock()', "billium_invoice\n", "FUNCTION {$schema}.billium_lock();"] as $invalid) {
+            try {
+                InstallationSchema::qualify($invalid);
+                self::fail('Accepted an invalid grant target');
+            } catch (LogicException $error) {
+                self::assertStringContainsString('Unsafe runtime object', $error->getMessage());
+            }
+        }
+        self::assertFalse(BilliumSchema::isValid("commerce\n"));
+    }
+
+    public function test_unqualified_index_build_targets_the_owner_even_with_a_different_search_path(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('transactionLevel')->willReturn(0);
+        $connection->method('selectOne')->willReturnOnConsecutiveCalls(null, (object) ['indisvalid' => true]);
+        $connection->expects(self::once())->method('statement')
+            ->with('CREATE INDEX CONCURRENTLY idx ON "commerce".billium_invoice USING btree (id)');
+        OnlineDdl::createIndexConcurrently($connection, 'idx', 'CREATE INDEX CONCURRENTLY idx ON billium_invoice USING btree (id)', schema: 'commerce');
     }
 
     public function test_assert_valid_rejects_unsafe_schema_identifiers(): void

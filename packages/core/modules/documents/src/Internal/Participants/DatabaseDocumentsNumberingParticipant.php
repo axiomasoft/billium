@@ -9,8 +9,8 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
-use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Data\Runner\LockRequest;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runner\LockScope;
 use Billium\Documents\Contracts\DocumentsNumberingParticipant;
@@ -110,6 +110,7 @@ final readonly class DatabaseDocumentsNumberingParticipant implements DocumentsN
             'terms_snapshot' => CanonicalJson::encodeObject($command->termsSnapshot),
             'lines_snapshot' => CanonicalJson::encode($command->linesSnapshot),
             'display_metadata' => CanonicalJson::encodeObject($command->displayMetadata),
+            ...($command->documentType->isClosing() ? ['linked_invoice_ref' => $command->economicRef] : []),
             'original_legal_document_ref' => $command->originalLegalDocumentRef,
             'void_reason' => null,
             'voided_at' => null,

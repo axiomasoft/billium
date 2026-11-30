@@ -393,7 +393,7 @@ final class InvoiceCommandsTest extends LedgerTestCase
         }
         // Every invoice routine is callable by the runtime role only through EXECUTE, and the replay helper is not.
         foreach (['billium_create_invoice', 'billium_update_invoice_metadata', 'billium_issue_invoice', 'billium_close_invoice', 'billium_mark_invoice_uncollectible'] as $name) {
-            self::assertSame(1, $this->rows('pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace', "n.nspname='".BilliumSchema::current()."' AND p.proname='{$name}' AND p.prosecdef AND has_function_privilege('billium_runtime', p.oid, 'EXECUTE') AND NOT has_function_privilege('public', p.oid, 'EXECUTE')"), $name);
+            self::assertSame(1, $this->rows('pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace', "n.nspname='".BilliumSchema::current()."' AND p.proname='{$name}' AND p.prosecdef AND has_function_privilege('billium_runtime', p.oid, 'EXECUTE') AND NOT has_function_privilege(0::oid, p.oid, 'EXECUTE')"), $name);
         }
         self::assertSame(0, $this->rows('pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace', "n.nspname='".BilliumSchema::current()."' AND p.proname='billium_invoice_replay' AND has_function_privilege('billium_runtime', p.oid, 'EXECUTE')"));
     }

@@ -186,7 +186,7 @@ void main() {
   test(
     'supports both 2026-10 and 2026-12 revisions and reports supportedUnits',
     () {
-      expect(codec.specRevision, '2026-12');
+      expect(codec.specRevision, '2027-01');
       expect(codec.supportedUnits(), contains('token'));
       final legacy = Codec.forRevision('2026-10');
       expect(legacy.specRevision, '2026-10');

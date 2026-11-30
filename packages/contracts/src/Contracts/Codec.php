@@ -46,6 +46,7 @@ final readonly class Codec
     private const array UNITS_BY_REVISION = [
         '2026-10' => ['call', 'seat', 'byte', 'member', 'second', 'event'],
         '2026-12' => ['call', 'seat', 'byte', 'member', 'second', 'event', 'token'],
+        '2027-01' => ['call', 'seat', 'byte', 'member', 'second', 'event', 'token', 'credit'],
     ];
 
     /**
@@ -82,6 +83,9 @@ final readonly class Codec
         $problem = new SchemaValidator(Spec::schemas($this->specRevision))->check($entry['schemaId'], $value);
         if ($problem !== null) {
             throw new ProblemException($problem, "the object does not match {$value->schema}");
+        }
+        if ($value->schema === 'usage.fact.v1' && ($value->unit ?? null) === 'credit' && $this->specRevision !== '2027-01') {
+            throw new ProblemException(ProblemCode::ValidationInvalid, 'credit requires spec revision 2027-01');
         }
         if (in_array($value->schema, P4Wire::SCHEMAS, true)) {
             P4Wire::validate($value, $this->specRevision);

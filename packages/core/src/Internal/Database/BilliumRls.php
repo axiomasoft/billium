@@ -109,7 +109,7 @@ final readonly class BilliumRls
     }
 
     /**
-     * @param  non-empty-array<string, string>  $parentJoins  table name => SQL EXISTS predicate template with __SCHEMA__
+     * @param  non-empty-array<string, literal-string>  $parentJoins  table name => SQL EXISTS predicate template with __SCHEMA__
      */
     public static function groupD3(Connection $db, array $parentJoins, ?string $schema = null): void
     {
@@ -120,7 +120,7 @@ final readonly class BilliumRls
             $statements[] = self::policyDdl($table, $predicate, $target);
         }
 
-        $db->unprepared(implode("\n", $statements));
+        $db->getPdo()->exec(implode("\n", $statements));
     }
 
     /**
@@ -141,7 +141,7 @@ final readonly class BilliumRls
                 SQL;
         }
 
-        $db->unprepared(implode("\n", $statements));
+        $db->getPdo()->exec(implode("\n", $statements));
     }
 
     /**
@@ -155,7 +155,7 @@ final readonly class BilliumRls
             $statements[] = self::policyDdl($table, $predicate, $target);
         }
 
-        $db->unprepared(implode("\n", $statements));
+        $db->getPdo()->exec(implode("\n", $statements));
     }
 
     private static function policyDdl(string $table, string $predicate, string $schema): string

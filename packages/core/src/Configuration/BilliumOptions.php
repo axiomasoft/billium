@@ -68,7 +68,7 @@ final readonly class BilliumOptions implements OptionsFactory
         $validator->rejectUnknownKeys($config, self::TOP_KEYS, $path);
 
         $connection = self::optionalNonEmptyString($config['connection'] ?? null, $path.'.connection', $validator);
-        $schema = self::schemaName($config['schema'] ?? self::DEFAULT_SCHEMA, $path.'.schema', $validator);
+        $schema = self::schemaName(array_key_exists('schema', $config) ? $config['schema'] : self::DEFAULT_SCHEMA, $path.'.schema', $validator);
         $installationRef = self::optionalNonEmptyString($config['installation_ref'] ?? null, $path.'.installation_ref', $validator, treatEmptyAsNull: true);
 
         $runner = RunnerOptions::fromSection($config['runner'] ?? [], $path.'.runner', $validator);
@@ -113,7 +113,7 @@ final readonly class BilliumOptions implements OptionsFactory
 
     private static function schemaName(mixed $value, string $path, ConfigurationValidator $validator): string
     {
-        if (! is_string($value) || preg_match('/^[a-z_][a-z0-9_]{0,62}$/', $value) !== 1 || str_starts_with($value, 'pg_')) {
+        if (! is_string($value) || preg_match('/\A[a-z_][a-z0-9_]{0,62}\z/', $value) !== 1 || str_starts_with($value, 'pg_')) {
             $validator->add($path, 'must be a valid PostgreSQL schema identifier');
 
             return self::DEFAULT_SCHEMA;

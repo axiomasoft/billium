@@ -74,7 +74,7 @@ final readonly class ModuleCommandsController
             [UsageFactV2::class],
             fn (UsageFactV2 $fact): JsonResponse => $this->response->from($this->app->make(Usage::class)->submitUsageFact($fact)),
             'usage.accept.v2',
-            codec: Codec::forRevision('2026-12'),
+            codec: Codec::forRevision('2027-01'),
         );
     }
 

@@ -12,9 +12,9 @@ use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
-use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\StoredOutcome;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Documents\Contracts\DocumentCorrectionService;
@@ -140,6 +140,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('legal_document_ref', $command->originalLegalDocumentRef)
+                    ->whereNotIn('document_type', [DocumentType::Act->value, DocumentType::UniversalTransfer->value])
                     ->first();
 
                 if ($origRow === null) {
@@ -450,6 +451,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('legal_document_ref', $command->originalLegalDocumentRef)
+                    ->whereNotIn('document_type', [DocumentType::Act->value, DocumentType::UniversalTransfer->value])
                     ->first();
 
                 if ($origRow === null) {
@@ -692,6 +694,14 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                     throw new ProblemException(ProblemCode::InvoiceTransitionInvalid, 'billium.documents.original_already_voided');
                 }
 
+                if ($original->documentType->isClosing()) {
+                    $policy = $db->table(BilliumSchema::qualify('billium_document_profile'))->where('id', $origRow->profile_id)->value('correction_policy');
+                    $rules = RowCast::jsonObject($policy, 'correction_policy');
+                    if (($rules['allowVoid'] ?? true) !== true || ($rules['allowVoidAndReissue'] ?? true) !== true) {
+                        throw new ProblemException(ProblemCode::InvoiceTransitionInvalid, 'billium.documents.reissue_forbidden');
+                    }
+                }
+
                 $finRow = $db->table(BilliumSchema::qualify('billium_document_finalization'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
@@ -882,6 +892,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('legal_document_ref', $command->originalLegalDocumentRef)
+                    ->whereNotIn('document_type', [DocumentType::Act->value, DocumentType::UniversalTransfer->value])
                     ->first();
 
                 if ($origRow === null) {

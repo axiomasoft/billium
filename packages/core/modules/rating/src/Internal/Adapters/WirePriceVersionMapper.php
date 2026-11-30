@@ -49,7 +49,11 @@ final class WirePriceVersionMapper
         }
         $currency = Currency::of($redecoded->currency);
         $strategyRaw = $redecoded->strategy;
-        $strategyId = StrategyId::from(RatingRows::text($strategyRaw->id ?? null));
+        $strategyId = match ($strategyRaw->id) {
+            'graduated' => StrategyId::TieredGraduated,
+            'volume' => StrategyId::TieredVolume,
+            default => StrategyId::from(RatingRows::text($strategyRaw->id)),
+        };
         $strategyVersion = RatingRows::integer($strategyRaw->version ?? null);
         $terms = match ($strategyId) {
             StrategyId::Fixed => new FixedTerms(
@@ -57,8 +61,8 @@ final class WirePriceVersionMapper
                 scope: 'per_component_occurrence',
             ),
             StrategyId::PerUnit => new PerUnitTerms(unitPrice: RatingRows::text($strategyRaw->unitPrice ?? null)),
-            StrategyId::TieredGraduated => new GraduatedTerms(tiers: $this->tiers(is_iterable($strategyRaw->tiers ?? null) ? $strategyRaw->tiers : [])),
-            StrategyId::TieredVolume => new VolumeTerms(tiers: $this->tiers(is_iterable($strategyRaw->tiers ?? null) ? $strategyRaw->tiers : [])),
+            StrategyId::TieredGraduated => new GraduatedTerms(tiers: $this->tiers($strategyRaw)),
+            StrategyId::TieredVolume => new VolumeTerms(tiers: $this->tiers($strategyRaw)),
         };
         $conv = $strategyRaw->quantityConversion ?? null;
         $rules = $conv instanceof stdClass
@@ -146,26 +150,26 @@ final class WirePriceVersionMapper
         ];
     }
 
-    /**
-     * @param  iterable<mixed>  $items
-     * @return list<Tier>
-     */
-    private function tiers(iterable $items): array
+    /** @return list<Tier> */
+    private function tiers(stdClass $strategy): array
     {
         $tiers = [];
         $index = 0;
-        foreach ($items as $item) {
+        $lower = '0';
+        foreach (is_array($strategy->tiers) ? $strategy->tiers : [] as $item) {
             if (! $item instanceof stdClass) {
                 continue;
             }
             $tiers[] = new Tier(
                 index: $index++,
-                lower: '0',
+                lower: $lower,
                 upper: isset($item->upTo) ? RatingRows::text($item->upTo) : null,
                 unitPrice: RatingRows::text($item->unitPrice ?? null),
                 flatFee: '0',
             );
+            $lower = RatingRows::text($item->upTo);
         }
+        $tiers[] = new Tier($index, $lower, null, RatingRows::text($strategy->overflowUnitPrice), '0');
 
         return $tiers;
     }

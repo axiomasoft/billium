@@ -7897,6 +7897,10 @@
                     "value": "120"
                 },
                 {
+                    "name": "LegalDocument",
+                    "value": "125"
+                },
+                {
                     "name": "DocumentSeries",
                     "value": "130"
                 }

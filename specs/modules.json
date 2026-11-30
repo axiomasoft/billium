@@ -847,14 +847,14 @@
         "maxExclusive": "2.0.0"
       },
       "migrationStream": "documents",
-      "currentSchemaVersion": 4,
+      "currentSchemaVersion": 5,
       "supportedSchemaReadRange": {
-        "min": 4,
-        "max": 4
+        "min": 5,
+        "max": 5
       },
       "supportedSchemaWriteRange": {
-        "min": 4,
-        "max": 4
+        "min": 5,
+        "max": 5
       },
       "requiresModules": [
         {
@@ -892,7 +892,8 @@
         "billium_document_render_request",
         "billium_document_render_blob",
         "billium_document_correction",
-        "billium_document_credit_note_line"
+        "billium_document_credit_note_line",
+        "billium_document_delivery"
       ],
       "configKeys": [
         "billium.documents.enabled"
@@ -917,6 +918,11 @@
           "id": "2026_12_01_600004_create_billium_documents_corrections",
           "version": 4,
           "checksum": "sha256:89e1ef6693eaab92e844c096aa7d7b9a4f98a05eeaffaf06680c6f300db15402"
+        },
+        {
+          "id": "2026_12_02_600005_extend_document_types_and_delivery_tracking",
+          "version": 5,
+          "checksum": "sha256:e0a7d38070215cec299ac876d24be9dbbaecb769d304ac1a0ed5e9ef8728f4a2"
         }
       ],
       "disablePolicy": {
