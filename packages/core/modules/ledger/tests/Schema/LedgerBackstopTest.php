@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Ledger\Tests\Schema;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\TestEnvironment;
 use Billium\Ledger\Internal\Repositories\LedgerPrivileges;
 use Illuminate\Config\Repository;
@@ -21,15 +22,15 @@ final class LedgerBackstopTest extends LedgerTestCase
         $tables = $this->table("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename LIKE 'billium_%' AND tablename NOT IN (SELECT tablename FROM pg_tables WHERE tablename LIKE 'billium_test%')");
         $ledger = ['obligation', 'adjustment', 'customer_credit', 'settlement_intent', 'settlement_target', 'settlement_intent_closure', 'invoice', 'invoice_line', 'observed_payment', 'observed_payment_revision', 'payment', 'payment_revision', 'allocation', 'allocation_receipt', 'credit_note', 'ledger_discrepancy', 'discrepancy_event'];
         foreach ($ledger as $name) {
-            self::assertSame('42501', self::sqlState($runtime, 'INSERT INTO public.billium_'.$name.' DEFAULT VALUES'), $name);
-            self::assertSame('42501', self::sqlState($runtime, 'DELETE FROM public.billium_'.$name), $name);
-            self::assertSame('42501', self::sqlState($runtime, 'UPDATE public.billium_'.$name.' SET installation_ref=installation_ref'), $name);
-            self::assertSame('42501', self::sqlState($runtime, 'TRUNCATE public.billium_'.$name), $name);
+            self::assertSame('42501', self::sqlState($runtime, 'INSERT INTO '.BilliumSchema::current().'.billium_'.$name.' DEFAULT VALUES'), $name);
+            self::assertSame('42501', self::sqlState($runtime, 'DELETE FROM '.BilliumSchema::current().'.billium_'.$name), $name);
+            self::assertSame('42501', self::sqlState($runtime, 'UPDATE '.BilliumSchema::current().'.billium_'.$name.' SET installation_ref=installation_ref'), $name);
+            self::assertSame('42501', self::sqlState($runtime, 'TRUNCATE '.BilliumSchema::current().'.billium_'.$name), $name);
         }
         self::assertGreaterThanOrEqual(count($ledger), count($tables));
         $this->obligation();
         foreach (['adjustment', 'allocation', 'allocation_receipt', 'settlement_target', 'settlement_intent_closure', 'payment_revision', 'observed_payment_revision', 'credit_note', 'ledger_discrepancy', 'discrepancy_event'] as $name) {
-            self::assertSame(1, $this->rows('pg_trigger', "tgrelid='public.billium_{$name}'::regclass AND tgname='billium_{$name}_append_only' AND NOT tgisinternal"));
+            self::assertSame(1, $this->rows('pg_trigger', "tgrelid='".BilliumSchema::current().".billium_{$name}'::regclass AND tgname='billium_{$name}_append_only' AND NOT tgisinternal"));
         }
         self::assertSame('55000', self::sqlState($owner, "UPDATE billium_allocation_receipt SET kind='rewritten'"));
         self::assertSame('55000', self::sqlState($owner, 'DELETE FROM billium_allocation_receipt'));
@@ -113,7 +114,7 @@ final class LedgerBackstopTest extends LedgerTestCase
             $owner->unprepared('ALTER ROLE '.$role.' INHERIT');
             // @phpstan-ignore argument.type (quoted database role and fixed test privilege)
             $owner->unprepared('GRANT pg_write_all_data TO '.$role);
-            self::assertTrue($this->value("SELECT has_table_privilege(?, 'public.billium_customer_credit', 'UPDATE')", [$runtime]));
+            self::assertTrue($this->value("SELECT has_table_privilege(?, '".BilliumSchema::current().".billium_customer_credit', 'UPDATE')", [$runtime]));
             $this->expectException(LogicException::class);
             $this->expectExceptionMessage('separate runtime role');
             new LedgerPrivileges('pgsql')->preflight();
@@ -148,8 +149,8 @@ final class LedgerBackstopTest extends LedgerTestCase
             // @phpstan-ignore argument.type (quoted database role and fixed test privilege)
             $owner->unprepared('GRANT billium_test_ledger_writer TO '.$role);
             // @phpstan-ignore argument.type (quoted database role and fixed test privilege)
-            $owner->unprepared('GRANT '.$privilege.' ON public.billium_customer_credit TO billium_test_ledger_writer');
-            self::assertTrue($this->value("SELECT has_column_privilege(?, 'public.billium_customer_credit', 'remaining_minor', 'UPDATE')", [$runtime]));
+            $owner->unprepared('GRANT '.$privilege.' ON '.BilliumSchema::current().'.billium_customer_credit TO billium_test_ledger_writer');
+            self::assertTrue($this->value("SELECT has_column_privilege(?, '".BilliumSchema::current().".billium_customer_credit', 'remaining_minor', 'UPDATE')", [$runtime]));
             $this->expectException(LogicException::class);
             $this->expectExceptionMessage('effective write privileges on protected ledger table billium_customer_credit');
             new LedgerPrivileges('pgsql')->grant();
@@ -169,10 +170,10 @@ final class LedgerBackstopTest extends LedgerTestCase
         $owner->beginTransaction();
         try {
             // @phpstan-ignore argument.type (quoted database role and fixed test privilege)
-            $owner->unprepared('GRANT INSERT, UPDATE (remaining_minor) ON public.billium_customer_credit TO PUBLIC, '.$role);
+            $owner->unprepared('GRANT INSERT, UPDATE (remaining_minor) ON '.BilliumSchema::current().'.billium_customer_credit TO PUBLIC, '.$role);
             new LedgerPrivileges('pgsql')->grant();
-            self::assertFalse($this->value("SELECT has_table_privilege(?, 'public.billium_customer_credit', 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(?, 'public.billium_customer_credit', 'INSERT,UPDATE,REFERENCES')", [$runtime, $runtime]));
-            self::assertTrue($this->value("SELECT has_table_privilege(?, 'public.billium_customer_credit', 'SELECT')", [$runtime]));
+            self::assertFalse($this->value("SELECT has_table_privilege(?, '".BilliumSchema::current().".billium_customer_credit', 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(?, '".BilliumSchema::current().".billium_customer_credit', 'INSERT,UPDATE,REFERENCES')", [$runtime, $runtime]));
+            self::assertTrue($this->value("SELECT has_table_privilege(?, '".BilliumSchema::current().".billium_customer_credit', 'SELECT')", [$runtime]));
         } finally {
             $owner->rollBack();
         }

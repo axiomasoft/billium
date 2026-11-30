@@ -221,6 +221,10 @@
                     },
                     "additionalProperties": false
                 },
+                "schema": {
+                    "type": "string",
+                    "default": "public"
+                },
                 "usage": {
                     "type": "object",
                     "properties": {

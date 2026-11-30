@@ -21,33 +21,34 @@
             "type": "path",
             "url": "../packman/packages/*",
             "options": {
+                "reference": "config",
                 "symlink": true,
                 "versions": {
-                    "axiomasoft/packman": "0.1.1",
-                    "axiomasoft/packman-schema": "0.1.1",
-                    "axiomasoft/packman-plugins": "0.1.1",
-                    "axiomasoft/packman-modules": "0.1.1",
-                    "axiomasoft/packman-panels": "0.1.1",
-                    "axiomasoft/packman-filament": "0.1.1",
-                    "axiomasoft/packman-testkit": "0.1.1",
-                    "axiomasoft/packman-devtools": "0.1.1"
+                    "axiomasoft/packman": "0.1.2",
+                    "axiomasoft/packman-schema": "0.1.2",
+                    "axiomasoft/packman-plugins": "0.1.2",
+                    "axiomasoft/packman-modules": "0.1.2",
+                    "axiomasoft/packman-panels": "0.1.2",
+                    "axiomasoft/packman-filament": "0.1.2",
+                    "axiomasoft/packman-testkit": "0.1.2",
+                    "axiomasoft/packman-devtools": "0.1.2"
                 }
             }
         }
     ],
     "require": {
-        "php": "^8.6",
+        "php": ">=8.4 <8.7",
         "axiomasoft/billium-contracts": "^0.1",
         "axiomasoft/billium-core": "^0.1",
-        "axiomasoft/packman": "^0.1",
-        "axiomasoft/packman-plugins": "^0.1",
-        "axiomasoft/packman-schema": "^0.1"
+        "axiomasoft/packman": "^0.1.2",
+        "axiomasoft/packman-plugins": "^0.1.2",
+        "axiomasoft/packman-schema": "^0.1.2"
     },
     "require-dev": {
         "axiomasoft/billium-server": "^0.1",
         "axiomasoft/billium-testkit": "^0.1",
-        "axiomasoft/packman-devtools": "^0.1",
-        "axiomasoft/packman-testkit": "^0.1",
+        "axiomasoft/packman-devtools": "^0.1.2",
+        "axiomasoft/packman-testkit": "^0.1.2",
         "driftingly/rector-laravel": "^2.7",
         "larastan/larastan": "^3.12",
         "laravel/pint": "^1.32",

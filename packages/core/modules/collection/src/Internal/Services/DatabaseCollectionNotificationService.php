@@ -25,6 +25,7 @@ use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runner\LockScope;
@@ -186,8 +187,8 @@ final readonly class DatabaseCollectionNotificationService implements Collection
                 $now = new DateTimeImmutable('now', $utc);
 
                 $inserted = $db->selectOne(
-                    <<<'SQL'
-                    INSERT INTO public.billium_collection_notification (
+                    BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_collection_notification (
                         seller_ref, environment, message_id,
                         dunning_case_id, case_ref, step_id, step_ref, step_no,
                         template_ref, template_revision, recipient_channel, recipient_ref,
@@ -204,7 +205,7 @@ final readonly class DatabaseCollectionNotificationService implements Collection
                     )
                     ON CONFLICT (dunning_case_id, step_no, template_ref, template_revision, recipient_channel) DO NOTHING
                     RETURNING id
-                    SQL,
+                    SQL),
                     [
                         $caller->sellerRef,
                         $caller->environment,

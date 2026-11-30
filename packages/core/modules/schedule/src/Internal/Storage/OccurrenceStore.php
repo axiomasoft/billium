@@ -7,6 +7,7 @@ namespace Billium\Schedule\Internal\Storage;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Schedule\Data\Commands\EnsureOccurrence;
 use Billium\Schedule\Data\Commands\RegisterCorrectionChild;
 use Billium\Schedule\Data\OccurrenceReceipt;
@@ -77,16 +78,16 @@ final readonly class OccurrenceStore
         $db = $this->database($context);
         $db->statement('SAVEPOINT billium_occurrence_insert');
         try {
-            $row = $db->selectOne(<<<'SQL'
-                INSERT INTO public.billium_schedule_billing_occurrence
+            $row = $db->selectOne(BilliumSchema::sql(<<<'SQL'
+                INSERT INTO {schema}.billium_schedule_billing_occurrence
                     (seller_ref,environment,occurrence_ref,incarnation,component_ref,purpose,period_start,period_end,
                      schedule_id,created_revision,inputs_digest,state,parent_occurrence_ref,cancel_generation,ordinal,boundary_evidence)
                 SELECT ?,?,?,COALESCE(MAX(incarnation),0)+1,?,?,?,?,?,?,?,'planned',?,?,?,?::jsonb
-                FROM public.billium_schedule_billing_occurrence
+                FROM {schema}.billium_schedule_billing_occurrence
                 WHERE seller_ref=? AND environment=? AND occurrence_ref=?
                 ON CONFLICT (seller_ref,environment,occurrence_ref) WHERE state IN ('planned','rated','obligated')
                 DO NOTHING RETURNING *
-                SQL, [$command->sellerRef, $command->environment, $ref, $command->componentRef, $command->purpose->value,
+                SQL), [$command->sellerRef, $command->environment, $ref, $command->componentRef, $command->purpose->value,
                 OccurrenceTime::format($command->periodStart), OccurrenceTime::format($command->periodEnd),
                 $head->id, $command->scheduleRevision, $command->inputsDigest, $command->parentOccurrenceRef,
                 $head->cancel_generation, $command->ordinal, Canonical::encode((object) $evidence),

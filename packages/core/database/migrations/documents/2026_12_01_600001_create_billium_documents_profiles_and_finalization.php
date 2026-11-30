@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -13,8 +14,8 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
-            CREATE TABLE public.billium_document_profile (
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
+            CREATE TABLE __SCHEMA__.billium_document_profile (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
@@ -35,10 +36,10 @@ return new class extends PackmanMigration
             );
 
             CREATE TRIGGER billium_document_profile_immutable
-                BEFORE UPDATE OR DELETE ON public.billium_document_profile
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_document_profile
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_document_finalization (
+            CREATE TABLE __SCHEMA__.billium_document_finalization (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
@@ -47,7 +48,7 @@ return new class extends PackmanMigration
                 economic_ref text NOT NULL,
                 basis_revision integer NOT NULL CHECK (basis_revision >= 1),
                 basis_digest text NOT NULL,
-                profile_id bigint NOT NULL REFERENCES public.billium_document_profile(id),
+                profile_id bigint NOT NULL REFERENCES __SCHEMA__.billium_document_profile(id),
                 profile_ref text NOT NULL,
                 profile_version integer NOT NULL CHECK (profile_version >= 1),
                 finalization_revision integer NOT NULL CHECK (finalization_revision >= 1),
@@ -89,14 +90,14 @@ return new class extends PackmanMigration
             );
 
             CREATE UNIQUE INDEX billium_document_finalization_active_uidx
-                ON public.billium_document_finalization (seller_ref, environment, finalization_ref)
+                ON __SCHEMA__.billium_document_finalization (seller_ref, environment, finalization_ref)
                 WHERE state <> 'superseded';
 
-            CREATE TABLE public.billium_document_finalization_event (
+            CREATE TABLE __SCHEMA__.billium_document_finalization_event (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
-                finalization_id bigint NOT NULL REFERENCES public.billium_document_finalization(id),
+                finalization_id bigint NOT NULL REFERENCES __SCHEMA__.billium_document_finalization(id),
                 finalization_revision integer NOT NULL CHECK (finalization_revision >= 1),
                 event_kind text NOT NULL CHECK (event_kind IN ('draft_created','finalization_started','revision_superseded','snapshot_attached','stale_snapshot_ignored','tax_port_failed')),
                 input_digest text NOT NULL,
@@ -105,10 +106,10 @@ return new class extends PackmanMigration
             );
 
             CREATE TRIGGER billium_document_finalization_event_immutable
-                BEFORE UPDATE OR DELETE ON public.billium_document_finalization_event
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_document_finalization_event
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE OR REPLACE FUNCTION public.billium_documents_finalization_guard()
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_documents_finalization_guard()
             RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN
@@ -124,16 +125,16 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_documents_finalization_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_documents_finalization_guard() FROM PUBLIC;
 
             CREATE TRIGGER billium_document_finalization_guard_trg
-                BEFORE UPDATE OR DELETE ON public.billium_document_finalization
-                FOR EACH ROW EXECUTE FUNCTION public.billium_documents_finalization_guard();
-            SQL);
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_document_finalization
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_documents_finalization_guard();
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_document_profile');
-        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'public.billium_document_finalization');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_document_finalization_event');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_document_profile');
+        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_document_finalization');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_document_finalization_event');
     }
 
     public function down(): never

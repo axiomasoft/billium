@@ -13,6 +13,7 @@ use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\Receipt;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Platform\Contracts\Import\ImportIdentityStore;
@@ -110,7 +111,7 @@ final readonly class ImportObservationCoordinator
 
         $businessIntentRef = $this->envelopeBuilder->businessIntentRef($record);
         $existingIntent = $this->hydrator->connection()->selectOne(
-            "SELECT 1 FROM public.billium_import_mapping WHERE installation_ref = ? AND seller_ref = ? AND environment = ? AND billium_target_kind = 'settlement_intent' AND billium_target_ref = ? LIMIT 1",
+            'SELECT 1 FROM '.BilliumSchema::current().".billium_import_mapping WHERE installation_ref = ? AND seller_ref = ? AND environment = ? AND billium_target_kind = 'settlement_intent' AND billium_target_ref = ? LIMIT 1",
             [$caller->installationRef, $caller->sellerRef, $caller->environment, $businessIntentRef],
         ) !== null;
         if ($existingIntent) {
@@ -127,7 +128,7 @@ final readonly class ImportObservationCoordinator
 
         // Skip step increment if idempotency receipt already exists.
         $alreadyClaimed = $this->hydrator->connection()->selectOne(
-            'SELECT 1 FROM public.billium_idempotency_receipt WHERE environment = ? AND seller_ref = ? AND command_kind = ? AND command_key = ?',
+            'SELECT 1 FROM '.BilliumSchema::current().'.billium_idempotency_receipt WHERE environment = ? AND seller_ref = ? AND command_kind = ? AND command_key = ?',
             [$caller->environment, $caller->sellerRef, 'platform.import.inline_settlement_intent.v1', $intentKey],
         ) !== null;
         if ($alreadyClaimed) {
@@ -367,7 +368,7 @@ final readonly class ImportObservationCoordinator
                 }
 
                 $existingInbox = $db->selectOne(
-                    'SELECT source_sequence, payload FROM public.billium_inbox_message '
+                    'SELECT source_sequence, payload FROM '.BilliumSchema::current().'.billium_inbox_message '
                     .'WHERE channel = ? AND source_authority = ? AND source_lineage = ? '
                     .'AND seller_ref = ? AND environment = ? AND external_event_id = ?',
                     [
@@ -387,7 +388,7 @@ final readonly class ImportObservationCoordinator
                     $sequence = ImportStagedRecordHydrator::intField($existingInbox, 'source_sequence');
                 } else {
                     $maxInboxSeq = ImportStagedRecordHydrator::scalarInt($db->scalar(
-                        'SELECT COALESCE(MAX(source_sequence), 0) FROM public.billium_inbox_message '
+                        'SELECT COALESCE(MAX(source_sequence), 0) FROM '.BilliumSchema::current().'.billium_inbox_message '
                         .'WHERE channel = ? AND source_authority = ? AND source_lineage = ? '
                         .'AND seller_ref = ? AND environment = ? AND partition_ref = ?',
                         [
@@ -539,7 +540,7 @@ final readonly class ImportObservationCoordinator
         $monetary = ($this->monetaryPort)();
         if ($touchedPartitionIds === []) {
             $pendingPartitions = $this->hydrator->connection()->select(
-                "SELECT id FROM public.billium_feed_partition WHERE channel = 'payment.observation' "
+                'SELECT id FROM '.BilliumSchema::current().".billium_feed_partition WHERE channel = 'payment.observation' "
                 ."AND seller_ref = ? AND environment = ? AND state = 'active' "
                 .'AND accounted_sequence < custody_sequence AND source_authority = ? ORDER BY id ASC',
                 [$caller->sellerRef, $caller->environment, $migrationSourceAuthority],

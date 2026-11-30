@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -13,16 +14,16 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
-            CREATE FUNCTION public.billium_fiscal_append_only() RETURNS trigger
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
+            CREATE FUNCTION __SCHEMA__.billium_fiscal_append_only() RETURNS trigger
                 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 RAISE EXCEPTION 'billium: fiscal custody/history table % is append-only', TG_TABLE_NAME
                     USING ERRCODE = '55000';
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_fiscal_append_only() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_fiscal_append_only() FROM PUBLIC;
 
-            CREATE TABLE public.billium_fiscal_policy (
+            CREATE TABLE __SCHEMA__.billium_fiscal_policy (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 installation_ref text NOT NULL CHECK (length(installation_ref) BETWEEN 1 AND 200),
                 seller_ref text NOT NULL CHECK (length(seller_ref) BETWEEN 1 AND 200),
@@ -59,13 +60,13 @@ return new class extends PackmanMigration
             );
 
             CREATE INDEX billium_fiscal_policy_latest_idx
-                ON public.billium_fiscal_policy (installation_ref, seller_ref, environment, execution_profile, operation_kind, policy_version DESC, id DESC);
+                ON __SCHEMA__.billium_fiscal_policy (installation_ref, seller_ref, environment, execution_profile, operation_kind, policy_version DESC, id DESC);
 
             CREATE TRIGGER billium_fiscal_policy_append_only
-                BEFORE UPDATE OR DELETE ON public.billium_fiscal_policy
-                FOR EACH ROW EXECUTE FUNCTION public.billium_fiscal_append_only();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_fiscal_policy
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_fiscal_append_only();
 
-            CREATE TABLE public.billium_fiscal_intent (
+            CREATE TABLE __SCHEMA__.billium_fiscal_intent (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 installation_ref text NOT NULL CHECK (length(installation_ref) BETWEEN 1 AND 200),
                 seller_ref text NOT NULL CHECK (length(seller_ref) BETWEEN 1 AND 200),
@@ -116,12 +117,12 @@ return new class extends PackmanMigration
             );
 
             CREATE INDEX billium_fiscal_intent_due_lookup
-                ON public.billium_fiscal_intent (seller_ref, state, next_lookup_at, id);
+                ON __SCHEMA__.billium_fiscal_intent (seller_ref, state, next_lookup_at, id);
 
             CREATE INDEX billium_fiscal_intent_root_idx
-                ON public.billium_fiscal_intent (installation_ref, seller_ref, environment, root_operation_ref, id);
+                ON __SCHEMA__.billium_fiscal_intent (installation_ref, seller_ref, environment, root_operation_ref, id);
 
-            CREATE FUNCTION public.billium_fiscal_intent_guard() RETURNS trigger
+            CREATE FUNCTION __SCHEMA__.billium_fiscal_intent_guard() RETURNS trigger
                 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN
@@ -218,13 +219,13 @@ return new class extends PackmanMigration
 
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_fiscal_intent_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_fiscal_intent_guard() FROM PUBLIC;
 
             CREATE TRIGGER billium_fiscal_intent_guard_trg
-                BEFORE UPDATE OR DELETE ON public.billium_fiscal_intent
-                FOR EACH ROW EXECUTE FUNCTION public.billium_fiscal_intent_guard();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_fiscal_intent
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_fiscal_intent_guard();
 
-            CREATE TABLE public.billium_fiscal_evidence (
+            CREATE TABLE __SCHEMA__.billium_fiscal_evidence (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 installation_ref text NOT NULL CHECK (length(installation_ref) BETWEEN 1 AND 200),
                 seller_ref text NOT NULL CHECK (length(seller_ref) BETWEEN 1 AND 200),
@@ -244,17 +245,17 @@ return new class extends PackmanMigration
                 recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
                 UNIQUE (installation_ref, seller_ref, environment, evidence_ref),
                 FOREIGN KEY (installation_ref, seller_ref, environment, fiscal_intent_ref)
-                    REFERENCES public.billium_fiscal_intent (installation_ref, seller_ref, environment, intent_ref)
+                    REFERENCES __SCHEMA__.billium_fiscal_intent (installation_ref, seller_ref, environment, intent_ref)
             );
 
             CREATE INDEX billium_fiscal_evidence_intent_idx
-                ON public.billium_fiscal_evidence (installation_ref, seller_ref, environment, fiscal_intent_ref, id);
+                ON __SCHEMA__.billium_fiscal_evidence (installation_ref, seller_ref, environment, fiscal_intent_ref, id);
 
             CREATE TRIGGER billium_fiscal_evidence_append_only
-                BEFORE UPDATE OR DELETE ON public.billium_fiscal_evidence
-                FOR EACH ROW EXECUTE FUNCTION public.billium_fiscal_append_only();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_fiscal_evidence
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_fiscal_append_only();
 
-            CREATE TABLE public.billium_fiscal_projection (
+            CREATE TABLE __SCHEMA__.billium_fiscal_projection (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 installation_ref text NOT NULL CHECK (length(installation_ref) BETWEEN 1 AND 200),
                 seller_ref text NOT NULL CHECK (length(seller_ref) BETWEEN 1 AND 200),
@@ -283,17 +284,17 @@ return new class extends PackmanMigration
             );
 
             CREATE INDEX billium_fiscal_projection_root_idx
-                ON public.billium_fiscal_projection (installation_ref, seller_ref, environment, root_operation_ref, id);
+                ON __SCHEMA__.billium_fiscal_projection (installation_ref, seller_ref, environment, root_operation_ref, id);
 
             CREATE TRIGGER billium_fiscal_projection_append_only
-                BEFORE UPDATE OR DELETE ON public.billium_fiscal_projection
-                FOR EACH ROW EXECUTE FUNCTION public.billium_fiscal_append_only();
-            SQL);
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_fiscal_projection
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_fiscal_append_only();
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_fiscal_policy');
-        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'public.billium_fiscal_intent');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_fiscal_evidence');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_fiscal_projection');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_fiscal_policy');
+        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_fiscal_intent');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_fiscal_evidence');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_fiscal_projection');
     }
 
     public function down(): never

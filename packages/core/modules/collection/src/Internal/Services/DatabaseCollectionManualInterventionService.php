@@ -26,6 +26,7 @@ use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runner\LockScope;
@@ -388,8 +389,8 @@ final readonly class DatabaseCollectionManualInterventionService implements Coll
                 );
 
                 $inserted = $db->selectOne(
-                    <<<'SQL'
-                    INSERT INTO public.billium_collection_manual_intervention (
+                    BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_collection_manual_intervention (
                         seller_ref, environment, intervention_ref,
                         dunning_case_id, case_ref, step_id, step_ref,
                         action, actor_ref, privilege_ref, reason,
@@ -409,7 +410,7 @@ final readonly class DatabaseCollectionManualInterventionService implements Coll
                         ?, ?
                     )
                     RETURNING id
-                    SQL,
+                    SQL),
                     [
                         $txCaller->sellerRef,
                         $txCaller->environment,

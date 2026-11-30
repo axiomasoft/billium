@@ -13,6 +13,7 @@ use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\Receipt;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Ledger\Data\Runtime\LedgerReceipt;
@@ -46,14 +47,14 @@ final readonly class ParkedDrainer
     /** Shared readiness predicate for a park k and its observed payment o. */
     private const string DEPENDENCY_READY = <<<'SQL'
         (k.dependency_kind = 'settlement_intent' AND EXISTS (
-            SELECT 1 FROM public.billium_settlement_intent i
+            SELECT 1 FROM {schema}.billium_settlement_intent i
             WHERE i.seller_ref = k.seller_ref AND i.environment = k.environment AND i.business_intent_ref = k.dependency_ref))
         OR (k.dependency_kind = 'original_charge' AND EXISTS (
-            SELECT 1 FROM public.billium_payment p
+            SELECT 1 FROM {schema}.billium_payment p
             WHERE p.seller_ref = k.seller_ref AND p.environment = k.environment AND p.payment_ref = k.dependency_ref AND p.kind = 'charge'
               AND p.source_authority = o.source_authority))
         OR (k.dependency_kind = 'operation_revision' AND NOT EXISTS (
-            SELECT 1 FROM public.billium_observation_park k2
+            SELECT 1 FROM {schema}.billium_observation_park k2
             WHERE k2.observed_payment_id = k.observed_payment_id AND k2.released_at IS NULL AND k2.revision < k.revision))
         SQL;
 
@@ -190,11 +191,11 @@ final readonly class ParkedDrainer
         $attemptedInboxes = [];
         while (count($statuses) < $limit) {
             // Re-select after each root so releasing an earlier bootstrap park admits its waiting revision.
-            $row = $this->connection()->selectOne(<<<SQL
-            SELECT k.id, k.inbox_id, o.source_authority, binding.intent_owner_namespace FROM public.billium_observation_park k
-            JOIN public.billium_observed_payment o
+            $row = $this->connection()->selectOne(BilliumSchema::sql(<<<SQL
+            SELECT k.id, k.inbox_id, o.source_authority, binding.intent_owner_namespace FROM {schema}.billium_observation_park k
+            JOIN {schema}.billium_observed_payment o
               ON o.id = k.observed_payment_id AND o.seller_ref = k.seller_ref AND o.environment = k.environment
-            LEFT JOIN public.billium_observation_owner_binding binding ON binding.operation_key={$bindingKey}
+            LEFT JOIN {schema}.billium_observation_owner_binding binding ON binding.operation_key={$bindingKey}
                AND binding.seller_ref=o.seller_ref AND binding.environment=o.environment
                AND binding.installation_ref=o.installation_ref AND binding.source_authority=o.source_authority AND binding.operation_ref=o.operation_ref
                AND binding.provider_account_ref=o.provider_account_ref
@@ -203,7 +204,7 @@ final readonly class ParkedDrainer
               AND o.installation_ref = ? AND o.source_authority IN ({$authorities})
               AND NOT (k.id = ANY(?::bigint[])) AND ({$ready})
             ORDER BY k.revision, k.id LIMIT 1
-            SQL, [json_encode($caller->intentOwnerNamespaces, JSON_THROW_ON_ERROR), $caller->sellerRef, $caller->environment, $caller->installationRef, ...$caller->sourceAuthorities, '{'.implode(',', $attemptedParks).'}']);
+            SQL), [json_encode($caller->intentOwnerNamespaces, JSON_THROW_ON_ERROR), $caller->sellerRef, $caller->environment, $caller->installationRef, ...$caller->sourceAuthorities, '{'.implode(',', $attemptedParks).'}']);
             try {
                 if ($row === null) {
                     // Custody can park a later revision before the ledger handler sees it. Recover it even if the
@@ -259,14 +260,14 @@ final readonly class ParkedDrainer
         $db = $this->databases->connection($context->connectionName());
         $caller = $context->caller();
         $ready = self::DEPENDENCY_READY;
-        $waiting = $db->selectOne(<<<SQL
-            SELECT 1 FROM public.billium_observation_park k
-            JOIN public.billium_observed_payment o
+        $waiting = $db->selectOne(BilliumSchema::sql(<<<SQL
+            SELECT 1 FROM {schema}.billium_observation_park k
+            JOIN {schema}.billium_observed_payment o
               ON o.id = k.observed_payment_id AND o.seller_ref = k.seller_ref AND o.environment = k.environment
             WHERE k.inbox_id = ? AND k.seller_ref = ? AND k.environment = ? AND k.released_at IS NULL
               AND NOT ({$ready})
             LIMIT 1
-            SQL, [$inboxId, $caller->sellerRef, $caller->environment]);
+            SQL), [$inboxId, $caller->sellerRef, $caller->environment]);
         if ($waiting !== null) {
             return new CustodyResult(CustodyDisposition::ParkedDependency, $inboxId, 'parked_dependency');
         }

@@ -8,6 +8,7 @@ use Billium\Contracts\Contracts\Codec;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Configuration\BilliumOptions;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Contracts\Import\ImportIdentityStore;
 use Billium\Platform\Data\Import\ImportBatchStatus;
 use Billium\Platform\Data\Import\ImportManifest;
@@ -47,7 +48,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
     {
         $connection = $this->connection();
         $existing = $connection->selectOne(
-            'SELECT id, manifest_digest, records_checksum, export_cutoff FROM public.billium_import_batch '
+            'SELECT id, manifest_digest, records_checksum, export_cutoff FROM '.BilliumSchema::current().'.billium_import_batch '
             .'WHERE installation_ref = ? AND environment = ? AND seller_ref = ? AND batch_id = ?',
             [$manifest->installationRef, $manifest->environment, $manifest->sellerRef, $manifest->batchId],
         );
@@ -66,7 +67,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
 
         $payload = array_merge($manifest->toWire(), $manifest->rawPayload);
         $row = $connection->selectOne(
-            'INSERT INTO public.billium_import_batch ('
+            'INSERT INTO '.BilliumSchema::current().'.billium_import_batch ('
             .'installation_ref, environment, seller_ref, batch_id, source_system, source_installation, source_book, '
             .'source_export_revision, export_cutoff, manifest_digest, records_checksum, record_count, '
             .'import_policy_version, status, sanitization_policy, manifest_payload'
@@ -101,7 +102,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
         $identity = $record->identity;
         $identityDigest = $identity->identityDigest($this->codec);
         $existing = $connection->selectOne(
-            'SELECT id, payload_digest FROM public.billium_import_record '
+            'SELECT id, payload_digest FROM '.BilliumSchema::current().'.billium_import_record '
             .'WHERE batch_pk = ? AND installation_ref = ? AND environment = ? AND seller_ref = ? '
             .'AND source_installation = ? AND source_book = ? AND source_record_id = ? '
             .'AND record_kind = ? AND source_record_revision = ?',
@@ -129,7 +130,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
         }
 
         $row = $connection->selectOne(
-            'INSERT INTO public.billium_import_record ('
+            'INSERT INTO '.BilliumSchema::current().'.billium_import_record ('
             .'batch_pk, installation_ref, environment, seller_ref, source_system, source_installation, source_book, '
             .'source_record_id, source_record_revision, record_kind, source_identity_digest, payload_digest, '
             .'event_business_date, currency, amount_minor, source_fact_ref, import_policy_version, '
@@ -202,7 +203,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
         $bindings[] = $batchPk;
 
         $updated = $this->connection()->update(
-            'UPDATE public.billium_import_batch SET '.implode(', ', $sets).' WHERE id = ?',
+            'UPDATE '.BilliumSchema::current().'.billium_import_batch SET '.implode(', ', $sets).' WHERE id = ?',
             $bindings,
         );
         if ($updated !== 1) {
@@ -229,7 +230,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
         $identityDigest = $identity->identityDigest($this->codec);
 
         $tombstoned = $connection->selectOne(
-            'SELECT * FROM public.billium_import_mapping '
+            'SELECT * FROM '.BilliumSchema::current().'.billium_import_mapping '
             .'WHERE installation_ref = ? AND environment = ? AND seller_ref = ? '
             .'AND source_installation = ? AND source_book = ? AND source_record_id = ? AND record_kind = ? '
             ."AND status = 'tombstoned' ORDER BY source_record_revision DESC LIMIT 1",
@@ -284,7 +285,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
 
         $mappingRef = 'imp-map:'.substr(hash('sha256', $identityDigest.':'.$sourceRecordRevision), 0, 32);
         $row = $connection->selectOne(
-            'INSERT INTO public.billium_import_mapping ('
+            'INSERT INTO '.BilliumSchema::current().'.billium_import_mapping ('
             .'mapping_ref, installation_ref, environment, seller_ref, source_system, source_installation, source_book, '
             .'source_record_id, record_kind, source_record_revision, source_identity_digest, payload_digest, '
             .'source_fact_ref, original_issuer, original_source_number, import_policy_version, status'
@@ -350,7 +351,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
         $connection = $this->connection();
         if ($sourceRecordRevision !== null) {
             $row = $connection->selectOne(
-                'SELECT * FROM public.billium_import_mapping '
+                'SELECT * FROM '.BilliumSchema::current().'.billium_import_mapping '
                 .'WHERE installation_ref = ? AND environment = ? AND seller_ref = ? '
                 .'AND source_installation = ? AND source_book = ? AND source_record_id = ? '
                 .'AND record_kind = ? AND source_record_revision = ?',
@@ -370,7 +371,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
         }
 
         $row = $connection->selectOne(
-            'SELECT * FROM public.billium_import_mapping '
+            'SELECT * FROM '.BilliumSchema::current().'.billium_import_mapping '
             .'WHERE installation_ref = ? AND environment = ? AND seller_ref = ? '
             .'AND source_installation = ? AND source_book = ? AND source_record_id = ? AND record_kind = ? '
             ."ORDER BY (status = 'active') DESC, source_record_revision DESC LIMIT 1",
@@ -418,7 +419,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
         }
 
         $row = $this->connection()->selectOne(
-            'UPDATE public.billium_import_mapping '
+            'UPDATE '.BilliumSchema::current().'.billium_import_mapping '
             .'SET billium_target_kind = ?, billium_target_ref = ? '
             .'WHERE id = ? AND installation_ref = ? AND environment = ? AND seller_ref = ? '
             .'RETURNING *',
@@ -468,7 +469,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
             $importPolicyVersion,
         ): ImportMappingRecord {
             $updated = $connection->update(
-                'UPDATE public.billium_import_mapping SET status = ?, superseded_by_revision = ? '
+                'UPDATE '.BilliumSchema::current().'.billium_import_mapping SET status = ?, superseded_by_revision = ? '
                 .'WHERE installation_ref = ? AND environment = ? AND seller_ref = ? '
                 .'AND source_installation = ? AND source_book = ? AND source_record_id = ? '
                 .'AND record_kind = ? AND source_record_revision = ? AND status = ?',
@@ -496,7 +497,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
             $identityDigest = $identity->identityDigest($this->codec);
             $mappingRef = 'imp-map:'.substr(hash('sha256', $identityDigest.':'.$newRevision), 0, 32);
             $row = $connection->selectOne(
-                'INSERT INTO public.billium_import_mapping ('
+                'INSERT INTO '.BilliumSchema::current().'.billium_import_mapping ('
                 .'mapping_ref, installation_ref, environment, seller_ref, source_system, source_installation, source_book, '
                 .'source_record_id, record_kind, source_record_revision, source_identity_digest, payload_digest, '
                 .'source_fact_ref, original_issuer, original_source_number, import_policy_version, status'
@@ -537,7 +538,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
         }
         $now = new DateTimeImmutable('now', new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z');
         $row = $this->connection()->selectOne(
-            'UPDATE public.billium_import_mapping '
+            'UPDATE '.BilliumSchema::current().'.billium_import_mapping '
             .'SET status = ?, tombstone_reason = ?, tombstoned_at = ? '
             .'WHERE installation_ref = ? AND environment = ? AND seller_ref = ? '
             .'AND source_installation = ? AND source_book = ? AND source_record_id = ? '
@@ -581,7 +582,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
         self::assertDigest($payloadDigest);
         $identityDigest = $identity->identityDigest($this->codec);
         $row = $this->connection()->selectOne(
-            'INSERT INTO public.billium_import_receipt ('
+            'INSERT INTO '.BilliumSchema::current().'.billium_import_receipt ('
             .'receipt_ref, installation_ref, environment, seller_ref, batch_pk, record_pk, mapping_pk, '
             .'source_identity_digest, source_record_revision, payload_digest, source_fact_ref, '
             .'status, billium_receipt_ref, details'
@@ -606,7 +607,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
 
         if (! is_object($row)) {
             $byRef = $this->connection()->selectOne(
-                'SELECT * FROM public.billium_import_receipt '
+                'SELECT * FROM '.BilliumSchema::current().'.billium_import_receipt '
                 .'WHERE installation_ref = ? AND environment = ? AND seller_ref = ? AND receipt_ref = ?',
                 [$identity->installationRef, $identity->environment, $identity->sellerRef, $receiptRef],
             );
@@ -634,7 +635,7 @@ final readonly class DatabaseImportIdentityStore implements ImportIdentityStore
     {
         $identityDigest = $identity->identityDigest($this->codec);
         $row = $this->connection()->selectOne(
-            'SELECT * FROM public.billium_import_receipt '
+            'SELECT * FROM '.BilliumSchema::current().'.billium_import_receipt '
             .'WHERE installation_ref = ? AND environment = ? AND seller_ref = ? '
             .'AND source_identity_digest = ? AND source_record_revision = ? '
             ."AND status IN ('applied', 'observation_queued') "

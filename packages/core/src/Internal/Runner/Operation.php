@@ -37,7 +37,7 @@ final class Operation
 
     private readonly LockSet $locks;
 
-    public function __construct(private readonly Connection $connection, Caller $caller, OperationSpec $spec, int $attempt)
+    public function __construct(private readonly Connection $connection, Caller $caller, OperationSpec $spec, int $attempt, ?string $schema = null)
     {
         $this->pdo = spl_object_id($connection->getPdo());
         // PostgreSQL's top-level xid survives savepoints, but never a rollback/restart on the same PDO.
@@ -50,7 +50,7 @@ final class Operation
             }
 
             return $keys;
-        }, $caller);
+        }, $caller, $schema);
         $this->context = new RootContext($this, bin2hex(random_bytes(16)), $caller, $spec, (string) $connection->getName(), $attempt);
     }
 

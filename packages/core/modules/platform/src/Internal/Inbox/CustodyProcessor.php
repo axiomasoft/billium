@@ -12,6 +12,7 @@ use Billium\Core\Contracts\Runtime\AuthenticatedObservationContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
 use Billium\Platform\Contracts\Inbox\CustodyHandler;
 use Billium\Platform\Data\Inbox\CustodyDisposition;
@@ -186,8 +187,8 @@ final readonly class CustodyProcessor
                     || Rows::field($existing, 'partition_id') !== $partition->id) {
                     throw new ProblemException(ProblemCode::RecoveryRequired, 'Existing partition generation needs independent replay proof');
                 }
-                if ($db->selectOne('SELECT 1 FROM public.billium_inbox_message m WHERE m.partition_id=? AND NOT EXISTS
-                    (SELECT FROM public.billium_feed_observation_scope_link l WHERE l.inbox_id=m.id AND l.scope_id=?) LIMIT 1', [$partition->id, $root->id]) !== null) {
+                if ($db->selectOne('SELECT 1 FROM '.BilliumSchema::current().'.billium_inbox_message m WHERE m.partition_id=? AND NOT EXISTS
+                    (SELECT FROM '.BilliumSchema::current().'.billium_feed_observation_scope_link l WHERE l.inbox_id=m.id AND l.scope_id=?) LIMIT 1', [$partition->id, $root->id]) !== null) {
                     return new CustodyResult(CustodyDisposition::RecoveryRequired, Rows::int(Rows::field($existing, 'id')), 'held_recovery');
                 }
             }
@@ -205,14 +206,14 @@ final readonly class CustodyProcessor
         $status = $changed || $heldCollision
             ? $this->reducer->classifyArrival($e->sourceLineage, $e->sourceSequence, $partition, false, false, $changed, $heldCollision)->status
             : $this->decide($db, $e, $partition);
-        $record = $db->selectOne(<<<'SQL'
-            INSERT INTO public.billium_inbox_message
+        $record = $db->selectOne(BilliumSchema::sql(<<<'SQL'
+            INSERT INTO {schema}.billium_inbox_message
                 (channel, source_authority, source_lineage, seller_ref, environment, external_event_id, content_digest, payload,
                  partition_id, partition_ref, source_sequence, operation_ref, operation_revision, status)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (channel, source_authority, source_lineage, seller_ref, environment, external_event_id) DO NOTHING
             RETURNING *
-            SQL, [
+            SQL), [
             $e->channel, $e->sourceAuthority, $e->sourceLineage, $e->sellerRef, $e->environment, $e->eventId, $e->contentDigest, $e->json,
             $partition?->id, $e->partitionRef, $e->sourceSequence,
             $e->operationRef, $e->operationRevision, $status,
@@ -263,10 +264,10 @@ final readonly class CustodyProcessor
         if (! $partition->active()) {
             return new CustodyResult(CustodyDisposition::Idle);
         }
-        $record = $db->selectOne(<<<'SQL'
-            SELECT * FROM public.billium_inbox_message
+        $record = $db->selectOne(BilliumSchema::sql(<<<'SQL'
+            SELECT * FROM {schema}.billium_inbox_message
             WHERE partition_id = ? AND source_sequence = ? AND status IN ('ready', 'parked_gap')
-            SQL, [$partition->id, $partition->accountedSequence + 1]);
+            SQL), [$partition->id, $partition->accountedSequence + 1]);
 
         if ($record === null) {
             return new CustodyResult(CustodyDisposition::Idle);
@@ -288,7 +289,7 @@ final readonly class CustodyProcessor
         }
         $caller = $context->caller();
         $db = $this->partitions->connection($context);
-        $planned = $db->selectOne('SELECT * FROM public.billium_inbox_message WHERE id = ? AND seller_ref = ? AND environment = ?', [$inboxId, $caller->sellerRef, $caller->environment])
+        $planned = $db->selectOne('SELECT * FROM '.BilliumSchema::current().'.billium_inbox_message WHERE id = ? AND seller_ref = ? AND environment = ?', [$inboxId, $caller->sellerRef, $caller->environment])
             ?? throw new ProblemException(ProblemCode::ReferenceUnknown, 'Unknown inbox message');
         if (! in_array(Rows::string(Rows::field($planned, 'source_authority')), $caller->sourceAuthorities, true)) {
             throw new ProblemException(ProblemCode::AuthDenied, 'The delivery is outside the authenticated source scope');
@@ -303,7 +304,7 @@ final readonly class CustodyProcessor
         if ($partitionRow->state !== 'retired') {
             $this->partitions->lock($context, $partitionRow);
         }
-        $record = $db->selectOne('SELECT * FROM public.billium_inbox_message WHERE id = ?', [$inboxId]);
+        $record = $db->selectOne('SELECT * FROM '.BilliumSchema::current().'.billium_inbox_message WHERE id = ?', [$inboxId]);
         if ($record !== null && Rows::field($record, 'partition_id') !== $partitionId) {
             throw new LockPlanChanged('Retained delivery moved to another partition generation');
         }
@@ -321,7 +322,7 @@ final readonly class CustodyProcessor
             return new CustodyResult(CustodyDisposition::ParkedDependency, $inboxId, 'parked_dependency', null, null, $earlier);
         }
         if (Rows::int(Rows::field($record, 'attempts')) >= $this->retryBudget) {
-            $db->update("UPDATE public.billium_inbox_message SET last_error_class = 'retry_budget_exhausted' WHERE id = ?", [$inboxId]);
+            $db->update('UPDATE '.BilliumSchema::current().".billium_inbox_message SET last_error_class = 'retry_budget_exhausted' WHERE id = ?", [$inboxId]);
 
             return new CustodyResult(CustodyDisposition::ParkedDependency, $inboxId, 'parked_dependency');
         }
@@ -344,24 +345,24 @@ final readonly class CustodyProcessor
             return null;
         }
         $authorities = implode(',', array_fill(0, count($caller->sourceAuthorities), '?'));
-        $row = $this->partitions->defaultConnection()->selectOne(<<<SQL
-            SELECT m.id FROM public.billium_inbox_message m
+        $row = $this->partitions->defaultConnection()->selectOne(BilliumSchema::sql(<<<SQL
+            SELECT m.id FROM {schema}.billium_inbox_message m
             WHERE m.seller_ref = ? AND m.environment = ? AND m.channel = ?
               AND m.status = 'parked_dependency' AND m.park_kind = 'operation_revision' AND m.park_ref LIKE 'inbox:%'
               AND m.partition_id IS NOT NULL
               AND m.source_authority IN ({$authorities}) AND (m.payload->>'installationRef') = ?
-              AND NOT EXISTS (SELECT FROM public.billium_feed_observation_scope_link l JOIN public.billium_feed_observation_root_scope r ON r.id=l.scope_id
+              AND NOT EXISTS (SELECT FROM {schema}.billium_feed_observation_scope_link l JOIN {schema}.billium_feed_observation_root_scope r ON r.id=l.scope_id
                    WHERE l.inbox_id=m.id AND (r.installation_ref<>? OR NOT (r.intent_owner_namespace IN (SELECT jsonb_array_elements_text(?::jsonb)))))
               AND NOT (m.id = ANY(?::bigint[]))
               AND NOT EXISTS (
-                SELECT 1 FROM public.billium_inbox_message m2
+                SELECT 1 FROM {schema}.billium_inbox_message m2
                 WHERE m2.channel = m.channel AND m2.source_authority = m.source_authority
                   AND m2.seller_ref = m.seller_ref AND m2.environment = m.environment AND m2.operation_ref = m.operation_ref
-                  AND (SELECT scope_id FROM public.billium_feed_observation_scope_link WHERE inbox_id=m2.id)
-                      IS NOT DISTINCT FROM (SELECT scope_id FROM public.billium_feed_observation_scope_link WHERE inbox_id=m.id)
+                  AND (SELECT scope_id FROM {schema}.billium_feed_observation_scope_link WHERE inbox_id=m2.id)
+                      IS NOT DISTINCT FROM (SELECT scope_id FROM {schema}.billium_feed_observation_scope_link WHERE inbox_id=m.id)
                   AND m2.status = 'parked_dependency' AND m2.operation_revision < m.operation_revision AND m2.id <> m.id)
             ORDER BY m.operation_revision, m.id LIMIT 1
-            SQL, [$caller->sellerRef, $caller->environment, $channel, ...$caller->sourceAuthorities,
+            SQL), [$caller->sellerRef, $caller->environment, $channel, ...$caller->sourceAuthorities,
             $caller->installationRef, $caller->installationRef, json_encode($caller->intentOwnerNamespaces, JSON_THROW_ON_ERROR), '{'.implode(',', $excludeInboxIds).'}']);
 
         return $row === null ? null : Rows::int(Rows::field($row, 'id'));
@@ -380,10 +381,10 @@ final readonly class CustodyProcessor
             : $handler->handle($context, InboxRecords::row($record), InboxRecords::payload($record));
         $result = $this->dispose($db, $record, $outcome);
         $this->partitions->account($db, $partition, $sequence);
-        $next = $db->selectOne(<<<'SQL'
-            SELECT 1 AS present FROM public.billium_inbox_message
+        $next = $db->selectOne(BilliumSchema::sql(<<<'SQL'
+            SELECT 1 AS present FROM {schema}.billium_inbox_message
             WHERE partition_id = ? AND source_sequence = ? AND status IN ('ready', 'parked_gap')
-            SQL, [$partition->id, $sequence + 1]);
+            SQL), [$partition->id, $sequence + 1]);
 
         return $result->withDrain($next === null ? null : $partition->id, $result->status === 'applied' ? $this->laterParked($db, $record) : null);
     }
@@ -405,36 +406,36 @@ final readonly class CustodyProcessor
 
     private function applied(Connection $db, int $id, HandlerOutcome $outcome): void
     {
-        $db->update(<<<'SQL'
-            UPDATE public.billium_inbox_message SET status = 'applied', result_ref = ?, applied_at = now(), attempts = attempts + 1,
+        $db->update(BilliumSchema::sql(<<<'SQL'
+            UPDATE {schema}.billium_inbox_message SET status = 'applied', result_ref = ?, applied_at = now(), attempts = attempts + 1,
                 next_attempt_at = NULL, park_kind = NULL, park_ref = NULL, last_error_class = NULL
             WHERE id = ?
-            SQL, [$outcome->reference, $id]);
+            SQL), [$outcome->reference, $id]);
     }
 
     private function parked(Connection $db, int $id, HandlerOutcome $outcome): void
     {
-        $db->update(<<<'SQL'
-            UPDATE public.billium_inbox_message SET status = 'parked_dependency', park_kind = ?, park_ref = ?,
+        $db->update(BilliumSchema::sql(<<<'SQL'
+            UPDATE {schema}.billium_inbox_message SET status = 'parked_dependency', park_kind = ?, park_ref = ?,
                 attempts = CASE WHEN status = 'parked_dependency' THEN attempts ELSE attempts + 1 END,
                 next_attempt_at = now() + make_interval(secs => ?)
             WHERE id = ?
-            SQL, [$outcome->dependencyKind, $outcome->reference, $this->retryBackoffSeconds, $id]);
+            SQL), [$outcome->dependencyKind, $outcome->reference, $this->retryBackoffSeconds, $id]);
     }
 
     private function quarantined(Connection $db, int $id, HandlerOutcome $outcome): void
     {
-        $db->update("UPDATE public.billium_inbox_message SET status = 'quarantined', last_error_class = ?, attempts = attempts + 1, next_attempt_at = NULL, park_kind = NULL, park_ref = NULL WHERE id = ?", [substr($outcome->reference, 0, 200), $id]);
+        $db->update('UPDATE '.BilliumSchema::current().".billium_inbox_message SET status = 'quarantined', last_error_class = ?, attempts = attempts + 1, next_attempt_at = NULL, park_kind = NULL, park_ref = NULL WHERE id = ?", [substr($outcome->reference, 0, 200), $id]);
     }
 
     /** Status of a new delivery under the locked partition (or none). */
     private function decide(Connection $db, InboxEnvelope $e, ?PartitionRow $partition): string
     {
-        $taken = $db->selectOne(<<<'SQL'
-            SELECT 1 AS taken FROM public.billium_inbox_message
+        $taken = $db->selectOne(BilliumSchema::sql(<<<'SQL'
+            SELECT 1 AS taken FROM {schema}.billium_inbox_message
             WHERE channel = ? AND source_authority = ? AND source_lineage = ? AND seller_ref = ? AND environment = ? AND partition_ref = ?
               AND source_sequence = ? AND status NOT IN ('held_recovery', 'quarantined')
-            SQL, [$e->channel, $e->sourceAuthority, $e->sourceLineage, $e->sellerRef, $e->environment, $e->partitionRef, $e->sourceSequence]);
+            SQL), [$e->channel, $e->sourceAuthority, $e->sourceLineage, $e->sellerRef, $e->environment, $e->partitionRef, $e->sourceSequence]);
         $decision = $this->reducer->classifyArrival(
             $e->sourceLineage,
             $e->sourceSequence,
@@ -481,10 +482,10 @@ final readonly class CustodyProcessor
         );
         if ($decision->recordConflict) {
             // The original stays untouched; this delivery is preserved apart.
-            $db->insert(<<<'SQL'
-                INSERT INTO public.billium_inbox_conflict (inbox_id, conflicting_digest, payload) VALUES (?, ?, ?::jsonb)
+            $db->insert(BilliumSchema::sql(<<<'SQL'
+                INSERT INTO {schema}.billium_inbox_conflict (inbox_id, conflicting_digest, payload) VALUES (?, ?, ?::jsonb)
                 ON CONFLICT (inbox_id, conflicting_digest) DO NOTHING
-                SQL, [$id, $e->contentDigest, $e->json]);
+                SQL), [$id, $e->contentDigest, $e->json]);
         }
 
         return $decision->result;
@@ -492,40 +493,40 @@ final readonly class CustodyProcessor
 
     private function identity(Connection $db, InboxEnvelope $e): mixed
     {
-        return $db->selectOne(<<<'SQL'
-            SELECT * FROM public.billium_inbox_message
+        return $db->selectOne(BilliumSchema::sql(<<<'SQL'
+            SELECT * FROM {schema}.billium_inbox_message
             WHERE channel = ? AND source_authority = ? AND source_lineage = ? AND seller_ref = ? AND environment = ? AND external_event_id = ?
-            SQL, [$e->channel, $e->sourceAuthority, $e->sourceLineage, $e->sellerRef, $e->environment, $e->eventId]);
+            SQL), [$e->channel, $e->sourceAuthority, $e->sourceLineage, $e->sellerRef, $e->environment, $e->eventId]);
     }
 
     private function bootstrapOpen(Connection $db, InboxEnvelope $e): bool
     {
-        return $db->selectOne(<<<'SQL'
-            SELECT 1 AS open FROM public.billium_feed_bootstrap_session
+        return $db->selectOne(BilliumSchema::sql(<<<'SQL'
+            SELECT 1 AS open FROM {schema}.billium_feed_bootstrap_session
             WHERE channel = ? AND source_authority = ? AND seller_ref = ? AND environment = ? AND partition_ref = ?
               AND status IN ('loading', 'verified', 'applying', 'ready')
-            SQL, [$e->channel, $e->sourceAuthority, $e->sellerRef, $e->environment, $e->partitionRef]) !== null;
+            SQL), [$e->channel, $e->sourceAuthority, $e->sellerRef, $e->environment, $e->partitionRef]) !== null;
     }
 
     private function retiredNamespace(Connection $db, InboxEnvelope $e): bool
     {
-        return $db->selectOne(<<<'SQL'
-            SELECT 1 FROM public.billium_feed_partition
+        return $db->selectOne(BilliumSchema::sql(<<<'SQL'
+            SELECT 1 FROM {schema}.billium_feed_partition
             WHERE channel = ? AND source_authority = ? AND seller_ref = ? AND environment = ? AND partition_ref = ? AND state = 'retired'
-            SQL, [$e->channel, $e->sourceAuthority, $e->sellerRef, $e->environment, $e->partitionRef]) !== null;
+            SQL), [$e->channel, $e->sourceAuthority, $e->sellerRef, $e->environment, $e->partitionRef]) !== null;
     }
 
     /** Id of the earliest parked lower revision of the same operation, if any. */
     private function earlierParked(Connection $db, mixed $record): ?int
     {
-        $earlier = $db->selectOne(<<<'SQL'
-            SELECT id FROM public.billium_inbox_message
+        $earlier = $db->selectOne(BilliumSchema::sql(<<<'SQL'
+            SELECT id FROM {schema}.billium_inbox_message
             WHERE channel = ? AND source_authority = ? AND seller_ref = ? AND environment = ? AND operation_ref = ?
-              AND (SELECT scope_id FROM public.billium_feed_observation_scope_link WHERE inbox_id=billium_inbox_message.id)
-                 IS NOT DISTINCT FROM (SELECT scope_id FROM public.billium_feed_observation_scope_link WHERE inbox_id=?)
+              AND (SELECT scope_id FROM {schema}.billium_feed_observation_scope_link WHERE inbox_id=billium_inbox_message.id)
+                 IS NOT DISTINCT FROM (SELECT scope_id FROM {schema}.billium_feed_observation_scope_link WHERE inbox_id=?)
               AND status = 'parked_dependency' AND operation_revision < ? AND id <> ?
             ORDER BY operation_revision, id LIMIT 1
-            SQL, [
+            SQL), [
             Rows::field($record, 'channel'), Rows::field($record, 'source_authority'), Rows::field($record, 'seller_ref'), Rows::field($record, 'environment'),
             Rows::field($record, 'operation_ref'), Rows::field($record, 'id'), Rows::field($record, 'operation_revision'), Rows::field($record, 'id'),
         ]);
@@ -536,14 +537,14 @@ final readonly class CustodyProcessor
     /** The next parked revision of the same operation to retry after this one resolved. */
     private function laterParked(Connection $db, mixed $record): ?int
     {
-        $later = $db->selectOne(<<<'SQL'
-            SELECT id FROM public.billium_inbox_message
+        $later = $db->selectOne(BilliumSchema::sql(<<<'SQL'
+            SELECT id FROM {schema}.billium_inbox_message
             WHERE channel = ? AND source_authority = ? AND seller_ref = ? AND environment = ? AND operation_ref = ?
-              AND (SELECT scope_id FROM public.billium_feed_observation_scope_link WHERE inbox_id=billium_inbox_message.id)
-                 IS NOT DISTINCT FROM (SELECT scope_id FROM public.billium_feed_observation_scope_link WHERE inbox_id=?)
+              AND (SELECT scope_id FROM {schema}.billium_feed_observation_scope_link WHERE inbox_id=billium_inbox_message.id)
+                 IS NOT DISTINCT FROM (SELECT scope_id FROM {schema}.billium_feed_observation_scope_link WHERE inbox_id=?)
               AND status = 'parked_dependency' AND operation_revision > ?
             ORDER BY operation_revision, id LIMIT 1
-            SQL, [
+            SQL), [
             Rows::field($record, 'channel'), Rows::field($record, 'source_authority'), Rows::field($record, 'seller_ref'), Rows::field($record, 'environment'),
             Rows::field($record, 'operation_ref'), Rows::field($record, 'id'), Rows::field($record, 'operation_revision'),
         ]);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Core\Tests\Feature;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Arch\MigrationTables;
 use Billium\Core\Tests\DatabaseTestCase;
 use Billium\Core\Tests\TestEnvironment;
@@ -67,42 +68,42 @@ final class RuntimeRoleGrantsTest extends DatabaseTestCase
         try {
             $owner->exec('CREATE TABLE billium_p3_role_probe (id integer PRIMARY KEY, value integer NOT NULL)');
             $owner->exec('INSERT INTO billium_p3_role_probe VALUES (1, 0)');
-            $owner->exec(<<<'SQL'
-                CREATE FUNCTION public.billium_p3_role_probe_apply(delta integer) RETURNS integer
+            $owner->exec(BilliumSchema::sql(<<<'SQL'
+                CREATE FUNCTION {schema}.billium_p3_role_probe_apply(delta integer) RETURNS integer
                 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
                 BEGIN
                     IF delta < 0 THEN RAISE EXCEPTION 'negative probe delta' USING ERRCODE = '22023'; END IF;
-                    UPDATE public.billium_p3_role_probe SET value = value + delta WHERE id = 1;
-                    RETURN (SELECT value FROM public.billium_p3_role_probe WHERE id = 1);
+                    UPDATE {schema}.billium_p3_role_probe SET value = value + delta WHERE id = 1;
+                    RETURN (SELECT value FROM {schema}.billium_p3_role_probe WHERE id = 1);
                 END $$
-                SQL);
-            $owner->exec('REVOKE ALL ON FUNCTION public.billium_p3_role_probe_apply(integer) FROM PUBLIC');
-            $owner->exec('GRANT SELECT ON public.billium_p3_role_probe TO '.$role);
-            $owner->exec('GRANT EXECUTE ON FUNCTION public.billium_p3_role_probe_apply(integer) TO '.$role);
+                SQL));
+            $owner->exec('REVOKE ALL ON FUNCTION '.BilliumSchema::current().'.billium_p3_role_probe_apply(integer) FROM PUBLIC');
+            $owner->exec('GRANT SELECT ON '.BilliumSchema::current().'.billium_p3_role_probe TO '.$role);
+            $owner->exec('GRANT EXECUTE ON FUNCTION '.BilliumSchema::current().'.billium_p3_role_probe_apply(integer) TO '.$role);
             TestEnvironment::assertRuntimeSafe($runtime, ['billium_p3_role_probe']);
             foreach ([
-                'INSERT INTO public.billium_p3_role_probe VALUES (2, 0)',
-                'UPDATE public.billium_p3_role_probe SET value = 99 WHERE id = 1',
-                'DELETE FROM public.billium_p3_role_probe WHERE id = 1',
-                'TRUNCATE public.billium_p3_role_probe',
+                'INSERT INTO '.BilliumSchema::current().'.billium_p3_role_probe VALUES (2, 0)',
+                'UPDATE '.BilliumSchema::current().'.billium_p3_role_probe SET value = 99 WHERE id = 1',
+                'DELETE FROM '.BilliumSchema::current().'.billium_p3_role_probe WHERE id = 1',
+                'TRUNCATE '.BilliumSchema::current().'.billium_p3_role_probe',
             ] as $sql) {
                 $this->assertPermissionDenied($runtime, $sql);
             }
-            self::assertSame(7, self::scalar($runtime, 'SELECT public.billium_p3_role_probe_apply(7)'));
+            self::assertSame(7, self::scalar($runtime, 'SELECT '.BilliumSchema::current().'.billium_p3_role_probe_apply(7)'));
             try {
-                $runtime->query('SELECT public.billium_p3_role_probe_apply(-1)');
+                $runtime->query('SELECT '.BilliumSchema::current().'.billium_p3_role_probe_apply(-1)');
                 self::fail('Guarded routine must reject invalid input');
             } catch (PDOException $exception) {
                 self::assertSame('22023', $exception->getCode());
             }
-            self::assertSame(7, self::scalar($runtime, 'SELECT value FROM public.billium_p3_role_probe WHERE id = 1'));
-            $owner->exec('GRANT UPDATE (value) ON public.billium_p3_role_probe TO '.$role);
+            self::assertSame(7, self::scalar($runtime, 'SELECT value FROM '.BilliumSchema::current().'.billium_p3_role_probe WHERE id = 1'));
+            $owner->exec('GRANT UPDATE (value) ON '.BilliumSchema::current().'.billium_p3_role_probe TO '.$role);
             $this->expectException(RuntimeException::class);
             $this->expectExceptionMessage('direct DML grants');
             TestEnvironment::assertRuntimeSafe($runtime, ['billium_p3_role_probe']);
         } finally {
-            $owner->exec('DROP FUNCTION IF EXISTS public.billium_p3_role_probe_apply(integer)');
-            $owner->exec('DROP TABLE IF EXISTS public.billium_p3_role_probe');
+            $owner->exec('DROP FUNCTION IF EXISTS '.BilliumSchema::current().'.billium_p3_role_probe_apply(integer)');
+            $owner->exec('DROP TABLE IF EXISTS '.BilliumSchema::current().'.billium_p3_role_probe');
         }
     }
 

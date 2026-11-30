@@ -34,7 +34,7 @@ final class TableOwnershipTest extends TestCase
             <?php
             // Schema::create('billium_not_created', function ($table) {});
             Schema::create('billium_payment', function ($table) {});
-            DB::unprepared('CREATE TABLE public.billium_allocation (id bigint REFERENCES billium_obligation(id))');
+            DB::unprepared('CREATE TABLE billing.billium_allocation (id bigint REFERENCES billium_obligation(id))');
             PHP;
         self::assertSame(['billium_payment', 'billium_allocation'], MigrationTables::createdBy($source));
         $owners = array_fill_keys(MigrationTables::createdBy($source), 'ledger');

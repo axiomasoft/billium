@@ -6,6 +6,7 @@ namespace Billium\Platform\Tests\Import;
 
 use Billium\Contracts\Contracts\Codec;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Contracts\Import\ImportBatchApplier;
 use Billium\Platform\Contracts\Import\ImportReconciler;
 use Billium\Platform\Data\Import\ImportApplyOptions;
@@ -102,15 +103,15 @@ final class ImportReconcileQueryBudgetTest extends PlatformTestCase
             .'tombstone_reason, tombstoned_at, superseded_by_revision';
         $owner = $this->owner();
         $owner->statement(
-            "INSERT INTO public.billium_import_record (source_record_id, {$recordColumns}) "
+            'INSERT INTO '.BilliumSchema::current().".billium_import_record (source_record_id, {$recordColumns}) "
             ."SELECT source_record_id || '-copy-' || g, {$recordColumns} "
-            .'FROM public.billium_import_record, generate_series(1, ?) AS g',
+            .'FROM '.BilliumSchema::current().'.billium_import_record, generate_series(1, ?) AS g',
             [$copies],
         );
         $owner->statement(
-            "INSERT INTO public.billium_import_mapping (mapping_ref, source_record_id, source_fact_ref, {$mappingColumns}) "
+            'INSERT INTO '.BilliumSchema::current().".billium_import_mapping (mapping_ref, source_record_id, source_fact_ref, {$mappingColumns}) "
             ."SELECT mapping_ref || '-copy-' || g, source_record_id || '-copy-' || g, source_fact_ref || '-copy-' || g, {$mappingColumns} "
-            .'FROM public.billium_import_mapping, generate_series(1, ?) AS g',
+            .'FROM '.BilliumSchema::current().'.billium_import_mapping, generate_series(1, ?) AS g',
             [$copies],
         );
     }

@@ -9,6 +9,7 @@ use Billium\Contracts\Data\Currency;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Execution\Data\AdmissionConflict;
 use Billium\Execution\Data\AdmissionPlan;
@@ -90,7 +91,7 @@ final readonly class AdmissionStorage
             'receipt_ref' => PaymentIdentity::reference($scope, $plan->operationRef, 'admission'),
         ];
         $table = $this->tables->database($context)->table('billium_execution_child_identity');
-        $identity = static fn (): Builder => (clone $table)->whereRaw('business_identity_digest = public.billium_execution_business_identity_digest(?,?,?,?,?)', [
+        $identity = static fn (): Builder => (clone $table)->whereRaw(BilliumSchema::raw('business_identity_digest = {schema}.billium_execution_business_identity_digest(?,?,?,?,?)'), [
             $scope->intentOwnerNamespace, $scope->environment, $binding->sourceContext, $businessIntentRef, $plan->kind->value,
         ]);
         $existing = $identity()->first();
@@ -125,7 +126,7 @@ final readonly class AdmissionStorage
         $caller = $this->tables->caller($context);
         $source = $context?->spec()->financialScope?->sourceAuthority;
         $row = $this->tables->query('child_identity', $scope, $context)->where('intent_owner_namespace', $scope->intentOwnerNamespace)
-            ->whereRaw('business_identity_digest = public.billium_execution_business_identity_digest(?,?,?,?,?)', [
+            ->whereRaw(BilliumSchema::raw('business_identity_digest = {schema}.billium_execution_business_identity_digest(?,?,?,?,?)'), [
                 $scope->intentOwnerNamespace, $scope->environment, $sourceContext, $businessIntentRef, $kind->value,
             ])->where('source_context', $sourceContext)->where('business_intent_ref', $businessIntentRef)->where('operation_kind', $kind->value)
             ->whereIn('binding->executionProfile', $source === null ? $caller->sourceAuthorities : [$source])->first();

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Billium\Core\Tests\Integration;
 
 use Billium\Contracts\Exceptions\ProblemException;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Support\FixtureValues;
 use Billium\Rating\Contracts\PriceVersionStore;
 use Billium\Rating\Contracts\RatingBooking;
@@ -187,7 +188,7 @@ final class CommercialAnnualBookingTest extends CompositionTestCase
         self::assertSame($first->obligationRef, $this->owner()->table('billium_obligation')->value('obligation_ref'));
         self::assertSame(14400, $this->owner()->table('billium_obligation')->value('amount_due_minor'));
         self::assertSame(14400, $this->owner()->table('billium_obligation')->value('open_minor'));
-        self::assertNull($this->owner()->scalar("SELECT to_regclass('public.billium_usage_fact')::text"));
+        self::assertNull($this->owner()->scalar("SELECT to_regclass('".BilliumSchema::current().".billium_usage_fact')::text"));
     }
 
     private function price(int $version, string $amount): PriceVersion

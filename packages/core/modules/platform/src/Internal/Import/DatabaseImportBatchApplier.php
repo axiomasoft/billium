@@ -18,6 +18,7 @@ use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\Receipt;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Platform\Contracts\Import\ImportBatchApplier;
@@ -219,7 +220,7 @@ final readonly class DatabaseImportBatchApplier implements ImportBatchApplier
         }
 
         $batchRow = $this->connection()->selectOne(
-            'SELECT * FROM public.billium_import_batch '
+            'SELECT * FROM '.BilliumSchema::current().'.billium_import_batch '
             .'WHERE installation_ref = ? AND environment = ? AND seller_ref = ? AND batch_id = ?',
             [$caller->installationRef, $caller->environment, $caller->sellerRef, $batchId],
         );
@@ -240,7 +241,7 @@ final readonly class DatabaseImportBatchApplier implements ImportBatchApplier
 
         $batchPk = ImportStagedRecordHydrator::intField($batchRow, 'id');
         $hasObservations = $this->connection()->selectOne(
-            'SELECT 1 FROM public.billium_import_record WHERE batch_pk = ? '
+            'SELECT 1 FROM '.BilliumSchema::current().'.billium_import_record WHERE batch_pk = ? '
             ."AND record_kind IN ('proven_payment_evidence', 'proven_refund_evidence') LIMIT 1",
             [$batchPk],
         ) !== null;
@@ -265,7 +266,7 @@ final readonly class DatabaseImportBatchApplier implements ImportBatchApplier
             throw new ProblemException(ProblemCode::AuthUnauthenticated, 'Batch rejection requires an authenticated actor');
         }
         $row = $this->connection()->selectOne(
-            'SELECT id, status FROM public.billium_import_batch '
+            'SELECT id, status FROM '.BilliumSchema::current().'.billium_import_batch '
             .'WHERE installation_ref = ? AND environment = ? AND seller_ref = ? AND batch_id = ?',
             [$caller->installationRef, $caller->environment, $caller->sellerRef, $batchId],
         );
@@ -310,7 +311,7 @@ final readonly class DatabaseImportBatchApplier implements ImportBatchApplier
         Caller $caller,
     ): ImportApplyResult {
         $db = $this->connection();
-        $batchRow = $db->selectOne('SELECT * FROM public.billium_import_batch WHERE id = ?', [$batchPk])
+        $batchRow = $db->selectOne('SELECT * FROM '.BilliumSchema::current().'.billium_import_batch WHERE id = ?', [$batchPk])
             ?? throw new ProblemException(ProblemCode::ReferenceUnknown, "Unknown import batch {$batchPk}");
         $status = ImportBatchStatus::from(ImportStagedRecordHydrator::strField($batchRow, 'status'));
 
@@ -322,7 +323,7 @@ final readonly class DatabaseImportBatchApplier implements ImportBatchApplier
             return ImportStagedRecordHydrator::summarizeResult($batchPk, $batchId, $manifestDigest, $status, 0, 0, [], $reconciliation);
         }
 
-        $stagedRows = ImportStagedRecordHydrator::objectRows($db->select('SELECT * FROM public.billium_import_record WHERE batch_pk = ? ORDER BY id ASC', [$batchPk]));
+        $stagedRows = ImportStagedRecordHydrator::objectRows($db->select('SELECT * FROM '.BilliumSchema::current().'.billium_import_record WHERE batch_pk = ? ORDER BY id ASC', [$batchPk]));
         $expectedRecordCount = ImportStagedRecordHydrator::intField($batchRow, 'record_count');
         $expectedRecordsChecksum = ImportStagedRecordHydrator::strField($batchRow, 'records_checksum');
         $inventoryCheck = ImportStagedRecordHydrator::verifyStagedRowsInventory(

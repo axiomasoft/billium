@@ -8,6 +8,7 @@ use Billium\Core\BilliumCoreServiceProvider;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Contracts\Runtime\FinancialSessionAdmission;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Support\FixedCallerContext;
 use Billium\Core\Tests\Support\FixedSessionAdmission;
 use Billium\Core\Tests\Support\SimulatedFinancialAuthorityEvidence;
@@ -58,9 +59,9 @@ abstract class CompositionTestCase extends TestCase
         SimulatedFinancialAuthorityEvidence::admitCurrent($this->application());
         // Boot is migration discovery, never installation.
         if ($reused) {
-            self::assertSame(0, (int) $this->owner()->scalar('SELECT count(*) FROM public.billium_module_state'));
+            self::assertSame(0, (int) $this->owner()->scalar('SELECT count(*) FROM '.BilliumSchema::current().'.billium_module_state'));
         } else {
-            self::assertNull($this->owner()->scalar("SELECT to_regclass('public.billium_module_state')::text"));
+            self::assertNull($this->owner()->scalar("SELECT to_regclass('".BilliumSchema::current().".billium_module_state')::text"));
             $this->migrateModules();
         }
         $installation = $this->application()->make(Installation::class);
@@ -174,16 +175,16 @@ abstract class CompositionTestCase extends TestCase
     {
         TestEnvironment::assertDestructiveResetAllowed();
         $runtime = '"'.str_replace('"', '""', TestEnvironment::identity()->username).'"';
-        TestEnvironment::pdo(owner: true)->exec(<<<SQL
+        TestEnvironment::pdo(owner: true)->exec(BilliumSchema::sql(<<<SQL
             DROP FUNCTION IF EXISTS
-                public.billium_collection_consent_guard_check(),
-                public.billium_collection_customer_action_guard(),
-                public.billium_collection_recurring_owner_guard(),
-                public.billium_collection_dunning_case_guard(),
-                public.billium_collection_step_guard(),
-                public.billium_lock_collection_dunning_case(bigint[],text,text,boolean),
-                public.billium_collection_select_work(text,text,text,text,text,boolean,bigint,integer),
-                public.billium_collection_notification_guard()
+                {schema}.billium_collection_consent_guard_check(),
+                {schema}.billium_collection_customer_action_guard(),
+                {schema}.billium_collection_recurring_owner_guard(),
+                {schema}.billium_collection_dunning_case_guard(),
+                {schema}.billium_collection_step_guard(),
+                {schema}.billium_lock_collection_dunning_case(bigint[],text,text,boolean),
+                {schema}.billium_collection_select_work(text,text,text,text,text,boolean,bigint,integer),
+                {schema}.billium_collection_notification_guard()
             CASCADE;
             DROP SCHEMA public CASCADE;
             CREATE SCHEMA public AUTHORIZATION pg_database_owner;
@@ -192,6 +193,6 @@ abstract class CompositionTestCase extends TestCase
             GRANT USAGE ON SCHEMA public TO {$runtime};
             ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO {$runtime};
             ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
-            SQL);
+            SQL));
     }
 }

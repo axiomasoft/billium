@@ -6,6 +6,7 @@ namespace Billium\Platform\Internal\Outbox;
 
 use Billium\Contracts\Contracts\Codec;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Data\Feed\FeedScope;
 use Billium\Platform\Internal\Installation\Rows;
 use DateTimeImmutable;
@@ -22,7 +23,7 @@ final class EventRows
     public static function scope(Connection $db, TransactionContext $context): FeedScope
     {
         $caller = $context->caller();
-        $row = $db->selectOne('SELECT incarnation FROM public.billium_installation_state WHERE installation_ref = ?', [$caller->installationRef]);
+        $row = $db->selectOne('SELECT incarnation FROM '.BilliumSchema::current().'.billium_installation_state WHERE installation_ref = ?', [$caller->installationRef]);
 
         return new FeedScope($caller->installationRef, $caller->sellerRef, $caller->environment, (string) Rows::int(Rows::field($row, 'incarnation')));
     }
@@ -54,7 +55,7 @@ final class EventRows
             if ($destination === '' || strlen($destination) > 200) {
                 throw new LogicException('Destination is a nonempty bounded reference');
             }
-            $db->insert("INSERT INTO public.{$table}(event_id,destination_ref) VALUES (?,?)", [$id, $destination]);
+            $db->insert('INSERT INTO '.BilliumSchema::current().".{$table}(event_id,destination_ref) VALUES (?,?)", [$id, $destination]);
         }
     }
 

@@ -46,6 +46,7 @@ use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\StoredOutcome;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runner\LockScope;
@@ -265,8 +266,8 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     : $openedAt->modify('+'.$firstStep->delaySeconds.' seconds');
 
                 $inserted = $db->selectOne(
-                    <<<'SQL'
-                    INSERT INTO public.billium_collection_dunning_case (
+                    BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_collection_dunning_case (
                         seller_ref, environment, case_ref, billing_account_ref,
                         obligation_ref, component_ref, collection_generation,
                         policy_id, policy_ref, policy_version,
@@ -291,7 +292,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     )
                     ON CONFLICT DO NOTHING
                     RETURNING id
-                    SQL,
+                    SQL),
                     [
                         $caller->sellerRef,
                         $caller->environment,
@@ -511,8 +512,8 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                 }
 
                 $inserted = $db->selectOne(
-                    <<<'SQL'
-                    INSERT INTO public.billium_collection_case_policy_migration (
+                    BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_collection_case_policy_migration (
                         seller_ref, environment, migration_ref, dunning_case_id, case_ref,
                         from_policy_id, from_policy_ref, from_policy_version,
                         to_policy_id, to_policy_ref, to_policy_version,
@@ -526,7 +527,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                         ?, ?, ?, ?
                     )
                     RETURNING id
-                    SQL,
+                    SQL),
                     [
                         $caller->sellerRef,
                         $caller->environment,
@@ -838,8 +839,8 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                 $scheduledAtUtc = RowCast::formatUtc($command->scheduledAt);
 
                 $inserted = $db->selectOne(
-                    <<<'SQL'
-                            INSERT INTO public.billium_collection_step (
+                    BilliumSchema::sql(<<<'SQL'
+                            INSERT INTO {schema}.billium_collection_step (
                                 seller_ref, environment, dunning_case_id, case_ref, step_ref, step_no,
                                 policy_id, policy_ref, policy_version, channel,
                                 business_payment_intent_ref, operation_ref, step_authorization_ref,
@@ -860,7 +861,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                             )
                             ON CONFLICT DO NOTHING
                             RETURNING id
-                            SQL,
+                            SQL),
                     [
                         $caller->sellerRef,
                         $caller->environment,

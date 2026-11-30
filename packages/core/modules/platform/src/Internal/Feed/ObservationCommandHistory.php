@@ -6,6 +6,7 @@ namespace Billium\Platform\Internal\Feed;
 
 use Billium\Contracts\Contracts\Codec;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Illuminate\Database\Connection;
 use Packman\Attributes\Internal;
 use stdClass;
@@ -32,10 +33,10 @@ final class ObservationCommandHistory
     /** @param array{commandRef:string,bindingDigest:string} $command */
     public static function store(Connection $db, FinancialScope $scope, array $command, stdClass $body, string $proof, ?int $root): void
     {
-        $db->insert(<<<'SQL'
-            INSERT INTO public.billium_feed_observation_command(installation_ref,command_ref,binding_digest,proof_digest,intent_owner_namespace,scope_id,disposition,payload)
+        $db->insert(BilliumSchema::sql(<<<'SQL'
+            INSERT INTO {schema}.billium_feed_observation_command(installation_ref,command_ref,binding_digest,proof_digest,intent_owner_namespace,scope_id,disposition,payload)
             VALUES (?,?,?,?,?,?,?,?::jsonb) ON CONFLICT (installation_ref,command_ref,binding_digest) DO NOTHING
-            SQL, [$scope->installationRef, $command['commandRef'], $command['bindingDigest'], $proof, $scope->intentOwnerNamespace, $root,
+            SQL), [$scope->installationRef, $command['commandRef'], $command['bindingDigest'], $proof, $scope->intentOwnerNamespace, $root,
             $root === null ? 'conflict' : 'received', json_encode($body, JSON_THROW_ON_ERROR)]);
     }
 }

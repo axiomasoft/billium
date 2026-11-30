@@ -15,9 +15,12 @@ use Packman\Config\Laravel\ConfigurationValidator;
 #[Api(since: '1.0')]
 final readonly class BilliumOptions implements OptionsFactory
 {
+    public const string DEFAULT_SCHEMA = 'public';
+
     /** @var list<string> */
     private const array TOP_KEYS = [
         'connection',
+        'schema',
         'installation_ref',
         'runner',
         'financial_session',
@@ -54,6 +57,7 @@ final readonly class BilliumOptions implements OptionsFactory
         public OptionalModuleOptions $documents = new OptionalModuleOptions,
         public ExecutionOptions $execution = new ExecutionOptions,
         public OptionalModuleOptions $collection = new OptionalModuleOptions,
+        public string $schema = self::DEFAULT_SCHEMA,
     ) {}
 
     /** @param array<array-key, mixed> $config */
@@ -64,6 +68,7 @@ final readonly class BilliumOptions implements OptionsFactory
         $validator->rejectUnknownKeys($config, self::TOP_KEYS, $path);
 
         $connection = self::optionalNonEmptyString($config['connection'] ?? null, $path.'.connection', $validator);
+        $schema = self::schemaName($config['schema'] ?? self::DEFAULT_SCHEMA, $path.'.schema', $validator);
         $installationRef = self::optionalNonEmptyString($config['installation_ref'] ?? null, $path.'.installation_ref', $validator, treatEmptyAsNull: true);
 
         $runner = RunnerOptions::fromSection($config['runner'] ?? [], $path.'.runner', $validator);
@@ -102,7 +107,19 @@ final readonly class BilliumOptions implements OptionsFactory
             documents: $documents,
             execution: $execution,
             collection: $collection,
+            schema: $schema,
         );
+    }
+
+    private static function schemaName(mixed $value, string $path, ConfigurationValidator $validator): string
+    {
+        if (! is_string($value) || preg_match('/^[a-z_][a-z0-9_]{0,62}$/', $value) !== 1 || str_starts_with($value, 'pg_')) {
+            $validator->add($path, 'must be a valid PostgreSQL schema identifier');
+
+            return self::DEFAULT_SCHEMA;
+        }
+
+        return $value;
     }
 
     public function moduleEnabled(string $module): bool

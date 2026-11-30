@@ -8,6 +8,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Usage\Internal\DatabaseUsage;
 use Illuminate\Database\DatabaseManager;
 
@@ -30,14 +31,14 @@ final readonly class UsageQueries
             throw new ProblemException(ProblemCode::ValidationInvalid, 'usage query requires bounded subject/window/attribution');
         }
         $caller = $this->callers->current();
-        $sql = <<<'SQL'
-            SELECT f.* FROM public.billium_usage_fact f
+        $sql = BilliumSchema::sql(<<<'SQL'
+            SELECT f.* FROM {schema}.billium_usage_fact f
             WHERE f.seller_ref=? AND f.environment=? AND f.subject_ref=? AND f.metric_version=? AND f.mapping_ref=?
                 AND f.event_at>=? AND f.event_at<?
-                AND NOT EXISTS (SELECT 1 FROM public.billium_usage_fact newer
+                AND NOT EXISTS (SELECT 1 FROM {schema}.billium_usage_fact newer
                     WHERE newer.seller_ref=f.seller_ref AND newer.environment=f.environment
                         AND newer.source=f.source AND newer.fact_id=f.fact_id AND newer.revision>f.revision)
-            SQL;
+            SQL);
         $bindings = [$caller->sellerRef, $caller->environment, $subject, $metricVersion, $mappingRef,
             DatabaseUsage::time($start), DatabaseUsage::time($end)];
         if ($after !== null) {

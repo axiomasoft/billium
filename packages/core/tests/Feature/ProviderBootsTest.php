@@ -9,6 +9,11 @@ use Orchestra\Testbench\TestCase;
 
 final class ProviderBootsTest extends TestCase
 {
+    protected function defineEnvironment($app): void
+    {
+        $app['config']->set('database.default', 'pgsql');
+    }
+
     protected function getPackageProviders($app): array
     {
         return [BilliumCoreServiceProvider::class];

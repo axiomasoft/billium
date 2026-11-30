@@ -20,6 +20,7 @@ use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\StoredOutcome;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
@@ -59,9 +60,9 @@ final readonly class DatabaseUsage implements Usage
             body: function (TransactionContext $context) use ($metric, $caller): PlatformReceipt {
                 $db = $this->database($context);
                 $stream = $metric->billableStream;
-                $db->insert(query: 'INSERT INTO public.billium_usage_stream (seller_ref, environment, commercial_basis_ref, mode, normalization_ref) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
+                $db->insert(query: 'INSERT INTO '.BilliumSchema::current().'.billium_usage_stream (seller_ref, environment, commercial_basis_ref, mode, normalization_ref) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
                     bindings: [$caller->sellerRef, $caller->environment, $stream->commercialBasisRef, $stream->mode, $stream->normalizationRef]);
-                $stored = $db->selectOne(query: 'SELECT mode, normalization_ref FROM public.billium_usage_stream WHERE seller_ref=? AND environment=? AND commercial_basis_ref=?',
+                $stored = $db->selectOne(query: 'SELECT mode, normalization_ref FROM '.BilliumSchema::current().'.billium_usage_stream WHERE seller_ref=? AND environment=? AND commercial_basis_ref=?',
                     bindings: [$caller->sellerRef, $caller->environment, $stream->commercialBasisRef]);
                 if (! $stored instanceof stdClass || $stored->mode !== $stream->mode || $stored->normalization_ref !== $stream->normalizationRef) {
                     throw new ProblemException(ProblemCode::UsageConflict, 'commercial basis already has a different gross/net stream');

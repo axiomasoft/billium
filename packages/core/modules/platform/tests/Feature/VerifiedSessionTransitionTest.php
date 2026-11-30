@@ -17,6 +17,7 @@ use Billium\Core\Data\Runtime\RecoveryCoverage;
 use Billium\Core\Data\Runtime\UnresolvedDisposition;
 use Billium\Core\Data\Runtime\VerifiedProcessAdmission;
 use Billium\Core\Data\Runtime\VerifiedSessionAuthorization;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Support\FixedSessionAdmission;
 use Billium\Platform\Data\Installation\FinancialSessionView;
 use Billium\Platform\Data\Installation\PlatformReceipt;
@@ -180,14 +181,14 @@ final class VerifiedSessionTransitionTest extends PlatformTestCase
     {
         $this->recovery();
         $good = $this->authorization();
-        $this->owner()->unprepared("CREATE FUNCTION public.billium_test_activation_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'simulated activation crash'; END $$; CREATE TRIGGER billium_test_activation_fault BEFORE UPDATE ON public.billium_financial_session FOR EACH ROW EXECUTE FUNCTION public.billium_test_activation_fault()");
+        $this->owner()->unprepared('CREATE FUNCTION '.BilliumSchema::current().".billium_test_activation_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'simulated activation crash'; END $$; CREATE TRIGGER billium_test_activation_fault BEFORE UPDATE ON ".BilliumSchema::current().'.billium_financial_session FOR EACH ROW EXECUTE FUNCTION '.BilliumSchema::current().'.billium_test_activation_fault()');
         try {
             $this->activate();
             self::fail('activation fault did not abort');
         } catch (QueryException $exception) {
             self::assertStringContainsString('simulated activation crash', $exception->getMessage());
         } finally {
-            $this->owner()->unprepared('DROP TRIGGER billium_test_activation_fault ON public.billium_financial_session; DROP FUNCTION public.billium_test_activation_fault()');
+            $this->owner()->unprepared('DROP TRIGGER billium_test_activation_fault ON '.BilliumSchema::current().'.billium_financial_session; DROP FUNCTION '.BilliumSchema::current().'.billium_test_activation_fault()');
         }
         self::assertSame('recovery', $this->installation()->currentSession(self::INSTALLATION)?->state);
         self::assertSame(0, $this->rows('billium_financial_session_event', "transition = 'activated'"));

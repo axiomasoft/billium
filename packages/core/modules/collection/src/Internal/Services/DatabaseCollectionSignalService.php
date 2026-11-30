@@ -28,6 +28,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runner\LockScope;
@@ -488,8 +489,8 @@ final readonly class DatabaseCollectionSignalService implements CollectionSignal
         }
 
         $inserted = $db->selectOne(
-            <<<'SQL'
-            INSERT INTO public.billium_collection_host_signal (
+            BilliumSchema::sql(<<<'SQL'
+            INSERT INTO {schema}.billium_collection_host_signal (
                 seller_ref, environment, signal_ref,
                 dunning_case_id, case_ref, billing_account_ref, obligation_ref, component_ref,
                 signal_kind, signal_dedupe_key, case_revision, policy_ref, policy_version,
@@ -502,7 +503,7 @@ final readonly class DatabaseCollectionSignalService implements CollectionSignal
             )
             ON CONFLICT (dunning_case_id, signal_kind, signal_dedupe_key) DO NOTHING
             RETURNING id
-            SQL,
+            SQL),
             [
                 $sellerRef,
                 $environment,

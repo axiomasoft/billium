@@ -7,6 +7,7 @@ namespace Billium\Core\Tests\Integration;
 use Billium\Contracts\Contracts\Codec;
 use Billium\Contracts\Data\Envelopes\QuantitySnapshot;
 use Billium\Contracts\Exceptions\ProblemException;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Integration\Support\CommercialTaxPolicy;
 use Billium\Core\Tests\Support\Extensions\FixedRuleV2;
 use Billium\Core\Tests\Support\FixtureArguments;
@@ -333,7 +334,7 @@ final class CommercialModuleCompositionTest extends CompositionTestCase
                 $this->attachModule('usage', UsageServiceProvider::class);
             } else {
                 self::assertFalse($this->application()->bound(Usage::class));
-                self::assertNull($this->owner()->scalar("SELECT to_regclass('public.billium_usage_fact')::text"));
+                self::assertNull($this->owner()->scalar("SELECT to_regclass('".BilliumSchema::current().".billium_usage_fact')::text"));
             }
             $revision = $withUsage ? 2 : 1;
             $correction = $this->application()->make(RatingCorrection::class);
@@ -438,8 +439,8 @@ final class CommercialModuleCompositionTest extends CompositionTestCase
         self::assertSame(1, $this->owner()->table('billium_obligation')->count());
         self::assertSame(0, $this->owner()->table('billium_invoice')->count());
         self::assertSame(0, $this->owner()->table('billium_payment')->count());
-        self::assertNull($this->owner()->scalar("SELECT to_regclass('public.billium_usage_fact')::text"));
-        self::assertNull($this->owner()->scalar("SELECT to_regclass('public.billium_execution_operation')::text"));
+        self::assertNull($this->owner()->scalar("SELECT to_regclass('".BilliumSchema::current().".billium_usage_fact')::text"));
+        self::assertNull($this->owner()->scalar("SELECT to_regclass('".BilliumSchema::current().".billium_execution_operation')::text"));
     }
 
     public function test_trusted_rating_extension_negotiates_version_without_changing_migrations(): void
@@ -452,7 +453,7 @@ final class CommercialModuleCompositionTest extends CompositionTestCase
         self::assertSame('4900', $prepared->draft->grossMinor);
         self::assertSame(1, $this->application()->make(PricingStrategyRegistry::class)->resolve(id: StrategyId::Fixed, version: 1)->version());
         self::assertSame($before, $this->owner()->table('migrations')->orderBy('migration')->pluck('migration')->all());
-        self::assertNull($this->owner()->scalar("SELECT to_regclass('public.billium_obligation')::text"));
+        self::assertNull($this->owner()->scalar("SELECT to_regclass('".BilliumSchema::current().".billium_obligation')::text"));
     }
 
     public function test_host_tax_extension_freezes_its_version_without_financial_or_schema_authority(): void
@@ -487,7 +488,7 @@ final class CommercialModuleCompositionTest extends CompositionTestCase
         self::assertSame($prepared->draft->ratedDigest, $this->application()->make(RatingQuoter::class)->quote(new QuoteRequest($retained))->quoteDigest);
         self::assertSame(1, $host->calls);
         self::assertSame($before, $this->owner()->table('migrations')->pluck('migration')->all());
-        self::assertNull($this->owner()->scalar("SELECT to_regclass('public.billium_obligation')::text"));
+        self::assertNull($this->owner()->scalar("SELECT to_regclass('".BilliumSchema::current().".billium_obligation')::text"));
     }
 
     public function test_absent_usage_capability_holds_metered_input_without_a_fixed_fallback(): void

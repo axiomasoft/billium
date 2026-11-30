@@ -22,7 +22,7 @@ final class GuardedLockTest extends TestCase
             return [2, 3];
         }, FixedCallerContext::default()->current());
         self::assertSame([2, 3], $locks->acquire(new LockRequest(LockRank::Obligation, 'billium_obligation', [3, 2], guardedRoutine: 'billium_lock_obligation')));
-        self::assertSame('SELECT lock_key FROM public."billium_lock_obligation"(?::bigint[], ?::text, ?::text, ?::boolean)', $calls[0][0]);
+        self::assertSame('SELECT lock_key FROM "public"."billium_lock_obligation"(?::bigint[], ?::text, ?::text, ?::boolean)', $calls[0][0]);
         self::assertSame(['{2,3}', 'seller-a', 'test', false], $calls[0][1]);
     }
 

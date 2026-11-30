@@ -9,6 +9,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\LockRequest;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runtime\FinancialMode;
@@ -164,7 +165,7 @@ final readonly class LedgerRepository
         // the runner must still be able to validate the live root and save the business receipt.
         $connection->beginTransaction();
         try {
-            $row = $connection->selectOne('SELECT public.billium_'.$routine.'('.implode(',', array_fill(0, count($bindings), '?')).') AS result', $bindings);
+            $row = $connection->selectOne('SELECT '.BilliumSchema::current().'.billium_'.$routine.'('.implode(',', array_fill(0, count($bindings), '?')).') AS result', $bindings);
             $connection->commit();
         } catch (QueryException $exception) {
             $connection->rollBack();

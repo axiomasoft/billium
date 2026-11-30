@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -13,8 +14,8 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
-            CREATE TABLE public.billium_document_series (
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
+            CREATE TABLE __SCHEMA__.billium_document_series (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
@@ -34,7 +35,7 @@ return new class extends PackmanMigration
                 UNIQUE (seller_ref, environment, series_ref, period_key)
             );
 
-            CREATE TABLE public.billium_document_legal (
+            CREATE TABLE __SCHEMA__.billium_document_legal (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 legal_document_ref text NOT NULL,
                 seller_ref text NOT NULL,
@@ -47,9 +48,9 @@ return new class extends PackmanMigration
                 sequence_number bigint NOT NULL CHECK (sequence_number >= 1),
                 legal_number text NOT NULL,
                 status text NOT NULL CHECK (status IN ('issued','voided')),
-                profile_id bigint NOT NULL REFERENCES public.billium_document_profile(id),
+                profile_id bigint NOT NULL REFERENCES __SCHEMA__.billium_document_profile(id),
                 profile_version integer NOT NULL CHECK (profile_version >= 1),
-                finalization_id bigint NOT NULL REFERENCES public.billium_document_finalization(id),
+                finalization_id bigint NOT NULL REFERENCES __SCHEMA__.billium_document_finalization(id),
                 basis_revision integer NOT NULL CHECK (basis_revision >= 1),
                 basis_digest text NOT NULL,
                 approved_snapshot_digest text NOT NULL,
@@ -78,7 +79,7 @@ return new class extends PackmanMigration
                 )
             );
 
-            CREATE TABLE public.billium_document_number_journal (
+            CREATE TABLE __SCHEMA__.billium_document_number_journal (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
@@ -93,10 +94,10 @@ return new class extends PackmanMigration
             );
 
             CREATE TRIGGER billium_document_number_journal_immutable
-                BEFORE UPDATE OR DELETE ON public.billium_document_number_journal
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_document_number_journal
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE OR REPLACE FUNCTION public.billium_documents_series_guard()
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_documents_series_guard()
             RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN
@@ -114,13 +115,13 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_documents_series_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_documents_series_guard() FROM PUBLIC;
 
             CREATE TRIGGER billium_document_series_guard_trg
-                BEFORE UPDATE OR DELETE ON public.billium_document_series
-                FOR EACH ROW EXECUTE FUNCTION public.billium_documents_series_guard();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_document_series
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_documents_series_guard();
 
-            CREATE OR REPLACE FUNCTION public.billium_documents_legal_immutable()
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_documents_legal_immutable()
             RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN
@@ -144,16 +145,16 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_documents_legal_immutable() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_documents_legal_immutable() FROM PUBLIC;
 
             CREATE TRIGGER billium_document_legal_immutable_trg
-                BEFORE UPDATE OR DELETE ON public.billium_document_legal
-                FOR EACH ROW EXECUTE FUNCTION public.billium_documents_legal_immutable();
-            SQL);
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_document_legal
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_documents_legal_immutable();
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'public.billium_document_series');
-        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'public.billium_document_legal');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_document_number_journal');
+        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_document_series');
+        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_document_legal');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_document_number_journal');
     }
 
     public function down(): never

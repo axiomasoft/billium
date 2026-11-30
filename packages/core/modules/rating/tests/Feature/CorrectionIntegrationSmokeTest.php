@@ -11,6 +11,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Exceptions\Modules\ModuleAdmissionRefused;
 use Billium\Core\Tests\Support\Concurrency\ConcurrencyStand;
 use Billium\Core\Tests\Support\FixtureArguments;
@@ -1019,15 +1020,15 @@ class CorrectionIntegrationSmokeTest extends RatingTestCase
         $prepared = $correction->prepare(new PrepareCorrection(sellerRef: 'seller-a', environment: 'test', parentOccurrenceRef: $this->occurrenceRef, kind: CorrectionKind::LateUsage, amendment: null, reasonCode: 'tax', releasePolicy: null, correctionEffectiveDate: $date));
         self::assertInstanceOf(PreparedCorrection::class, $prepared);
         foreach ([['billium_schedule_billing_correction', 'AFTER INSERT'], ['billium_rating_rated_basis', 'AFTER INSERT'], ['billium_rating_correction_booking', 'AFTER INSERT'], ['billium_rating_source_frontier', 'AFTER UPDATE'], ['billium_outbox_command', 'AFTER INSERT']] as [$table, $timing]) {
-            $this->owner()->unprepared("CREATE FUNCTION public.billium_test_correction_fault() RETURNS trigger LANGUAGE plpgsql AS \$\$ BEGIN RAISE EXCEPTION 'correction fault'; END \$\$");
-            $this->owner()->unprepared("CREATE TRIGGER billium_test_correction_fault {$timing} ON {$table} FOR EACH ROW EXECUTE FUNCTION public.billium_test_correction_fault()");
+            $this->owner()->unprepared('CREATE FUNCTION '.BilliumSchema::current().".billium_test_correction_fault() RETURNS trigger LANGUAGE plpgsql AS \$\$ BEGIN RAISE EXCEPTION 'correction fault'; END \$\$");
+            $this->owner()->unprepared("CREATE TRIGGER billium_test_correction_fault {$timing} ON {$table} FOR EACH ROW EXECUTE FUNCTION ".BilliumSchema::current().'.billium_test_correction_fault()');
             try {
                 $correction->apply(new ApplyCorrection(prepared: $prepared, operationKey: 'fault-'.$table));
                 self::fail('Fault did not abort correction');
             } catch (QueryException $error) {
                 self::assertStringContainsString('correction fault', $error->getMessage());
             } finally {
-                $this->owner()->unprepared("DROP TRIGGER billium_test_correction_fault ON {$table}; DROP FUNCTION public.billium_test_correction_fault()");
+                $this->owner()->unprepared("DROP TRIGGER billium_test_correction_fault ON {$table}; DROP FUNCTION ".BilliumSchema::current().'.billium_test_correction_fault()');
             }
             self::assertSame(0, $this->rows('billium_schedule_billing_correction'));
             self::assertSame(0, $this->rows('billium_rating_correction'));

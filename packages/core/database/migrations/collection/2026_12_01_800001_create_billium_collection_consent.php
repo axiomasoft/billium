@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -13,8 +14,8 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
-            CREATE TABLE public.billium_collection_consent_binding (
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
+            CREATE TABLE __SCHEMA__.billium_collection_consent_binding (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
@@ -42,7 +43,7 @@ return new class extends PackmanMigration
                 source_evidence_ref text NOT NULL,
                 source_evidence_digest text NOT NULL,
                 proof_digest text NOT NULL,
-                supersedes_binding_id bigint NULL REFERENCES public.billium_collection_consent_binding(id),
+                supersedes_binding_id bigint NULL REFERENCES __SCHEMA__.billium_collection_consent_binding(id),
                 created_at timestamptz NOT NULL,
                 UNIQUE (seller_ref, environment, consent_ref, consent_version),
                 CHECK (valid_until IS NULL OR valid_until > valid_from),
@@ -53,22 +54,22 @@ return new class extends PackmanMigration
             );
 
             CREATE INDEX billium_collection_consent_binding_account_idx
-                ON public.billium_collection_consent_binding (seller_ref, environment, billing_account_ref, consent_ref, consent_version DESC);
+                ON __SCHEMA__.billium_collection_consent_binding (seller_ref, environment, billing_account_ref, consent_ref, consent_version DESC);
 
             CREATE INDEX billium_collection_consent_binding_merchant_idx
-                ON public.billium_collection_consent_binding (seller_ref, environment, merchant_account_ref, merchant_config_revision);
+                ON __SCHEMA__.billium_collection_consent_binding (seller_ref, environment, merchant_account_ref, merchant_config_revision);
 
             CREATE TRIGGER billium_collection_consent_binding_immutable
-                BEFORE UPDATE OR DELETE ON public.billium_collection_consent_binding
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_collection_consent_binding
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_collection_consent_guard (
+            CREATE TABLE __SCHEMA__.billium_collection_consent_guard (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
                 billing_account_ref text NOT NULL,
                 consent_ref text NOT NULL,
-                active_binding_id bigint NOT NULL REFERENCES public.billium_collection_consent_binding(id),
+                active_binding_id bigint NOT NULL REFERENCES __SCHEMA__.billium_collection_consent_binding(id),
                 active_consent_version integer NOT NULL CHECK (active_consent_version >= 1),
                 guard_revision bigint NOT NULL CHECK (guard_revision >= 1),
                 source_revision bigint NOT NULL CHECK (source_revision >= 0),
@@ -100,13 +101,13 @@ return new class extends PackmanMigration
             );
 
             CREATE INDEX billium_collection_consent_guard_account_idx
-                ON public.billium_collection_consent_guard (seller_ref, environment, billing_account_ref, status);
+                ON __SCHEMA__.billium_collection_consent_guard (seller_ref, environment, billing_account_ref, status);
 
-            CREATE TABLE public.billium_collection_guard_tombstone (
+            CREATE TABLE __SCHEMA__.billium_collection_guard_tombstone (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
-                consent_guard_id bigint NOT NULL REFERENCES public.billium_collection_consent_guard(id),
+                consent_guard_id bigint NOT NULL REFERENCES __SCHEMA__.billium_collection_consent_guard(id),
                 consent_ref text NOT NULL,
                 consent_version integer NOT NULL CHECK (consent_version >= 1),
                 tombstone_ref text NOT NULL,
@@ -125,24 +126,24 @@ return new class extends PackmanMigration
             );
 
             CREATE INDEX billium_collection_guard_tombstone_auth_idx
-                ON public.billium_collection_guard_tombstone (seller_ref, environment, target_authorization_ref)
+                ON __SCHEMA__.billium_collection_guard_tombstone (seller_ref, environment, target_authorization_ref)
                 WHERE target_authorization_ref IS NOT NULL;
 
             CREATE INDEX billium_collection_guard_tombstone_intent_idx
-                ON public.billium_collection_guard_tombstone (seller_ref, environment, target_business_intent_ref)
+                ON __SCHEMA__.billium_collection_guard_tombstone (seller_ref, environment, target_business_intent_ref)
                 WHERE target_business_intent_ref IS NOT NULL;
 
             CREATE TRIGGER billium_collection_guard_tombstone_immutable
-                BEFORE UPDATE OR DELETE ON public.billium_collection_guard_tombstone
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_collection_guard_tombstone
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_collection_customer_action (
+            CREATE TABLE __SCHEMA__.billium_collection_customer_action (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
                 action_ref text NOT NULL,
                 billing_account_ref text NOT NULL,
-                consent_binding_id bigint NOT NULL REFERENCES public.billium_collection_consent_binding(id),
+                consent_binding_id bigint NOT NULL REFERENCES __SCHEMA__.billium_collection_consent_binding(id),
                 consent_ref text NOT NULL,
                 consent_version integer NOT NULL CHECK (consent_version >= 1),
                 operation_ref text NULL,
@@ -163,13 +164,13 @@ return new class extends PackmanMigration
                 UNIQUE (seller_ref, environment, business_payment_intent_ref, challenge_ref)
             );
 
-            CREATE TABLE public.billium_collection_refund_route (
+            CREATE TABLE __SCHEMA__.billium_collection_refund_route (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
                 operation_ref text NOT NULL,
                 billing_account_ref text NOT NULL,
-                original_binding_id bigint NOT NULL REFERENCES public.billium_collection_consent_binding(id),
+                original_binding_id bigint NOT NULL REFERENCES __SCHEMA__.billium_collection_consent_binding(id),
                 original_consent_ref text NOT NULL,
                 original_consent_version integer NOT NULL CHECK (original_consent_version >= 1),
                 original_merchant_account_ref text NOT NULL,
@@ -184,10 +185,10 @@ return new class extends PackmanMigration
             );
 
             CREATE TRIGGER billium_collection_refund_route_immutable
-                BEFORE UPDATE OR DELETE ON public.billium_collection_refund_route
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_collection_refund_route
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE OR REPLACE FUNCTION public.billium_collection_consent_guard_check()
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_collection_consent_guard_check()
             RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN
@@ -215,13 +216,13 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_collection_consent_guard_check() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_collection_consent_guard_check() FROM PUBLIC;
 
             CREATE TRIGGER billium_collection_consent_guard_trg
-                BEFORE UPDATE OR DELETE ON public.billium_collection_consent_guard
-                FOR EACH ROW EXECUTE FUNCTION public.billium_collection_consent_guard_check();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_collection_consent_guard
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_collection_consent_guard_check();
 
-            CREATE OR REPLACE FUNCTION public.billium_collection_customer_action_guard()
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_collection_customer_action_guard()
             RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN
@@ -245,18 +246,18 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_collection_customer_action_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_collection_customer_action_guard() FROM PUBLIC;
 
             CREATE TRIGGER billium_collection_customer_action_trg
-                BEFORE UPDATE OR DELETE ON public.billium_collection_customer_action
-                FOR EACH ROW EXECUTE FUNCTION public.billium_collection_customer_action_guard();
-            SQL);
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_collection_customer_action
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_collection_customer_action_guard();
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_collection_consent_binding');
-        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'public.billium_collection_consent_guard');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_collection_guard_tombstone');
-        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'public.billium_collection_customer_action');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_collection_refund_route');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_collection_consent_binding');
+        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_collection_consent_guard');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_collection_guard_tombstone');
+        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_collection_customer_action');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_collection_refund_route');
     }
 
     public function down(): never

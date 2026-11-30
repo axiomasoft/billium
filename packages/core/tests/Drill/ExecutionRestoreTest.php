@@ -24,6 +24,7 @@ use Billium\Core\Data\Runtime\FinancialScope;
 use Billium\Core\Data\Runtime\RecoveryCoverage;
 use Billium\Core\Data\Runtime\RetirementProof;
 use Billium\Core\Data\Runtime\VerifiedSessionAuthorization;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\ExecutionTestCase;
@@ -757,7 +758,7 @@ final class ExecutionRestoreTest extends ExecutionTestCase
         $db = $app->make(DatabaseManager::class)->connection();
         $barrier = new ProcessBarrier(new DurableJournal($path));
         $db->listen(static function (QueryExecuted $query) use ($barrier): void {
-            if (str_starts_with($query->sql, 'INSERT INTO public.billium_money_commit_log ')) {
+            if (str_starts_with($query->sql, 'INSERT INTO '.BilliumSchema::current().'.billium_money_commit_log ')) {
                 $barrier->arrive('number-assigned');
                 $barrier->await('commit-allowed', 1, 25_000);
             }

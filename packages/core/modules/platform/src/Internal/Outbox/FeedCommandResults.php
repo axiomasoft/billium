@@ -10,6 +10,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Data\Runner\StoredOutcome;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Database\RlsSessionContext;
 use Billium\Platform\Contracts\Idempotency\FinancialIdempotencyStore;
 use Billium\Platform\Contracts\Idempotency\IdempotencyReceiptQueries;
@@ -53,8 +54,8 @@ final readonly class FeedCommandResults
                 $command->scope->environment ?? '',
             );
 
-            return $this->db->selectOne(<<<'SQL'
-                INSERT INTO public.billium_feed_command_lease (
+            return $this->db->selectOne(BilliumSchema::sql(<<<'SQL'
+                INSERT INTO {schema}.billium_feed_command_lease (
                     lease_key, installation_ref, seller_ref, environment,
                     lease_token, lease_epoch, owner_ref, acquired_at, lease_until
                 )
@@ -64,14 +65,14 @@ final readonly class FeedCommandResults
                 )
                 ON CONFLICT (lease_key) DO UPDATE
                     SET lease_token = EXCLUDED.lease_token,
-                        lease_epoch = public.billium_feed_command_lease.lease_epoch + 1,
+                        lease_epoch = {schema}.billium_feed_command_lease.lease_epoch + 1,
                         owner_ref   = EXCLUDED.owner_ref,
                         acquired_at = EXCLUDED.acquired_at,
                         lease_until = EXCLUDED.lease_until
-                    WHERE public.billium_feed_command_lease.lease_token IS NULL
-                       OR public.billium_feed_command_lease.lease_until <= clock_timestamp()
+                    WHERE {schema}.billium_feed_command_lease.lease_token IS NULL
+                       OR {schema}.billium_feed_command_lease.lease_until <= clock_timestamp()
                 RETURNING lease_epoch
-                SQL, [
+                SQL), [
                 $leaseKey,
                 $command->scope->installationRef,
                 $command->scope->sellerRef,
@@ -106,14 +107,14 @@ final readonly class FeedCommandResults
 
     public function verifyLeaseActive(string $leaseKey, string $leaseToken): void
     {
-        $row = $this->db->selectOne(<<<'SQL'
+        $row = $this->db->selectOne(BilliumSchema::sql(<<<'SQL'
             SELECT lease_epoch
-            FROM public.billium_feed_command_lease
+            FROM {schema}.billium_feed_command_lease
             WHERE lease_key = ?
               AND lease_token = ?
               AND lease_until > clock_timestamp()
             FOR UPDATE
-            SQL, [$leaseKey, $leaseToken], false);
+            SQL), [$leaseKey, $leaseToken], false);
 
         if ($row === null) {
             throw new ProblemException(ProblemCode::IdempotencyInFlight, 'feed command lease lost before publication');
@@ -128,14 +129,14 @@ final readonly class FeedCommandResults
         ?string $environment = null,
     ): void {
         $exec = function () use ($leaseKey, $leaseToken): void {
-            $this->db->update(<<<'SQL'
-                UPDATE public.billium_feed_command_lease
+            $this->db->update(BilliumSchema::sql(<<<'SQL'
+                UPDATE {schema}.billium_feed_command_lease
                 SET lease_token = NULL,
                     owner_ref   = NULL,
                     lease_until = clock_timestamp()
                 WHERE lease_key = ?
                   AND lease_token = ?
-                SQL, [$leaseKey, $leaseToken]);
+                SQL), [$leaseKey, $leaseToken]);
         };
 
         if ($this->db->transactionLevel() === 0 && $installationRef !== null && $sellerRef !== null && $environment !== null) {

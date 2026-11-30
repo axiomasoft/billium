@@ -10,6 +10,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\Documents\Support\DocumentsTestCase;
@@ -124,12 +125,12 @@ final class LegalIssueTest extends DocumentsTestCase
         // PostgreSQL immutability backstop triggers block raw SQL mutation even from owner/runtime.
         $ownerPdo = TestEnvironment::pdo(owner: true);
         foreach ([
-            "UPDATE public.billium_document_legal SET legal_number = 'TAMPERED' WHERE legal_document_ref = '{$legalRef}'",
-            "UPDATE public.billium_document_legal SET total_minor = 1 WHERE legal_document_ref = '{$legalRef}'",
-            "UPDATE public.billium_document_legal SET status = 'issued' WHERE legal_document_ref = '{$legalRef}'",
-            "DELETE FROM public.billium_document_legal WHERE legal_document_ref = '{$legalRef}'",
-            "UPDATE public.billium_document_series SET next_number = 1 WHERE series_ref = 'INV'",
-            'DELETE FROM public.billium_document_number_journal',
+            'UPDATE '.BilliumSchema::current().".billium_document_legal SET legal_number = 'TAMPERED' WHERE legal_document_ref = '{$legalRef}'",
+            'UPDATE '.BilliumSchema::current().".billium_document_legal SET total_minor = 1 WHERE legal_document_ref = '{$legalRef}'",
+            'UPDATE '.BilliumSchema::current().".billium_document_legal SET status = 'issued' WHERE legal_document_ref = '{$legalRef}'",
+            'DELETE FROM '.BilliumSchema::current().".billium_document_legal WHERE legal_document_ref = '{$legalRef}'",
+            'UPDATE '.BilliumSchema::current().".billium_document_series SET next_number = 1 WHERE series_ref = 'INV'",
+            'DELETE FROM '.BilliumSchema::current().'.billium_document_number_journal',
         ] as $sql) {
             try {
                 $ownerPdo->exec($sql);

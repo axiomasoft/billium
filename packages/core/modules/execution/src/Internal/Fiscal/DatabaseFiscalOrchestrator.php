@@ -12,6 +12,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Execution\Contracts\ExecutionStore;
@@ -558,7 +559,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
                 }
                 // Exact bounded seller-scoped keyset query backed by billium_fiscal_intent_due_lookup (seller_ref, state, next_lookup_at, id).
                 $rows = $db->select(
-                    'SELECT id FROM public.billium_fiscal_intent '
+                    'SELECT id FROM '.BilliumSchema::current().'.billium_fiscal_intent '
                     .'WHERE seller_ref = ? AND state = ? AND next_lookup_at <= ? AND id > ? '
                     .'AND installation_ref = ? AND environment = ? '
                     .'AND (lease_expires_at IS NULL OR lease_expires_at <= ?) '
@@ -585,7 +586,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
             if ($candidateIds !== []) {
                 $placeholders = implode(', ', array_fill(0, count($candidateIds), '?'));
                 $leasedRows = $db->select(
-                    'UPDATE public.billium_fiscal_intent '
+                    'UPDATE '.BilliumSchema::current().'.billium_fiscal_intent '
                     .'SET lease_owner = ?, lease_expires_at = ?, updated_at = ? '
                     ."WHERE id IN ({$placeholders}) AND state IN ('unknown', 'submitted') "
                     .'AND (lease_expires_at IS NULL OR lease_expires_at <= ?) '

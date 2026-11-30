@@ -50,6 +50,7 @@ final class DatabaseOperationRunner implements OperationRunner
         private readonly RootAdmission $admission,
         private readonly int $maxAttempts = 3,
         private readonly int $deadlineMs = 30_000,
+        private readonly ?string $schema = null,
     ) {
         if ($maxAttempts < 1 || $deadlineMs < 1) {
             throw new LogicException('Runner budget and deadline are positive');
@@ -113,7 +114,7 @@ final class DatabaseOperationRunner implements OperationRunner
                 }
 
                 // Step 3: financial session barrier, module admission, then the body's own planned locks.
-                $operation = $this->current = new Operation($this->connection, $caller, $spec, $attempt);
+                $operation = $this->current = new Operation($this->connection, $caller, $spec, $attempt, $this->schema);
                 if ($spec->mode->sharesSessionBarrier()) {
                     $operation->bindSession($this->admission->admitSession($operation->context));
                 }

@@ -14,6 +14,7 @@ use Billium\Core\Contracts\Runtime\FinancialAuthorityEvidence;
 use Billium\Core\Contracts\Runtime\FinancialSessionAdmission;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\RecoveryCoverage;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\Support\Concurrency\WorkerApplication;
@@ -216,7 +217,7 @@ final class CounterIndependentRecoveryTest extends PlatformTestCase
         $barrier = new ProcessBarrier(new DurableJournal($path));
         $db = $app->make(DatabaseManager::class)->connection();
         $db->listen(static function (QueryExecuted $query) use ($barrier): void {
-            if (str_starts_with($query->sql, 'INSERT INTO public.billium_money_commit_log ')) {
+            if (str_starts_with($query->sql, 'INSERT INTO '.BilliumSchema::current().'.billium_money_commit_log ')) {
                 $barrier->arrive('counter-assigned');
                 $barrier->await('commit-allowed', 1, 40_000);
             }

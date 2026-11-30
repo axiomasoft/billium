@@ -13,6 +13,7 @@ use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Contracts\Runtime\FinancialSessionAdmission;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\ExecutionTestCase;
@@ -292,7 +293,7 @@ final class ProviderProcessingPersistenceTest extends ExecutionTestCase
         $pdo->exec('SET enable_seqscan=off');
         try {
             foreach ([
-                ['SELECT id FROM billium_execution_provider_identity WHERE public.billium_execution_provider_identity_key(environment,provider_id,merchant_account_ref,provider_namespace,provider_operation_id)=public.billium_execution_provider_identity_key(?,?,?,?,?)', ['test', 'provider-a', 'account-a', 'account/reference', $id], 'billium_execution_assigned_operation'],
+                ['SELECT id FROM billium_execution_provider_identity WHERE '.BilliumSchema::current().'.billium_execution_provider_identity_key(environment,provider_id,merchant_account_ref,provider_namespace,provider_operation_id)='.BilliumSchema::current().'.billium_execution_provider_identity_key(?,?,?,?,?)', ['test', 'provider-a', 'account-a', 'account/reference', $id], 'billium_execution_assigned_operation'],
                 ['SELECT id FROM billium_execution_provider_evidence WHERE installation_ref=? AND seller_ref=? AND environment=? AND provider_id=? AND merchant_account_ref=? AND provider_event_id=?', [self::INSTALLATION, 'seller-a', 'test', 'provider-a', 'account-a', 'event'], 'billium_execution_provider_evidence_lookup'],
             ] as [$sql, $params, $index]) {
                 $query = $pdo->prepare('EXPLAIN '.$sql);
@@ -358,7 +359,7 @@ final class ProviderProcessingPersistenceTest extends ExecutionTestCase
         $data = ExecutionCodec::map($fixture);
         $backend = self::backendPid($pdo);
         file_put_contents($path, (string) $backend);
-        $sql = $pdo->prepare('SELECT public.billium_execution_accept_provider_fact(?::jsonb,?::jsonb)');
+        $sql = $pdo->prepare('SELECT '.BilliumSchema::current().'.billium_execution_accept_provider_fact(?::jsonb,?::jsonb)');
         $sql->execute([ExecutionCodec::encode($data['fact']), ExecutionCodec::encode($data['identity'])]);
         file_put_contents($path.'.result', json_encode($sql->fetchColumn(), JSON_THROW_ON_ERROR));
     }
@@ -389,7 +390,7 @@ final class ProviderProcessingPersistenceTest extends ExecutionTestCase
         try {
             $pdo->beginTransaction();
             $holder = self::backendPid($pdo);
-            $sql = $pdo->prepare('SELECT public.billium_execution_accept_provider_fact(?::jsonb,?::jsonb)');
+            $sql = $pdo->prepare('SELECT '.BilliumSchema::current().'.billium_execution_accept_provider_fact(?::jsonb,?::jsonb)');
             $first = $fixture('child');
             $sql->execute([ExecutionCodec::encode($first['fact']), ExecutionCodec::encode($first['identity'])]);
             self::assertTrue($sql->fetchColumn());

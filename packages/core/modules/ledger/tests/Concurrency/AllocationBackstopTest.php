@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Ledger\Tests\Concurrency;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Support\Concurrency\ConcurrencyStand;
 use Billium\Core\Tests\TestEnvironment;
 use Billium\Ledger\Tests\Schema\AllocationRaceScenario;
@@ -85,8 +86,8 @@ final class AllocationBackstopTest extends LedgerTestCase
             self::assertSame('42501', self::sqlState($runtime, $sql), $sql);
         }
         // Private helpers are not runtime capabilities; the public surfaces are fixed-path SECURITY DEFINER routines.
-        self::assertSame('42501', self::sqlState($runtime, "SELECT public.billium_ledger_release('inst-test','seller-a','test','account-a','RUB',{$o},NULL,1,'raw','allocation-a',true)"));
-        self::assertSame('42501', self::sqlState($runtime, "SELECT public.billium_ledger_lock_scope('seller-a','test','{}','{}','{}','{}','{}')"));
+        self::assertSame('42501', self::sqlState($runtime, 'SELECT '.BilliumSchema::current().".billium_ledger_release('inst-test','seller-a','test','account-a','RUB',{$o},NULL,1,'raw','allocation-a',true)"));
+        self::assertSame('42501', self::sqlState($runtime, 'SELECT '.BilliumSchema::current().".billium_ledger_lock_scope('seller-a','test','{}','{}','{}','{}','{}')"));
         $rows = $this->table("SELECT p.proname,p.prosecdef,p.proconfig::text AS config,has_function_privilege(?,p.oid,'EXECUTE') AS runtime FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname IN ('billium_reverse_allocation','billium_issue_credit_note','billium_reallocate_payment') ORDER BY p.proname",
             [self::text(self::pdoValue($runtime, 'SELECT current_user'))]);
         self::assertSame(['billium_issue_credit_note', 'billium_reallocate_payment', 'billium_reverse_allocation'], array_column($rows, 'proname'));

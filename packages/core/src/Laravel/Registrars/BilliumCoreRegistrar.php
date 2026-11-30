@@ -258,6 +258,7 @@ final class BilliumCoreRegistrar implements PackageRegistrar
                 $app->make(RootAdmission::class),
                 $options->runner->maxAttempts,
                 $options->runner->rootDeadlineMs,
+                $options->schema,
             );
         });
     }
