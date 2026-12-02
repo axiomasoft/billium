@@ -2,17 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Billium\Usage\Internal;
+namespace Billium\Usage\Tests\Support;
 
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Usage\Internal\DatabaseUsage;
 use Illuminate\Database\DatabaseManager;
-use Packman\Attributes\Internal;
 
-/** Authorized keyset scan; each page is bounded, and always filters frozen attribution. */
-#[Internal]
+/** Test reader for effective usage revisions: an authorized, bounded keyset scan over frozen attribution. */
 final readonly class UsageQueries
 {
     public function __construct(private DatabaseManager $databases, private CallerContext $callers, private BilliumOptions $options) {}
