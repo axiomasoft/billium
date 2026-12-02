@@ -1,0 +1,17 @@
+local_path	remote_path	status	evidence_and_limit
+fixtures/p4/acceptance-replay.json	fixtures/commercial-modules/acceptance-replay.json	checked	Moved with changes; confirmed target exists and P4 test reads target, not a byte-for-byte equivalence audit.
+fixtures/p4/advance-codecs.json	fixtures/commercial-modules/advance-codecs.json	checked	Moved with changes; target is loaded in P4AcceptanceManifestTest and digest checked, no full semantic equivalence audit.
+packages/core/tests/Integration/P4AcceptanceReplayTest.php	packages/core/tests/Integration/P4AcceptanceReplayTest.php	checked	Test exists on both sides; old fixture references confirmed; no full line-by-line behavioral review.
+packages/core/tests/Unit/Modules/P4AcceptanceManifestTest.php	packages/core/tests/Unit/Modules/P4AcceptanceManifestTest.php	checked	Current test loads relocated advance codec fixture and validates recorded digest for both relocated fixtures.
+fixtures/vectors/payment/p5-contracts/authorize-valid.json	fixtures/vectors/payment/authorization/authorize-valid.json	checked	Equivalent-looking case exists at new path; source.context, id and resulting digest changed; no behavioral equivalence claim.
+fixtures/vectors/payment/p5-contracts/authorize-precision.json	fixtures/vectors/payment/authorization/authorize-precision.json	checked	Candidate at new path confirmed by filename; contents not compared.
+fixtures/vectors/payment/p5-contracts/authorize-missing-operation.json	fixtures/vectors/payment/authorization/authorize-missing-operation.json	checked	Candidate at new path confirmed by filename; contents not compared.
+packages/core/tests/P10/ReleaseCandidateTest.php	packages/core/tests/P10/ReleaseCandidateTest.php	checked	Empty-suite test renamed; diff confirms key nonzero Pest assertion retained.
+scripts/quality/release-candidate.sh	scripts/quality/release-candidate.sh	checked	Diff confirms removal of acceptance catalog existence guard and report field rename; no entire-file review.
+scripts/drills/billing-restore.sh	scripts/drills/billing-restore.sh	checked	Diff confirms removal of scenario identifiers in generated report; execution body unchanged in displayed diff.
+scripts/drills/billing-upgrade.sh	scripts/drills/billing-upgrade.sh	checked	Diff confirms removal of scenario identifiers in generated report; execution body unchanged in displayed diff.
+scripts/ci.sh	scripts/ci.sh	checked	Inspected selected CI diff and removed acceptance-groups/source-index gates; not a complete job coverage review.
+scripts/spec/check-module-compatibility.py	scripts/spec/check-module-compatibility.py	checked	Inspected partial diff, including spec path resolution and documentation parity checks; not entire script.
+.github/workflows/ci.yml	.github/workflows/ci.yml	checked	Inspected only high-level workflow diff lines; not entire conditional/matrix behavior.
+packages/core/modules/execution/tests/Feature/BusinessContextIdentityTest.php	packages/core/modules/execution/tests/Feature/BusinessContextIdentityTest.php	checked	Method name comparison found removed legacy reconciliation test; test body and replacement not reviewed.
+*	*	not checked	All other fixtures, scripts, CI, tests and moved files are not individually reviewed; method-name scan is mechanical, not behavior coverage.
