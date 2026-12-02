@@ -1,6 +1,6 @@
 Git	Путь main	Путь origin/main	Статус
 M	CHANGELOG.md	CHANGELOG.md	Исторический 0.1.0-rc.1 переписан как невыпущенный 0.1.0; старые релизные записи не сохранены поштучно
-M	README.md	README.md	Быстрый старт сокращён до подключения и разработки; подробности перенесены в guides, полная смысловая сверка не завершена
+M	README.md	README.md	Быстрый старт сокращён; подключение разработка профили восстановление и подробные документы вынесены в guide и operations; инструкции не эквивалентны построчно
 M	conformance/README.md	conformance/README.md	Перевод и адаптация к новым путям; протокол сравнение lockstep контрольные векторы и golden сохранены, фазовые правила baseline удалены
 M	conformance/compatibility/PROVENANCE.md	conformance/compatibility/PROVENANCE.md	Перевод: commit ревизия source hashes и --pin сохранены
 M	conformance/compatibility/README.md	conformance/compatibility/README.md	Перевод: N/N−1 матрица wire digest ошибки и запрет новых схем в старом кодеке сохранены
@@ -10,10 +10,10 @@ A		docs/README.md	Новый документ origin/main; самостояте�
 D	docs/acceptance-catalog.md		Историческая фазовая трассировка удалена; тесты сохранены, старый guard удалён
 D	docs/architecture/CODEBASE-MAP.md		Навигация переработана в docs/developer/{architecture,modules,contracts-spec}.md
 D	docs/architecture/collection.md		Область перенесена тематически в docs/operations/collection.md и docs/developer/flows.md; требуется углублённая сверка
-D	docs/architecture/data-model.md		Сводная модель переработана в docs/developer/data-model.md; детали не являются побайтной копией
+D	docs/architecture/data-model.md		Сопоставлены SQL имена: 93 из 96 присутствуют в новой модели, usage erasure восстановлен в рабочей ветке; полная смысловая сверка 438 строк не завершена
 D	docs/architecture/design-coverage.md		Исторический проектный срез удалён; текущие границы в docs/developer/architecture.md и specs/requirements.json
-D	docs/architecture/documents.md		Область описана в docs/developer/flows.md; детальная сверка не завершена
-D	docs/architecture/fiscal-boundary.md		Область описана в docs/operations/execution.md и docs/developer/flows.md; детальная сверка не завершена
+D	docs/architecture/documents.md		Финализация выдача блокировки и коррекции перенесены в developer/flows и guide/invoices; контракт upload и orphan cleanup восстановлен в рабочей ветке
+D	docs/architecture/fiscal-boundary.md		Процедура lookup и ключевые правила фактических эффектов и внешнего подтверждения восстановлены в docs/developer/flows.md; детали индекса и callback тестируются в коде
 D	docs/architecture/lock-model.md		Переработан в docs/developer/locking.md; корневые транзакции и module evidence сохранены
 D	docs/architecture/module-compatibility.md		Переработан в docs/developer/modules.md и docs/operations/module-lifecycle.md
 D	docs/architecture/module-composition.md		Переработан в docs/developer/modules.md и docs/guide/overview.md
@@ -25,13 +25,13 @@ A		docs/audit/v0.1-db-proposals.md	Новый документ origin/main; са
 A		docs/contracts/README.md	Новый документ origin/main; самостоятельной локальной версии нет
 M	docs/contracts/accounting-facts.md	docs/contracts/accounting-facts.md	Категории факт identity quarantine и ACK сохранены; ограничение GL-полей верхнего уровня добавлено в рабочей ветке
 M	docs/contracts/billium-contracts-v1.md	docs/contracts/billium-contracts-v1.md	Сокращён и перестроен вокруг примеров и схем; отдельные формулировки требуют дальнейшей сверки
-M	docs/contracts/consumer-contract-kit.md	docs/contracts/consumer-contract-kit.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
+M	docs/contracts/consumer-contract-kit.md	docs/contracts/consumer-contract-kit.md	Протокол CT-01–CT-20 контракты bootstrap cursor и классы свидетельств сохранены, изоляция конкретных продуктов обобщена
 A		docs/contracts/examples/payment-execute.json	Новый документ origin/main; самостоятельной локальной версии нет
 A		docs/contracts/examples/usage-metric.json	Новый документ origin/main; самостоятельной локальной версии нет
-M	docs/contracts/external-import-v1.md	docs/contracts/external-import-v1.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	docs/contracts/ledger-queries.md	docs/contracts/ledger-queries.md	Переработан в пользовательские сценарии; отсутствующие подробности требуют дальнейшей сверки
+M	docs/contracts/external-import-v1.md	docs/contracts/external-import-v1.md	Сохранены schemas identity revision tombstone классификация и preview; таблицы перенесены в data-model, self-isolation в import-operations
+M	docs/contracts/ledger-queries.md	docs/contracts/ledger-queries.md	Scope selectors advisory refund due cursor и read-only транзакция сохранены; отдельные низкоуровневые ограничения и мотивировка массивов не перенесены
 M	docs/contracts/problem-codes.md	docs/contracts/problem-codes.md	Таблица и действия сохранены; предупреждение о генерации восстановлено через генератор в рабочей ветке
-M	docs/contracts/server-api-v1.md	docs/contracts/server-api-v1.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
+M	docs/contracts/server-api-v1.md	docs/contracts/server-api-v1.md	Маршруты scope лимиты idempotency и статусы сохранены; правило исходной схемы при неизвестном исходе восстановлено в рабочей ветке
 M	docs/contracts/usage-policy-versions.md	docs/contracts/usage-policy-versions.md	Сохранены pin атрибуции непрерывность и границы maxRevision; опущены пояснения что лимит не квота и не retention
 A		docs/developer/README.md	Новый документ origin/main; самостоятельной локальной версии нет
 A		docs/developer/architecture.md	Новый документ origin/main; самостоятельной локальной версии нет
@@ -64,10 +64,10 @@ A		docs/import/drills.md	Новый документ origin/main; самосто
 A		docs/import/import-operations.md	Новый документ origin/main; самостоятельной локальной версии нет
 A		docs/import/source-export-contract.md	Новый документ origin/main; самостоятельной локальной версии нет
 R100	docs/migrations/source-mapping.json	docs/import/source-mapping.json	Побайтный перенос
-D	docs/migrations/authority-handoff.md		Переработан в docs/import/authority-handoff.md; детали не являются побайтной копией
-D	docs/migrations/import-operations.md		Переработан в docs/import/import-operations.md; детали не являются побайтной копией
+D	docs/migrations/authority-handoff.md		Маршрутизация заморозка cursor atomic adoption активация и запрет fallback после записи перенесены и расширены в docs/import/authority-handoff.md
+D	docs/migrations/import-operations.md		Lifecycle изоляция apply/resume reconciliation correction и fixture CLI перенесены в docs/import/import-operations.md; новый текст правильно ограничивает Testbench CLI стендом
 D	docs/migrations/restore-upgrade-drills.md		Переработан в docs/import/drills.md; подтверждены подготовка активация возобновление и доказательства
-D	docs/migrations/source-export-contract.md		Переработан в docs/import/source-export-contract.md; детальная сверка не завершена
+D	docs/migrations/source-export-contract.md		Роли формат profiles identity unanchored и границы свидетельств перенесены в docs/import/source-export-contract.md
 A		docs/operations/README.md	Новый документ origin/main; самостоятельной локальной версии нет
 M	docs/operations/collection.md	docs/operations/collection.md	Переработан; ограничения уведомлений и ручного вмешательства восстановлены в рабочей ветке
 D	docs/operations/deployment-profile.md		Переработан в docs/operations/deployment.md и specs/deployment-profile.schema.json
@@ -75,7 +75,7 @@ A		docs/operations/deployment.md	Новый документ origin/main; сам
 D	docs/operations/execution-acceptance.md		Исторический каталог приёмки удалён; существование тестов проверено отдельно
 D	docs/operations/execution-recovery.md		Переработан в docs/operations/execution.md; инструкции actionRef и digest восстановлены в рабочей ветке
 M	docs/operations/execution.md	docs/operations/execution.md	Расширен и включает runbook; инструкции actionRef и digest восстановлены в рабочей ветке
-D	docs/operations/guard-coverage.md		Переработан в docs/developer/guard-coverage.md; детали не являются побайтной копией
+D	docs/operations/guard-coverage.md		Таблицы дублирующих проверок и список реальных непокрытых проверок сохранены в переводе docs/developer/guard-coverage.md
 M	docs/operations/integration-readiness.md	docs/operations/integration-readiness.md	Проверены роли условия активации классы свидетельств отказ от fallback и unanchored; детали перенесены в docs/import
 M	docs/operations/module-lifecycle.md	docs/operations/module-lifecycle.md	Состояния допуски blockers refund и безопасный uninstall сохранены; инструкция отключать таблицы заменена актуальной схемой
 M	docs/operations/outbox-feed.md	docs/operations/outbox-feed.md	Доставка bootstrap регистрация сохранены; процедура requeue восстановлена в рабочей ветке
@@ -89,8 +89,8 @@ D	docs/planning.md		Исторический план удалён; проект
 D	docs/requirements.md		Все 171 ID перенесены в specs/requirements.json; 63 текста сверены отдельно
 D	docs/sdk-dart.md		Статус невыделения SDK сохранён в conformance/integration-readiness.json; руководство Dart описывает только контракты
 D	docs/server/auth-context.md		Порты scope авторизация replay usage и приём наблюдений перенесены; требования к изоляции секретов хоста восстановлены в рабочей ветке
-D	docs/server/compositions.md		Состав серверных профилей binding recovery и маршруты перенесены в guide/overview и operations/server; полная смысловая сверка не завершена
-D	docs/server/operations.md		Переработан в docs/operations/server.md; детальная сверка не завершена
+D	docs/server/compositions.md		Состав серверных профилей binding recovery авторизация и маршруты перенесены в guide/overview и operations/server; фазовая матрица обезличена
+D	docs/server/operations.md		Readiness doctor metrics восстановление и activation gates перенесены в docs/operations/server.md и execution.md; лабораторные артефакты обновлены
 D	docs/source-index/README.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет
 D	docs/source-index/billium-collection.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет
 D	docs/source-index/billium-contracts.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет

@@ -1,12 +1,12 @@
 status	path	assessment	scope
-A	.github/actionlint.yaml	New file in imported version; no local counterpart; functionality not independently audited.	inventory only
-A	.github/actions/setup/action.yml	New file in imported version; no local counterpart; functionality not independently audited.	inventory only
-M	.github/workflows/ci.yml	Changed file inventoried; full behavioral comparison pending.	pending
+A	.github/actionlint.yaml	New actionlint exception for self-repository uses syntax; no local counterpart; remote action syntax not independently verified.	new file reviewed; no runtime proof
+A	.github/actions/setup/action.yml	New shared native setup replaces Docker toolchain per CI job, including Packman clone, PHP, optional Python, Dart and PostgreSQL. Dependency/toolchain differences remain runtime risk.	new file reviewed; no runtime proof
+M	.github/workflows/ci.yml	Former workflow ran all layers for every change. Imported workflow routes jobs by affected paths; known missing path mappings were corrected in this PR. Other dependency omissions remain possible; full hosted run required.	comparison reviewed; routing fixes proposed
 M	scripts/bench/billing.py	Removed historical report metadata; query-plan checks retained in reviewed diff.	diff reviewed; no runtime proof
-M	scripts/ci.sh	Changed file inventoried; full behavioral comparison pending.	pending
-A	scripts/ci/merge-coverage.php	New file in imported version; no local counterpart; functionality not independently audited.	inventory only
-A	scripts/ci/select-jobs.py	New file in imported version; no local counterpart; functionality not independently audited.	inventory only
-A	scripts/ci/test-report.py	New file in imported version; no local counterpart; functionality not independently audited.	inventory only
+M	scripts/ci.sh	Existing layers split into steps, with test sharding and separate reports; original P3/P5 guard and source-index validation removed with historical artifacts. Unknown-path fallback added in this PR.	diff reviewed; full runtime suite pending
+A	scripts/ci/merge-coverage.php	New merges serialized shard coverage to Clover/HTML; no previous counterpart; requires installed vendor and compatible PHP runtime.	new file reviewed; no runtime proof
+A	scripts/ci/select-jobs.py	New selects jobs and shard matrix from affected layers; earlier zero-layer path bypass is addressed by fallback in ci.sh; remaining selection depends on zone coverage.	new file reviewed; full runtime suite pending
+A	scripts/ci/test-report.py	New report summarizer reads JUnit test cases and errors when no reports exist; no previous counterpart.	new file reviewed; no runtime proof
 M	scripts/ci/tests/test_gate.py	Adds selector and scheduled-step tests; prior no-build/workflow gate checks retained.	diff reviewed; no runtime proof
 D	scripts/docs/source-index.py	Deleted generated code-source index tool; historical index docs also removed, maintenance traceability affected.	diff reviewed; no runtime proof
 M	scripts/drills/billing-restore.sh	Removed scenario identifiers from report; drill commands unchanged in diff.	diff reviewed; no runtime proof
@@ -45,9 +45,9 @@ M	scripts/spec/export_common.py	Adds wire revision resolution and normalizes sch
 M	scripts/spec/identities.py	Paths migrated and wire revision mapping added; registry semantics retained in diff.	diff reviewed; no runtime proof
 M	scripts/spec/lint-vectors.py	Version-index mapping replaces directory name; closed-schema unknown-field check retained.	diff reviewed; no runtime proof
 M	scripts/spec/lint.py	Switches requirements source from markdown to JSON registry, preserving source and requirement lookup; path and error docs updated.	diff reviewed; no runtime proof
-A	scripts/spec/spec_versions.py	New file in imported version; no local counterpart; functionality not independently audited.	inventory only
-M	scripts/spec/tests/test_check_module_compatibility.py	Changed file inventoried; full behavioral comparison pending.	pending
-A	scripts/spec/tests/test_deployment_profile_schema.py	New file in imported version; no local counterpart; functionality not independently audited.	inventory only
+A	scripts/spec/spec_versions.py	New maps physical version paths to wire revisions and validates index, duplicate revisions and lock identity.	new file reviewed; spec unit tests pass
+M	scripts/spec/tests/test_check_module_compatibility.py	Existing tests retained; adds module disable-policy schema and revision-index reference resolution tests.	diff reviewed; spec unit tests pass
+A	scripts/spec/tests/test_deployment_profile_schema.py	New tests check deployment schema/CLI consistency for existing profiles and invalid examples.	new file reviewed; spec unit tests pass
 M	scripts/spec/tests/test_event_catalogs.py	New test compares published catalog across revisions; existing tests preserved in reviewed diff.	diff reviewed; no runtime proof
 M	scripts/spec/tests/test_export_dart.py	Spec revision and temporary copy paths updated.	diff reviewed; no runtime proof
 M	scripts/spec/tests/test_export_php.py	Spec revision and temporary copy paths updated.	diff reviewed; no runtime proof
@@ -55,7 +55,7 @@ M	scripts/spec/tests/test_import_contract.py	Fixture and schema paths updated; t
 M	scripts/spec/tests/test_integration_readiness.py	Fixture paths updated; tests retained.	diff reviewed; no runtime proof
 M	scripts/spec/tests/test_lint_vectors.py	Revision path updated.	diff reviewed; no runtime proof
 M	scripts/spec/tests/test_spec_tools.py	Revision and temporary path adjusted; out.unlink added for rebuild.	diff reviewed; no runtime proof
-A	scripts/spec/tests/test_spec_versions.py	New file in imported version; no local counterpart; functionality not independently audited.	inventory only
+A	scripts/spec/tests/test_spec_versions.py	New tests check version index, alternate root and conflicting wire revision.	new file reviewed; spec unit tests pass
 M	scripts/spec/type-map.py	Documentation and map path updated.	diff reviewed; no runtime proof
 M	scripts/test/consumer-contract.sh	PHP executable updated to 8.6 with PHP 8 range check.	diff reviewed; no runtime proof
 M	scripts/test/server-http.sh	PHP executable updated to 8.6 with PHP 8 range check.	diff reviewed; no runtime proof
