@@ -292,7 +292,7 @@ affected_layers() {
     local range="$1" zones changed
     need_tool python3
     need_path tests/zones.json
-    changed="$(git -c safe.directory='*' diff --name-only "$range")"
+    changed="$(git -c safe.directory='*' diff --name-only --no-renames "$range")"
     ZONES_CHANGED="$changed" python3 - <<'PY'
 import fnmatch
 import json
@@ -304,10 +304,14 @@ with open("tests/zones.json", encoding="utf-8") as handle:
 changed = [line for line in os.environ["ZONES_CHANGED"].splitlines() if line]
 order = ["lint", "derived", "php", "dart", "conformance"]
 hit = set()
-for zone in zones:
-    patterns = zone["paths"]
-    if any(fnmatch.fnmatch(path, pattern) for path in changed for pattern in patterns):
-        hit.update(zone["layers"])
+for path in changed:
+    matches = [zone for zone in zones if any(fnmatch.fnmatch(path, pattern) for pattern in zone["paths"])]
+    if matches:
+        for zone in matches:
+            hit.update(zone["layers"])
+    elif not (path.startswith("docs/") and path.endswith(".md")):
+        # Unknown executable/configuration paths must not silently bypass CI.
+        hit.update(order)
 for layer in order:
     if layer in hit:
         print(layer)

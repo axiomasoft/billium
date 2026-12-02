@@ -1,14 +1,29 @@
 {
   "zones": [
     {
+      "id": "lint-guards",
+      "paths": ["scripts/lint/**", "tests/zones.json"],
+      "layers": ["lint"]
+    },
+    {
+      "id": "dart-lint-guard",
+      "paths": ["scripts/lint/no-double.py"],
+      "layers": ["dart"]
+    },
+    {
       "id": "spec",
       "paths": ["specs/**", "scripts/spec/**"],
-      "layers": ["lint", "derived", "conformance"]
+      "layers": ["lint", "derived", "php", "dart", "conformance"]
     },
     {
       "id": "fixtures",
       "paths": ["fixtures/**"],
-      "layers": ["lint", "derived", "conformance"]
+      "layers": ["lint", "derived", "php", "dart", "conformance"]
+    },
+    {
+      "id": "bridge-lint-tests",
+      "paths": ["conformance/consumers/bridge/tests/**", "conformance/consumers/bridge/check-report.py", "conformance/runner/**", "conformance/oracles/jcs/**"],
+      "layers": ["lint"]
     },
     {
       "id": "conformance",
@@ -39,6 +54,16 @@
       "id": "php-derived",
       "paths": ["packages/*/src/**", "packages/core/modules/*/src/**", "packman.json"],
       "layers": ["derived"]
+    },
+    {
+      "id": "derived-inputs-and-outputs",
+      "paths": ["packages/contracts/resources/spec/**", "packages/contracts-dart/lib/**", "packages/core/database/migrations/**", "packages/core/config/billium.php", "packages/core/resources/modules.json", "docs/contracts/problem-codes.md", "docs/contracts/server-api-v1.md", "conformance/oracles/jcs/**", "conformance/runner/**"],
+      "layers": ["derived"]
+    },
+    {
+      "id": "lint-module-inputs",
+      "paths": ["packages/core/database/migrations/**", "packages/core/resources/modules.json", "packages/core/config/billium.php", "packages/core/src/Enums/Modules/CompatibilityFindingCode.php"],
+      "layers": ["lint"]
     },
     {
       "id": "p9-integration",

@@ -1,11 +1,11 @@
 Git	Путь main	Путь origin/main	Статус
-M	CHANGELOG.md	CHANGELOG.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	README.md	README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	conformance/README.md	conformance/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	conformance/compatibility/PROVENANCE.md	conformance/compatibility/PROVENANCE.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	conformance/compatibility/README.md	conformance/compatibility/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	conformance/http/README.md	conformance/http/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	conformance/oracles/jcs/PROVENANCE.md	conformance/oracles/jcs/PROVENANCE.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
+M	CHANGELOG.md	CHANGELOG.md	Исторический 0.1.0-rc.1 переписан как невыпущенный 0.1.0; старые релизные записи не сохранены поштучно
+M	README.md	README.md	Быстрый старт сокращён до подключения и разработки; подробности перенесены в guides, полная смысловая сверка не завершена
+M	conformance/README.md	conformance/README.md	Перевод и адаптация к новым путям; протокол сравнение lockstep контрольные векторы и golden сохранены, фазовые правила baseline удалены
+M	conformance/compatibility/PROVENANCE.md	conformance/compatibility/PROVENANCE.md	Перевод: commit ревизия source hashes и --pin сохранены
+M	conformance/compatibility/README.md	conformance/compatibility/README.md	Перевод: N/N−1 матрица wire digest ошибки и запрет новых схем в старом кодеке сохранены
+M	conformance/http/README.md	conformance/http/README.md	Перевод: команды тестовые роли golden и границы свидетельств сохранены
+M	conformance/oracles/jcs/PROVENANCE.md	conformance/oracles/jcs/PROVENANCE.md	Перевод: источник hash файлы лицензии независимость оракула и обновление pin сохранены
 A		docs/README.md	Новый документ origin/main; самостоятельной локальной версии нет
 D	docs/acceptance-catalog.md		Историческая фазовая трассировка удалена; тесты сохранены, старый guard удалён
 D	docs/architecture/CODEBASE-MAP.md		Навигация переработана в docs/developer/{architecture,modules,contracts-spec}.md
@@ -30,9 +30,9 @@ A		docs/contracts/examples/payment-execute.json	Новый документ orig
 A		docs/contracts/examples/usage-metric.json	Новый документ origin/main; самостоятельной локальной версии нет
 M	docs/contracts/external-import-v1.md	docs/contracts/external-import-v1.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
 M	docs/contracts/ledger-queries.md	docs/contracts/ledger-queries.md	Переработан в пользовательские сценарии; отсутствующие подробности требуют дальнейшей сверки
-M	docs/contracts/problem-codes.md	docs/contracts/problem-codes.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
+M	docs/contracts/problem-codes.md	docs/contracts/problem-codes.md	Таблица и действия сохранены; предупреждение о генерации восстановлено через генератор в рабочей ветке
 M	docs/contracts/server-api-v1.md	docs/contracts/server-api-v1.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	docs/contracts/usage-policy-versions.md	docs/contracts/usage-policy-versions.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
+M	docs/contracts/usage-policy-versions.md	docs/contracts/usage-policy-versions.md	Сохранены pin атрибуции непрерывность и границы maxRevision; опущены пояснения что лимит не квота и не retention
 A		docs/developer/README.md	Новый документ origin/main; самостоятельной локальной версии нет
 A		docs/developer/architecture.md	Новый документ origin/main; самостоятельной локальной версии нет
 A		docs/developer/ci.md	Новый документ origin/main; самостоятельной локальной версии нет
@@ -76,10 +76,10 @@ D	docs/operations/execution-acceptance.md		Исторический катало
 D	docs/operations/execution-recovery.md		Переработан в docs/operations/execution.md; инструкции actionRef и digest восстановлены в рабочей ветке
 M	docs/operations/execution.md	docs/operations/execution.md	Расширен и включает runbook; инструкции actionRef и digest восстановлены в рабочей ветке
 D	docs/operations/guard-coverage.md		Переработан в docs/developer/guard-coverage.md; детали не являются побайтной копией
-M	docs/operations/integration-readiness.md	docs/operations/integration-readiness.md	Проверены роли источника/цели условия активации классы свидетельств отказ от fallback и unanchored; отдельные детали перенесены в docs/import
+M	docs/operations/integration-readiness.md	docs/operations/integration-readiness.md	Проверены роли условия активации классы свидетельств отказ от fallback и unanchored; детали перенесены в docs/import
 M	docs/operations/module-lifecycle.md	docs/operations/module-lifecycle.md	Состояния допуски blockers refund и безопасный uninstall сохранены; инструкция отключать таблицы заменена актуальной схемой
-M	docs/operations/outbox-feed.md	docs/operations/outbox-feed.md	Доставка bootstrap регистрация сохранены; процедура requeue восстановлена в рабочей ветке после проверки кода
-D	docs/operations/performance.md		Переработан в docs/developer/performance.md; детальная сверка не завершена
+M	docs/operations/outbox-feed.md	docs/operations/outbox-feed.md	Доставка bootstrap регистрация сохранены; процедура requeue восстановлена в рабочей ветке
+D	docs/operations/performance.md		Индексы количественные замеры лимиты тестов и ограничения reconciler перенесены в docs/developer/performance.md
 D	docs/operations/postgresql-deployment.md		Переработан в docs/operations/deployment.md; проверены PgBouncer DDL и RLS
 M	docs/operations/restore.md	docs/operations/restore.md	Режим recovery fencing сырой custody активация rolling upgrade и rollback сохранены
 M	docs/operations/retention.md	docs/operations/retention.md	Правила retention floor owner-only pins unknown dedupe сохранены; дополнен горизонт xmin
@@ -87,49 +87,49 @@ M	docs/operations/security.md	docs/operations/security.md	Проверены а�
 A		docs/operations/server.md	Новый документ origin/main; самостоятельной локальной версии нет
 D	docs/planning.md		Исторический план удалён; проект ещё не утверждён
 D	docs/requirements.md		Все 171 ID перенесены в specs/requirements.json; 63 текста сверены отдельно
-D	docs/sdk-dart.md		Переработан в docs/guide/sdk-dart.md и docs/developer/contracts-spec.md; детальная сверка не завершена
-D	docs/server/auth-context.md		Переработан в docs/operations/server.md и docs/contracts/server-api-v1.md; детальная сверка не завершена
-D	docs/server/compositions.md		Переработан в docs/guide/overview.md и docs/operations/server.md; детальная сверка не завершена
+D	docs/sdk-dart.md		Статус невыделения SDK сохранён в conformance/integration-readiness.json; руководство Dart описывает только контракты
+D	docs/server/auth-context.md		Порты scope авторизация replay usage и приём наблюдений перенесены; требования к изоляции секретов хоста восстановлены в рабочей ветке
+D	docs/server/compositions.md		Состав серверных профилей binding recovery и маршруты перенесены в guide/overview и operations/server; полная смысловая сверка не завершена
 D	docs/server/operations.md		Переработан в docs/operations/server.md; детальная сверка не завершена
-D	docs/source-index/README.md		Удалён генераторный индекс; покрытие ссылками в docs/developer не подтверждено полностью
-D	docs/source-index/billium-collection.md		Удалён генераторный индекс; покрытие ссылками в docs/developer не подтверждено полностью
-D	docs/source-index/billium-contracts.md		Удалён генераторный индекс; покрытие ссылками в docs/developer не подтверждено полностью
-D	docs/source-index/billium-core.md		Удалён генераторный индекс; покрытие ссылками в docs/developer не подтверждено полностью
-D	docs/source-index/billium-documents.md		Удалён генераторный индекс; покрытие ссылками в docs/developer не подтверждено полностью
-D	docs/source-index/billium-execution.md		Удалён генераторный индекс; покрытие ссылками в docs/developer не подтверждено полностью
-D	docs/source-index/billium-ledger.md		Удалён генераторный индекс; покрытие ссылками в docs/developer не подтверждено полностью
-D	docs/source-index/billium-platform.md		Удалён генераторный индекс; покрытие ссылками в docs/developer не подтверждено полностью
-D	docs/source-index/billium-rating.md		Удалён генераторный индекс; покрытие ссылками в docs/developer не подтверждено полностью
-D	docs/source-index/billium-schedule.md		Удалён генераторный индекс; покрытие ссылками в docs/developer не подтверждено полностью
-D	docs/source-index/billium-server.md		Удалён генераторный индекс; покрытие ссылками в docs/developer не подтверждено полностью
-D	docs/source-index/billium-testkit.md		Удалён генераторный индекс; покрытие ссылками в docs/developer не подтверждено полностью
-D	docs/source-index/billium-usage.md		Удалён генераторный индекс; покрытие ссылками в docs/developer не подтверждено полностью
-M	docs/third-party-notices.md	docs/third-party-notices.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	fixtures/README.md	fixtures/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	fixtures/qualification/authenticity/README.md	fixtures/qualification/authenticity/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/contracts-dart/README.md	packages/contracts-dart/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/contracts/CHANGELOG.md	packages/contracts/CHANGELOG.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/contracts/README.md	packages/contracts/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/CHANGELOG.md	packages/core/CHANGELOG.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/README.md	packages/core/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
+D	docs/source-index/README.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет
+D	docs/source-index/billium-collection.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет
+D	docs/source-index/billium-contracts.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет
+D	docs/source-index/billium-core.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет
+D	docs/source-index/billium-documents.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет
+D	docs/source-index/billium-execution.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет
+D	docs/source-index/billium-ledger.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет
+D	docs/source-index/billium-platform.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет
+D	docs/source-index/billium-rating.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет
+D	docs/source-index/billium-schedule.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет
+D	docs/source-index/billium-server.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет
+D	docs/source-index/billium-testkit.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет
+D	docs/source-index/billium-usage.md		Удалён генераторный индекс публичных и внутренних типов; php-api.json покрывает API/SPI, но полного каталога internal нет
+M	docs/third-party-notices.md	docs/third-party-notices.md	Перевод: лицензии исключения зависимостей и supply-chain gate сохранены
+M	fixtures/README.md	fixtures/README.md	Перевод с обновлением структуры; протокол векторов golden поведенческие операции и обязательная аренда тестовой БД сохранены
+M	fixtures/qualification/authenticity/README.md	fixtures/qualification/authenticity/README.md	Перевод: HMAC канонизация сценарии отказа контроль и граница fixture/live сохранены
+M	packages/contracts-dart/README.md	packages/contracts-dart/README.md	Перевод и новая ревизия; потерянные детали decode и numeric scale сохранены в docs/guide/sdk-dart.md
+M	packages/contracts/CHANGELOG.md	packages/contracts/CHANGELOG.md	Старые сведения о невыпущенной базе сведены к единому 0.1.0 changelog; исполнимых инструкций не удалено
+M	packages/contracts/README.md	packages/contracts/README.md	Перевод и новая ревизия; API codec денежные правила генерация и проверки сохранены
+M	packages/core/CHANGELOG.md	packages/core/CHANGELOG.md	Старые сведения о невыпущенной базе сведены к единому 0.1.0 changelog; исполнимых инструкций не удалено
+M	packages/core/README.md	packages/core/README.md	Перевод с дополнительными плагинами и OnlineDdl; transaction boundaries перенесены в docs/developer/locking.md
 D	packages/core/docs/transaction-boundaries.md		Переработан в docs/developer/locking.md; проверены PDO transaction savepoints module transition evidence
-M	packages/core/modules/collection/CHANGELOG.md	packages/core/modules/collection/CHANGELOG.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/modules/collection/README.md	packages/core/modules/collection/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/modules/documents/CHANGELOG.md	packages/core/modules/documents/CHANGELOG.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/modules/documents/README.md	packages/core/modules/documents/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/modules/execution/CHANGELOG.md	packages/core/modules/execution/CHANGELOG.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/modules/execution/README.md	packages/core/modules/execution/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/modules/ledger/CHANGELOG.md	packages/core/modules/ledger/CHANGELOG.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/modules/ledger/README.md	packages/core/modules/ledger/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/modules/platform/CHANGELOG.md	packages/core/modules/platform/CHANGELOG.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/modules/platform/README.md	packages/core/modules/platform/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/modules/rating/CHANGELOG.md	packages/core/modules/rating/CHANGELOG.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/modules/rating/README.md	packages/core/modules/rating/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/modules/schedule/CHANGELOG.md	packages/core/modules/schedule/CHANGELOG.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/modules/schedule/README.md	packages/core/modules/schedule/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/modules/usage/CHANGELOG.md	packages/core/modules/usage/CHANGELOG.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/core/modules/usage/README.md	packages/core/modules/usage/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/server/CHANGELOG.md	packages/server/CHANGELOG.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/server/README.md	packages/server/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/testkit/CHANGELOG.md	packages/testkit/CHANGELOG.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
-M	packages/testkit/README.md	packages/testkit/README.md	Переработан в origin/main; текст отличается, полная смысловая сверка не завершена
+M	packages/core/modules/collection/CHANGELOG.md	packages/core/modules/collection/CHANGELOG.md	Старые сведения о невыпущенной базе сведены к единому 0.1.0 changelog; исполнимых инструкций не удалено
+M	packages/core/modules/collection/README.md	packages/core/modules/collection/README.md	Возможности команды и зависимости сохранены или расширены; ошибочное перечисление публичных категорий исправлено в рабочей ветке
+M	packages/core/modules/documents/CHANGELOG.md	packages/core/modules/documents/CHANGELOG.md	Старые сведения о невыпущенной базе сведены к единому 0.1.0 changelog; исполнимых инструкций не удалено
+M	packages/core/modules/documents/README.md	packages/core/modules/documents/README.md	Возможности команды и зависимости сохранены или расширены; ошибочное перечисление публичных категорий исправлено в рабочей ветке
+M	packages/core/modules/execution/CHANGELOG.md	packages/core/modules/execution/CHANGELOG.md	Старые сведения о невыпущенной базе сведены к единому 0.1.0 changelog; исполнимых инструкций не удалено
+M	packages/core/modules/execution/README.md	packages/core/modules/execution/README.md	Возможности команды и зависимости сохранены или расширены; ошибочное перечисление публичных категорий исправлено в рабочей ветке
+M	packages/core/modules/ledger/CHANGELOG.md	packages/core/modules/ledger/CHANGELOG.md	Старые сведения о невыпущенной базе сведены к единому 0.1.0 changelog; исполнимых инструкций не удалено
+M	packages/core/modules/ledger/README.md	packages/core/modules/ledger/README.md	Возможности команды и зависимости сохранены или расширены; ошибочное перечисление публичных категорий исправлено в рабочей ветке
+M	packages/core/modules/platform/CHANGELOG.md	packages/core/modules/platform/CHANGELOG.md	Старые сведения о невыпущенной базе сведены к единому 0.1.0 changelog; исполнимых инструкций не удалено
+M	packages/core/modules/platform/README.md	packages/core/modules/platform/README.md	Возможности команды и зависимости сохранены или расширены; ошибочное перечисление публичных категорий исправлено в рабочей ветке
+M	packages/core/modules/rating/CHANGELOG.md	packages/core/modules/rating/CHANGELOG.md	Старые сведения о невыпущенной базе сведены к единому 0.1.0 changelog; исполнимых инструкций не удалено
+M	packages/core/modules/rating/README.md	packages/core/modules/rating/README.md	Возможности команды и зависимости сохранены или расширены; ошибочное перечисление публичных категорий исправлено в рабочей ветке
+M	packages/core/modules/schedule/CHANGELOG.md	packages/core/modules/schedule/CHANGELOG.md	Старые сведения о невыпущенной базе сведены к единому 0.1.0 changelog; исполнимых инструкций не удалено
+M	packages/core/modules/schedule/README.md	packages/core/modules/schedule/README.md	Возможности команды и зависимости сохранены или расширены; ошибочное перечисление публичных категорий исправлено в рабочей ветке
+M	packages/core/modules/usage/CHANGELOG.md	packages/core/modules/usage/CHANGELOG.md	Старые сведения о невыпущенной базе сведены к единому 0.1.0 changelog; исполнимых инструкций не удалено
+M	packages/core/modules/usage/README.md	packages/core/modules/usage/README.md	Возможности команды и зависимости сохранены или расширены; ошибочное перечисление публичных категорий исправлено в рабочей ветке
+M	packages/server/CHANGELOG.md	packages/server/CHANGELOG.md	Старые сведения о невыпущенной базе сведены к единому 0.1.0 changelog; исполнимых инструкций не удалено
+M	packages/server/README.md	packages/server/README.md	Перевод со ссылками и командой тестирования; требования состава и readiness сохранены
+M	packages/testkit/CHANGELOG.md	packages/testkit/CHANGELOG.md	Старые сведения о невыпущенной базе сведены к единому 0.1.0 changelog; исполнимых инструкций не удалено
+M	packages/testkit/README.md	packages/testkit/README.md	Гарантии фикстур и границы доказательств сохранены; ограничение совместных прогонов в docs/developer/environment.md

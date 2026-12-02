@@ -71,6 +71,84 @@ class GateSelectorTest(unittest.TestCase):
             LAYERS,
         )
 
+    def test_unmapped_executable_paths_run_every_layer(self) -> None:
+        for path in (
+            "scripts/quality/deployment-profile.py",
+            "scripts/phpstan/src/NoFloatTypeRule.php",
+            "new-package/config.json",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.affected_for(path, "change\n"), LAYERS)
+
+    def test_lint_guards_and_zone_config_select_lint(self) -> None:
+        for path in ("scripts/lint/tests/test_migrations.py", "scripts/lint/migrations.py", "tests/zones.json"):
+            with self.subTest(path=path):
+                self.assertIn("lint", self.affected_for(path, "change\n"))
+        self.assertIn("dart", self.affected_for("scripts/lint/no-double.py", "change\n"))
+
+    def test_php_and_dart_tests_run_for_fixture_and_spec_changes(self) -> None:
+        for path in ("fixtures/qualification/deployment/contracts-only.json", "specs/deployment-profile.schema.json"):
+            with self.subTest(path=path):
+                self.assertEqual(LAYERS, self.affected_for(path, "change\n"))
+
+    def test_bridge_lint_tests_select_lint(self) -> None:
+        layers = self.affected_for("conformance/consumers/bridge/tests/test_check_report.py", "change\n")
+        self.assertIn("lint", layers)
+        self.assertIn("conformance", layers)
+
+    def test_conformance_inputs_select_dependent_checks(self) -> None:
+        for path in ("conformance/runner/run.py", "conformance/oracles/jcs/oracle.py"):
+            with self.subTest(path=path):
+                layers = self.affected_for(path, "change\n")
+                self.assertIn("lint", layers)
+                self.assertIn("derived", layers)
+        self.assertIn("lint", self.affected_for("conformance/consumers/bridge/check-report.py", "change\n"))
+
+    def test_derived_checks_run_for_generated_outputs_and_inputs(self) -> None:
+        for path in (
+            "packages/contracts/resources/spec/2026-10/schemas.json",
+            "packages/contracts-dart/lib/src/generated/spec_data.g.dart",
+            "packages/core/database/migrations/platform/example.php",
+            "packages/core/config/billium.php",
+            "packages/core/resources/modules.json",
+            "docs/contracts/problem-codes.md",
+            "docs/contracts/server-api-v1.md",
+            "conformance/oracles/jcs/oracle.py",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("derived", self.affected_for(path, "change\n"))
+
+    def test_module_inputs_select_lint(self) -> None:
+        for path in (
+            "packages/core/database/migrations/platform/example.php",
+            "packages/core/resources/modules.json",
+            "packages/core/config/billium.php",
+            "packages/core/src/Enums/Modules/CompatibilityFindingCode.php",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("lint", self.affected_for(path, "change\n"))
+
+    def test_mixed_known_and_unknown_path_selects_all_layers(self) -> None:
+        self.assertEqual(self.affected_changes({}, {
+            "packages/contracts-dart/pubspec.yaml": "known\n",
+            "new-package/config.json": "unknown\n",
+        }), LAYERS)
+
+    def test_deleted_and_renamed_paths_are_both_considered(self) -> None:
+        self.assertEqual(self.affected_changes({"new-package/config.json": "data\n"}, {}), LAYERS)
+        # A Git rename can otherwise hide the old non-documentation path.
+        self.assertEqual(self.affected_changes({"new-package/config.json": "data\n"}, {
+            "docs/archive.md": "data\n",
+        }), LAYERS)
+
+    def test_unmapped_markdown_docs_do_not_select_layers(self) -> None:
+        self.assertEqual(self.affected_for("docs/new-guide.md", "# Guide\n"), [])
+        # A documentation file explicitly mapped to a zone still runs that zone.
+        self.assertEqual(
+            self.affected_for("docs/operations/server.md", "# Server\n"),
+            expected_layers(["docs/operations/server.md"]),
+        )
+
     def test_list_steps_names_only_existing_step_functions(self) -> None:
         steps = self.steps()
         self.assertIn("php-pg", steps)
@@ -214,12 +292,19 @@ class GateSelectorTest(unittest.TestCase):
         return [line for line in result.stdout.splitlines() if line]
 
     def affected_for(self, relative: str, suffix: str) -> list[str]:
+        return self.affected_changes({}, {relative: suffix})
+
+    def affected_changes(self, before: dict[str, str], after: dict[str, str]) -> list[str]:
         with tempfile.TemporaryDirectory(prefix="billium-ci-git-") as directory:
             repo = Path(directory) / "repo"
             repo.mkdir()
             subprocess.run([*GIT, "init", "-q"], cwd=repo, env=GIT_ENV, check=True)
             (repo / ".gitkeep").write_text("", encoding="utf-8")
-            subprocess.run([*GIT, "add", ".gitkeep"], cwd=repo, env=GIT_ENV, check=True)
+            for path, content in before.items():
+                target = repo / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+            subprocess.run([*GIT, "add", "-A"], cwd=repo, env=GIT_ENV, check=True)
             subprocess.run(
                 [*GIT, "commit", "--no-verify", "-q", "-m", "base"],
                 cwd=repo,
@@ -235,10 +320,13 @@ class GateSelectorTest(unittest.TestCase):
                 text=True,
             ).stdout.strip()
 
-            target = repo / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(suffix, encoding="utf-8")
-            subprocess.run([*GIT, "add", "--", relative], cwd=repo, env=GIT_ENV, check=True)
+            for path in before:
+                (repo / path).unlink()
+            for path, content in after.items():
+                target = repo / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+            subprocess.run([*GIT, "add", "-A"], cwd=repo, env=GIT_ENV, check=True)
             subprocess.run(
                 [*GIT, "commit", "--no-verify", "-q", "-m", "ci-selector fixture"],
                 cwd=repo,
