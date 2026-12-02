@@ -6,9 +6,11 @@ namespace Billium\Rating\Tests\Unit;
 
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Tests\Support\FixtureArguments;
+use Billium\Rating\Data\Pricing\CommitmentTerms;
 use Billium\Rating\Data\Rating\FrozenRatingInputs;
 use Billium\Rating\Enums\ChargeKind;
 use Billium\Rating\Internal\Canonical\CanonicalJson;
+use Billium\Rating\Internal\Corrections\DeltaCalculator;
 use Billium\Rating\Internal\Pipeline\RatingComputation;
 use Billium\Rating\Internal\RatingConformance;
 use Billium\Rating\Internal\Storage\FrozenInputsCodec;
@@ -125,5 +127,72 @@ final class RatingPipelineDigestTest extends TestCase
         $draft = new RatingComputation(strategies: new StrategyCatalog, taxes: new TaxCalculator)->compute(FrozenInputsCodec::decode(CanonicalJson::encode($data)));
         self::assertSame(['6', '1', '7'], [$draft->netMinor, $draft->taxMinor, $draft->grossMinor]);
         self::assertSame(['1', '0'], array_column($draft->lines, 'taxMinor'));
+    }
+
+    public function test_commitment_tax_rounds_independently_of_ordinary_group_in_either_position(): void
+    {
+        $computation = new RatingComputation(strategies: new StrategyCatalog, taxes: new TaxCalculator);
+        foreach (['component-1' => ['1', '1', '0'], 'component-3' => ['1', '0', '1']] as $component => $lineTaxes) {
+            $inputs = $this->commitmentInputs($component);
+            $draft = $computation->compute($inputs);
+            self::assertSame(['3', '2', '5'], [$draft->netMinor, $draft->taxMinor, $draft->grossMinor]);
+            self::assertSame($lineTaxes, array_column($draft->lines, 'taxMinor'));
+            self::assertSame($draft->ratedDigest, $computation->compute(FrozenInputsCodec::decode(CanonicalJson::encode($inputs)))->ratedDigest);
+
+            $corrected = $computation->compute(inputs: $this->commitmentInputs($component, '0'), predecessorBasisRef: $draft->basisRef, correctionRevision: 1);
+            $delta = DeltaCalculator::delta(
+                lastEffective: ['net' => $draft->netMinor, 'tax' => $draft->taxMinor, 'gross' => $draft->grossMinor],
+                corrected: ['net' => $corrected->netMinor, 'tax' => $corrected->taxMinor, 'gross' => $corrected->grossMinor],
+            );
+            self::assertSame(['net' => '-1', 'tax' => '-1', 'gross' => '-2', 'branch' => 'credit_note'], $delta);
+        }
+    }
+
+    public function test_commitment_refuses_proration(): void
+    {
+        $this->expectException(ProblemException::class);
+        $this->expectExceptionMessage('billium.rating.unsupported_combination');
+        new RatingComputation(strategies: new StrategyCatalog, taxes: new TaxCalculator)->compute(
+            inputs: $this->commitmentInputs('component-1'),
+            proration: ['elapsed' => '1', 'total' => '2'],
+        );
+    }
+
+    private function commitmentInputs(string $commitmentComponent, string $committedQuantity = '100'): FrozenRatingInputs
+    {
+        $data = $this->fixture()['given']['frozenInputs'];
+        $tax = $data['taxes'][0];
+        $tax['mode'] = $tax['snapshot']['mode'] = 'exclusive';
+        $tax['rate'] = $tax['snapshot']['rate'] = '0.5';
+        $tax['snapshot']['noTaxReason'] = null;
+        $data['taxes'][0] = $tax;
+        $tax['snapshotDigest'] = CanonicalJson::digest(FrozenInputsCodec::decode(CanonicalJson::encode($data))->taxes[0]->snapshot);
+        $aggregate = $data['aggregates'][0];
+        $price = $data['prices'][0];
+        $price['strategyId'] = $price['snapshot']['strategyId'] = 'per_unit';
+        $price['snapshot']['terms'] = ['unitPrice' => '0.00006'];
+
+        foreach (['component-1', 'component-2', 'component-3'] as $index => $component) {
+            $lineAggregate = $aggregate;
+            $lineAggregate['componentRef'] = $lineAggregate['snapshot']['window']['group']['componentRef'] = $component;
+            $linePrice = $price;
+            $linePrice['componentRef'] = $component;
+            if ($component === $commitmentComponent) {
+                $terms = new CommitmentTerms(sellerRef: $data['sellerRef'], billingAccountRef: $data['billingAccountRef'],
+                    componentRef: $component, currency: $data['currency'], periodRef: 'october-2026',
+                    minimumMinor: 0, maximumMinor: 100, consumedByAlreadyBilled: true, appliesAt: 'period_final');
+                $lineAggregate['quantity'] = $lineAggregate['snapshot']['quantity'] = $committedQuantity;
+                $linePrice['snapshot']['commitment'] = get_object_vars($terms);
+                $linePrice['alreadyBilledNetMinor'] = '0';
+                $linePrice['commitmentBasisDigest'] = 'sha256:'.str_repeat('a', 64);
+                $linePrice['commitmentScopeDigest'] = RatingComputation::commitmentScope($data['environment'], $terms);
+            }
+            $linePrice['termsDigest'] = $linePrice['snapshot']['termsDigest'] = CanonicalJson::termsDigest(FrozenInputsCodec::price($linePrice['snapshot']));
+            $data['aggregates'][$index] = $lineAggregate;
+            $data['prices'][$index] = $linePrice;
+            $data['taxes'][$index] = $tax;
+        }
+
+        return FrozenInputsCodec::decode(CanonicalJson::encode($data));
     }
 }

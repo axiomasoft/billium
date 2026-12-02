@@ -29,13 +29,15 @@ The full trees contain 2,032 identical files at the same path. An additional 180
 
 ## Independent acceptance decision
 
-**Hold PR #2 in draft.** BC-ENV-38 remains a monetary conformance blocker. Its provenance permits the correction to be reviewed separately from the history reconciliation. Merge clearance requires a reviewed correction and passing regressions on the resulting head.
+**BC-ENV-38 is corrected in PR #2.** The regression below reproduced the original blocker on both histories. The change follows the pre-release fresh-schema policy.
 
 ### Reproducing BC-ENV-38
 
 Start with `given.frozenInputs` from `fixtures/vectors/rating/pipeline/graduated-verified-unit.json`. Keep the quantity of 100. Set the first frozen price and its snapshot to `per_unit` with unit price `0.00006`, and attach the seller/account/component USD period-final commitment with minimum 0, maximum 100 minor and already-billed net 0. Supply the commitment basis digest, derive its scope digest using the fixture environment, and refresh the price terms digest. Set the frozen tax and its snapshot to exclusive at rate `0.5`, clear the no-tax reason and refresh the tax snapshot digest. Decode the frozen inputs and call `RatingComputation::compute`. On PHP 8.6.0 the assertion for net/tax/gross `1/1/2` failed with `1/0/1` on both the archive and PR code. This exercises the computation in memory.
 
-The two pipeline golden inputs contain no commitment. The seven runtime algorithm cases use a zero rate. The 26 focused rounding, pricing, proration and pipeline tests passed with 162 assertions while the normative case failed. Tax groups can include committed and ordinary lines, and the calculator receives the first group member's commitment. A group-wide change conditioned on that member would make the result depend on input order. A separate fix needs a frozen nonzero-rate commitment regression, both permutations of a mixed group, signed correction and residual allocation checks, and preservation of the commitment/proration refusal. Verify the effect on frozen output digests and existing vectors before approving a monetary change. Persistence and evidence resolution were outside this reproduction.
+The two original pipeline golden inputs have no commitment and the seven runtime algorithm cases use a zero rate. The new frozen-input regression fails on the previous PR head. It covers commitment in the first and last component positions, deterministic digest on re-decoding, grouped residuals on ordinary lines, a signed credit-note delta, and rejection of commitment with proration. The original golden quote outputs still pass. The PHP 8.6 rating unit suite passed 69 tests with 234 assertions. On a freshly migrated PostgreSQL 19 database, the new booking and replay test persisted a two-cent obligation and reproduced the rated digest from the stored inputs after changing the host tax rate.
+
+The calculator now isolates each commitment subtotal by component and calculates exclusive tax from its rounded minor-unit value. Ordinary lines continue to share tax rounding and largest-remainder allocation. The independent monetary review verified the grouping, supported entry points and correction sign. An affected draft produced by the pre-fix calculation can report `replay_mismatch` on recomputation. Fresh baselines are in scope. Existing persisted data and historical draft conversion are outside this reconciliation.
 
 ### Evidence from this review
 
