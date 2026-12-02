@@ -35,8 +35,14 @@ PHP и Dart обмениваются сообщениями по именова�
 | Обеспечить платёжное появление | [`occurrence.ensure.v1`](../../specs/versions/0.2.0/schema/occurrence/ensure.v1.json) | `componentRef`, `purpose`, `interval`, `scheduleRevision`; повтор возвращает тот же `billingOccurrenceRef` |
 | Разрешить взыскание | [`collection.authorize.v1`](../../specs/versions/0.2.0/schema/collection/authorize.v1.json) | `obligationRef`, `businessPaymentIntentRef`, `executorBindingRef` |
 
-Каждая команда также содержит `commandKey`, `installationRef`, `environment` и `sellerRef`. Если после подтверждённого
-возврата распределённая сумма превышает доступный остаток платежа, ledger устанавливает `reallocation_required`.
+Каждая команда также содержит `commandKey`, `installationRef`, `environment` и `sellerRef`. Ledger берёт накопленную сумму возвратов из `refundedTotal` новой применённой ревизии операции `charge`.
+Дочерняя операция `refund` фиксирует детали возврата отдельно. Если распределено больше, чем
+`captured_minor − refunded_minor` у применённой ревизии, ledger устанавливает `reallocation_required`.
+[Проверка повтора и одновременной доставки обеих операций](../../packages/core/modules/ledger/tests/Concurrency/RefundBaseTest.php)
+
+Если фактически возвращено больше, чем получено, ledger сохраняет
+наблюдение и устанавливает финансовое удержание. Применённые суммы остаются на последней согласованной ревизии.
+[Проверка over-refund](../../packages/core/modules/ledger/tests/Feature/PaymentProjectionQueryTest.php)
 Команда [`allocation.reallocate.v1`](../../specs/versions/0.2.0/schema/allocation/reallocate.v1.json) отменяет
 распределения в обратном порядке целиком, пока не устранит превышение; неизрасходованный остаток последнего
 отменённого распределения размещается снова. Режим `credit_note` создаёт кредит-ноты на открывшиеся суммы в той же

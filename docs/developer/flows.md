@@ -75,8 +75,7 @@ flowchart LR
     R -->|поздний факт| C[коррекция: связанное обязательство или кредит-нот]
 ```
 
-- Факт идентифицируется `(seller, source, factId, revision)`; дубликат с тем же digest — `duplicate`, с другим —
-  `conflict`.
+- Ключ записи факта включает продавца, окружение, источник, `factId` и ревизию. При повторе принятого факта с тем же digest `submitUsageFact` (v2) возвращает сохранённую квитанцию, а при другом digest сообщает `billium.idempotency.conflict`. У `acceptUsageFact` (v1) этим случаям соответствуют результаты `duplicate` и `conflict`. [Проверки приёма факта](../../packages/core/modules/usage/tests/Feature/UsageAdmissionTest.php)
 - Для тарификации по потреблению нужен финальный агрегат. Другими входами служат согласованное хостом количество или фиксированные условия периода. Если `RatingPreparer::prepare` возвращает `RatingHold`, проводку отложите до устранения указанной причины. [Контракт подготовки](../../packages/core/modules/rating/src/Contracts/RatingPreparer.php)
 - `billium_rating_booking` вставляется один раз на базу, поэтому повтор не создаёт второго обязательства.
 

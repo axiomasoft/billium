@@ -118,6 +118,36 @@ class GateSelectorTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIn("derived", self.affected_for(path, "change\n"))
 
+    def test_lint_consumers_select_their_source_inputs(self) -> None:
+        for path in (
+            "docs/contracts/billium-contracts-v1.md", "docs/contracts/problem-codes.md",
+            "docs/developer/data-model.md", "docs/developer/modules.md",
+            "packages/core/modules/platform/src/Internal/Migration/DatabaseAuthorityRouter.php",
+            "packages/core/tests/Arch/ImportBoundaryTest.php", "conformance/import/run.py",
+            "conformance/reports/import-php-all.json",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("lint", self.affected_for(path, "change\n"))
+
+    def test_php_checks_read_testkit_http_bootstrap_and_collection_runbook(self) -> None:
+        for path in (
+            "packages/testkit/src/Oracles/Example.php", "conformance/http/bootstrap.php",
+            "docs/operations/collection.md", "conformance/consumers/bridge/check-report.py",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("php", self.affected_for(path, "change\n"))
+
+    def test_pint_selects_php_for_conformance_sources(self) -> None:
+        for path in ("conformance/clients/php/src/ConformanceClient.php", "conformance/http/LoopbackHost.php"):
+            with self.subTest(path=path):
+                self.assertEqual(["php", "conformance"], self.affected_for(path, "change\n"))
+
+    def test_dependency_changes_select_every_job_using_composer_setup(self) -> None:
+        self.assertEqual(LAYERS, self.affected_for("composer.lock", "change\n"))
+
+    def test_document_names_are_read_verbatim(self) -> None:
+        self.assertEqual([], self.affected_for("docs/новый\nраздел.md", "change\n"))
+
     def test_module_inputs_select_lint(self) -> None:
         for path in (
             "packages/core/database/migrations/platform/example.php",

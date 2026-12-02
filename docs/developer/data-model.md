@@ -153,7 +153,9 @@ Ledger регистрирует пять ключей `billium.snapshot_sources`
 | `300001` — потоки, метрики и неизменяемые нормализованные факты | `billium_usage_stream`, `billium_usage_metric`, `billium_usage_fact` |
 | `300002` — финальность, политики агрегации, головы источников, снимки агрегатов, участники и события | `billium_usage_source_finality_contract`, `billium_usage_aggregation_policy`, `billium_usage_source_head`, `billium_usage_source_completeness`, `billium_usage_aggregate_series_head`, `billium_usage_aggregate_snapshot`, `billium_usage_aggregate_member`, `billium_usage_aggregate_distinct_member`, `billium_usage_aggregate_reproducibility_event`, `billium_usage_aggregate_event` |
 
-Идентичность факта — `(seller, source, factId, revision)`; коррекция — та же идентичность с большей ревизией.
+Первичный ключ записи факта включает `seller_ref`, `environment`, `source`, `fact_id` и `revision`.
+Цепочка начинается с ревизии 1. Коррекция ссылается на предыдущую ревизию и её digest, увеличивает номер
+ревизии на единицу и сохраняет метрику, атрибуцию, интервал и группировку. [Проверки цепочки](../../packages/core/modules/usage/tests/Feature/UsageAdmissionTest.php)
 Для финальности каждый обязательный источник должен полностью покрывать окно, а его watermark должен достигнуть
 конца окна плюс grace из контракта финальности.
 

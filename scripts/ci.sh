@@ -289,22 +289,28 @@ list_layers() {
 }
 
 affected_layers() {
-    local range="$1" zones changed
+    local range="$1"
     need_tool python3
     need_path tests/zones.json
-    changed="$(git -c safe.directory='*' diff --name-only --no-renames "$range")"
-    ZONES_CHANGED="$changed" python3 - <<'PY'
+    python3 - "$range" <<'PY'
 import fnmatch
 import json
 import os
+import subprocess
+import sys
 
 with open("tests/zones.json", encoding="utf-8") as handle:
     zones = json.load(handle)["zones"]
 
-changed = [line for line in os.environ["ZONES_CHANGED"].splitlines() if line]
+changed = subprocess.check_output([
+    "git", "-c", "safe.directory=*", "diff", "--name-only", "--no-renames", "-z", sys.argv[1], "--",
+])
 order = ["lint", "derived", "php", "dart", "conformance"]
 hit = set()
-for path in changed:
+for raw_path in changed.split(b"\0"):
+    if not raw_path:
+        continue
+    path = os.fsdecode(raw_path)
     matches = [zone for zone in zones if any(fnmatch.fnmatch(path, pattern) for pattern in zone["paths"])]
     if matches:
         for zone in matches:
