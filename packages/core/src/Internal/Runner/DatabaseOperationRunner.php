@@ -158,6 +158,8 @@ final class DatabaseOperationRunner implements OperationRunner
                 $this->current = null;
                 $this->rollBackAll();
                 if ($attempt < $this->maxAttempts && self::retryable($failure)) {
+                    self::backOff($failure, $attempt);
+
                     continue;
                 }
 
@@ -229,6 +231,18 @@ final class DatabaseOperationRunner implements OperationRunner
     {
         if ($this->connection->transactionLevel() > 0) {
             $this->connection->rollBack(0);
+        }
+    }
+
+    /**
+     * Serialization failures and deadlocks retried at once tend to collide again with the same contender; a short
+     * jittered pause (5-25 ms, times the attempt) spreads them. A changed lock plan is deterministic and retries at once.
+     * No transaction is open here, so the pause holds no lock and does not count against the next root deadline.
+     */
+    private static function backOff(Throwable $failure, int $attempt): void
+    {
+        if (! $failure instanceof LockPlanChanged) {
+            usleep(random_int(5_000, 25_000) * $attempt);
         }
     }
 
