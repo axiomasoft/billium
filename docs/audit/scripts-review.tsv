@@ -1,0 +1,61 @@
+status	path	assessment	scope
+A	.github/actionlint.yaml	New actionlint exception for self-repository uses syntax; no local counterpart; remote action syntax not independently verified.	new file reviewed; no runtime proof
+A	.github/actions/setup/action.yml	New shared native setup replaces Docker toolchain per CI job, including Packman clone, PHP, optional Python, Dart and PostgreSQL. Dependency/toolchain differences remain runtime risk.	new file reviewed; no runtime proof
+M	.github/workflows/ci.yml	Former workflow ran all layers for every change. Imported workflow routes jobs by affected paths; known missing path mappings were corrected in this PR. Other dependency omissions remain possible; full hosted run required.	comparison reviewed; routing fixes proposed
+M	scripts/bench/billing.py	Removed historical report metadata; query-plan checks retained in reviewed diff.	diff reviewed; no runtime proof
+M	scripts/ci.sh	Existing layers split into steps, with test sharding and separate reports; original P3/P5 guard and source-index validation removed with historical artifacts. Unknown-path fallback added in this PR.	diff reviewed; full runtime suite pending
+A	scripts/ci/merge-coverage.php	New merges serialized shard coverage to Clover/HTML; no previous counterpart; requires installed vendor and compatible PHP runtime.	new file reviewed; no runtime proof
+A	scripts/ci/select-jobs.py	New selects jobs and shard matrix from affected layers; earlier zero-layer path bypass is addressed by fallback in ci.sh; remaining selection depends on zone coverage.	new file reviewed; full runtime suite pending
+A	scripts/ci/test-report.py	New report summarizer reads JUnit test cases and errors when no reports exist; no previous counterpart.	new file reviewed; no runtime proof
+M	scripts/ci/tests/test_gate.py	Adds selector and scheduled-step tests; prior no-build/workflow gate checks retained.	diff reviewed; no runtime proof
+D	scripts/docs/source-index.py	Deleted generated code-source index tool; historical index docs also removed, maintenance traceability affected.	diff reviewed; no runtime proof
+M	scripts/drills/billing-restore.sh	Removed scenario identifiers from report; drill commands unchanged in diff.	diff reviewed; no runtime proof
+M	scripts/drills/billing-upgrade.sh	Removed scenario identifiers from report; drill commands unchanged in diff.	diff reviewed; no runtime proof
+M	scripts/drills/integration-migration.sh	PHP 8.6 and manifest path update; diagnostic string lost gate end number; validation condition retained.	diff reviewed; no runtime proof
+M	scripts/drills/server-restore.sh	PHP 8.6 and spec lock path update; no lost check identified in diff.	diff reviewed; no runtime proof
+M	scripts/import/billium-import.php	Only header comment differs.	diff reviewed; no runtime proof
+D	scripts/lint/acceptance-groups.py	Deleted P3/P5 static requirement-to-group traceability guard; old acceptance catalog removed.	diff reviewed; no runtime proof
+M	scripts/lint/migrations.py	Only header comment differs.	diff reviewed; no runtime proof
+M	scripts/lint/no-double.py	Only header comment differs.	diff reviewed; no runtime proof
+M	scripts/lint/test-discovery.py	Historical identifier removed; empty-filter guard retained.	diff reviewed; no runtime proof
+D	scripts/lint/tests/test_acceptance_groups.py	Tests removed together with deleted guard.	diff reviewed; no runtime proof
+M	scripts/lint/tests/test_migrations.py	Test now loops all baseline migrations; test fixture migration names updated.	diff reviewed; no runtime proof
+M	scripts/lint/tests/test_product_identities.py	Fixture path updated to specs/modules.json.	diff reviewed; no runtime proof
+M	scripts/lint/tests/test_test_discovery.py	Only header comment differs.	diff reviewed; no runtime proof
+M	scripts/phpstan/src/NoFloatTypeRule.php	Only comment differs; float ban retained.	diff reviewed; no runtime proof
+M	scripts/quality/deployment-profile.py	Schema path updated; validator remains.	diff reviewed; no runtime proof
+M	scripts/quality/release-candidate.sh	Removes old acceptance catalog existence guard; empty discovery guard remains; evidence schema field renamed.	diff reviewed; no runtime proof
+M	scripts/quality/release-supply-chain.sh	Readiness file path changed; source paths and report historical identifier updated.	diff reviewed; no runtime proof
+M	scripts/smoke/profile-matrix.sh	Only historical comment differs.	diff reviewed; no runtime proof
+M	scripts/smoke/server-consumers.sh	PHP executable override renamed for 8.6 and comments adjusted.	diff reviewed; no runtime proof
+M	scripts/spec/build-codes-index.py	Document generator filters historical planning identifiers and resolves version paths; current rule/requirement basis preserved.	diff reviewed; no runtime proof
+M	scripts/spec/build-currencies.py	Input XML path updated and comment cleaned.	diff reviewed; no runtime proof
+M	scripts/spec/build-golden.py	Maps version directory to wire revision; revision filtering retained.	diff reviewed; no runtime proof
+M	scripts/spec/build-lock.py	Maps version directory to wire revision and default path changed.	diff reviewed; no runtime proof
+M	scripts/spec/build-rules.py	Default path and descriptive errors updated; no lost guard in diff.	diff reviewed; no runtime proof
+M	scripts/spec/check-import-contract.py	Moves paths and maps wire revision; isolation checks retained.	diff reviewed; no runtime proof
+M	scripts/spec/check-import-fixtures.py	Historical marker wording removed; product isolation checks retained.	diff reviewed; no runtime proof
+M	scripts/spec/check-integration-readiness.py	Artifact paths and textual labels updated; checks retained in reviewed diff.	diff reviewed; no runtime proof
+M	scripts/spec/check-module-compatibility.py	Resolve old wire revision paths using version index; document existence requirements strengthened.	diff reviewed; no runtime proof
+M	scripts/spec/check-server-api.py	Paths moved; published problem table now omits billium.reference.unknown as access denial; check runtime behavior separately.	diff reviewed; no runtime proof
+M	scripts/spec/export-dart.py	Version-index lookup replaces physical revision paths; generated header comments updated.	diff reviewed; no runtime proof
+M	scripts/spec/export-modules.py	Registry and schema paths updated; export validation retained.	diff reviewed; no runtime proof
+M	scripts/spec/export-php.py	Version-index lookup replaces physical revision paths; generated header comments updated.	diff reviewed; no runtime proof
+M	scripts/spec/export_common.py	Adds wire revision resolution and normalizes schema URNs for pinned catalog digest; semantic correctness depends on pin consistency tests.	diff reviewed; no runtime proof
+M	scripts/spec/identities.py	Paths migrated and wire revision mapping added; registry semantics retained in diff.	diff reviewed; no runtime proof
+M	scripts/spec/lint-vectors.py	Version-index mapping replaces directory name; closed-schema unknown-field check retained.	diff reviewed; no runtime proof
+M	scripts/spec/lint.py	Switches requirements source from markdown to JSON registry, preserving source and requirement lookup; path and error docs updated.	diff reviewed; no runtime proof
+A	scripts/spec/spec_versions.py	New maps physical version paths to wire revisions and validates index, duplicate revisions and lock identity.	new file reviewed; spec unit tests pass
+M	scripts/spec/tests/test_check_module_compatibility.py	Existing tests retained; adds module disable-policy schema and revision-index reference resolution tests.	diff reviewed; spec unit tests pass
+A	scripts/spec/tests/test_deployment_profile_schema.py	New tests check deployment schema/CLI consistency for existing profiles and invalid examples.	new file reviewed; spec unit tests pass
+M	scripts/spec/tests/test_event_catalogs.py	New test compares published catalog across revisions; existing tests preserved in reviewed diff.	diff reviewed; no runtime proof
+M	scripts/spec/tests/test_export_dart.py	Spec revision and temporary copy paths updated.	diff reviewed; no runtime proof
+M	scripts/spec/tests/test_export_php.py	Spec revision and temporary copy paths updated.	diff reviewed; no runtime proof
+M	scripts/spec/tests/test_import_contract.py	Fixture and schema paths updated; tests retained.	diff reviewed; no runtime proof
+M	scripts/spec/tests/test_integration_readiness.py	Fixture paths updated; tests retained.	diff reviewed; no runtime proof
+M	scripts/spec/tests/test_lint_vectors.py	Revision path updated.	diff reviewed; no runtime proof
+M	scripts/spec/tests/test_spec_tools.py	Revision and temporary path adjusted; out.unlink added for rebuild.	diff reviewed; no runtime proof
+A	scripts/spec/tests/test_spec_versions.py	New tests check version index, alternate root and conflicting wire revision.	new file reviewed; spec unit tests pass
+M	scripts/spec/type-map.py	Documentation and map path updated.	diff reviewed; no runtime proof
+M	scripts/test/consumer-contract.sh	PHP executable updated to 8.6 with PHP 8 range check.	diff reviewed; no runtime proof
+M	scripts/test/server-http.sh	PHP executable updated to 8.6 with PHP 8 range check.	diff reviewed; no runtime proof

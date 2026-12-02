@@ -15,7 +15,7 @@
 
 ## Устройство
 
-- `src/Contracts`, `src/Data` — публичная поверхность; другие модули импортируют только их.
+- Публичные типы и точки расширения отмечены `#[Api]` и `#[Spi]`; они могут находиться в `src/Contracts`, `src/Data`, `src/Enums`, `src/Events`, `src/Exceptions` и `src/Laravel`.
 - `src/Internal` — реализация; из других модулей не импортируется (проверяет `packages/core/tests/Arch/ModuleBoundariesTest.php`).
 - `src/Laravel` — сервис-провайдер и объявление возможностей; ядро подключает модуль через `Billium\Core\Plugins`.
 - Миграции: `packages/core/database/migrations/ledger/` (сырой SQL в PHP-миграциях, только вперёд).

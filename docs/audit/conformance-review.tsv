@@ -1,0 +1,52 @@
+status	path	finding
+M	conformance/README.md	Перевод и новая навигация; основные условия прохождения conformance сохранены.
+M	conformance/adapters/php/bin/with-database-lease.php	Изменён только комментарий; удержание lease до запуска конформанс раннера сохранено.
+M	conformance/adapters/php/src/LedgerAdapter.php	Изменён только комментарий; очистка ограничена таблицами Billium.
+M	conformance/adapters/php/src/P4RuntimeAdapter.php	Изменён только комментарий; диспетчеризация и привязка handlers сохранены.
+M	conformance/clients/dart/bin/client.dart	Изменён только комментарий или описание; код, guards и поведение не менялись.
+M	conformance/clients/dart/lib/billium_client_conformance.dart	Изменён только комментарий или описание; код, guards и поведение не менялись.
+M	conformance/clients/dart/lib/src/conformance_client.dart	Изменён только комментарий или описание; код, guards и поведение не менялись.
+M	conformance/clients/dart/pubspec.yaml	Изменено описание тестового клиента, ограничения зависимостей без изменений.
+M	conformance/clients/php/bin/client.php	Изменён только комментарий или описание; код, guards и поведение не менялись.
+M	conformance/clients/php/composer.json	Требование PHP обновлено до ^8.6.
+M	conformance/clients/php/src/ConformanceClient.php	Изменён только комментарий или описание; код, guards и поведение не менялись.
+M	conformance/clients/php/src/PreparedCommand.php	Изменён только комментарий или описание; код, guards и поведение не менялись.
+M	conformance/compatibility/PROVENANCE.md	Перевод и обновление путей; pin архивов следует проверять по самим файлам.
+M	conformance/compatibility/README.md	Перевод описания N/N−1, сценарии и запрет unknown fields сохранены.
+M	conformance/compatibility/run.py	PHP84_BIN заменён на PHP86_BIN; новый стек PHP 8.6, логика матрицы сохранена.
+M	conformance/consumers/bridge/BridgeHost.php	Константа NAMESPACE переименована в DEFAULT_NAMESPACE, значение source-a и маршрутизация seller сохранены.
+M	conformance/consumers/bridge/BridgeReferenceAdapter.php	Путь revision.lock изменён на specs/versions/0.1.0; исходный 2026-10 файл перемещён.
+M	conformance/consumers/bridge/BridgeScenarioActions.php	Замена имени константы source-a в шести местах; значения и сценарии не меняются.
+M	conformance/consumers/bridge/check-report.py	Изменены docstring и комментарий; проверки evidence и external-ready сохранены.
+M	conformance/consumers/bridge/host.php	Добавлена последовательная подача contenders до server_tx_open barrier; сценарий остаётся конкурентным после синхронизации, требуется прогон PG/HTTP.
+M	conformance/consumers/bridge/protocol.py	Путь spec перенесён, константа запрещённых имён переименована; тот же список и проверка сохранены.
+M	conformance/consumers/bridge/run.py	PHP86_BIN вместо PHP84_BIN; отказ bundled adapter для external-runtime сохранён.
+M	conformance/http/LoopbackHost.php	DEFAULT_NAMESPACE заменяет прежнюю константу; worker lease теперь 1 минута для AcceptedThenTimeout вместо 1 секунды; recovery timing требует runtime проверки.
+M	conformance/http/README.md	Документация переведена и переработана; оценка полного покрытия сценариев не заменяет runtime тест.
+M	conformance/http/run.py	Путь spec перенесён и PHP86_BIN заменяет PHP84_BIN; прочая логика и проверки сценариев без изменений.
+M	conformance/http/test_runner.py	Изменён только docstring negative controls.
+M	conformance/http/transport.py	Изменён только docstring; модель upstream checkpoint сохранена.
+A	conformance/import/migration-drill-manifest.json	Побайтный перенос artifacts/migration-drill-manifest.json (R100).
+M	conformance/import/php_behavior.php	В комментарии PostgreSQL 16 заменён на 19; код сценариев не изменён.
+M	conformance/import/run.py	Индекс текущей ревизии заменяет выбор последней папки; PHP86_BIN и wire revision в отчёте; Dart writer по-прежнему запрещён.
+A	conformance/integration-readiness.json	Перенос artifacts/integration-readiness.json с 96% сходства; ссылки и evidence требуют отдельного сверочного аудита.
+M	conformance/oracles/jcs/PROVENANCE.md	Перевод; hash и pin upstream JCS сохранены, реализация oracle не изменялась.
+M	conformance/runner/run.py	Текущая версия читается из specs/versions/index.json вместо сортировки каталогов; guards и сравнение результатов сохранены.
+M	conformance/tests/test_runner.py	Тестовый spec перенесён; fixture добавляет index.json для новой логики выбора текущей версии.
+M	packages/contracts-dart/README.md	Перевод и обновление путей; runtime код не меняется.
+M	packages/contracts-dart/lib/billium_contracts.dart	Изменён только комментарий или описание; код, guards и поведение не менялись.
+M	packages/contracts-dart/lib/src/codec.dart	Изменён только комментарий или описание; код, guards и поведение не менялись.
+M	packages/contracts-dart/lib/src/generated/currencies.g.dart	Только комментарии и путь генерации; таблица валют не изменена.
+M	packages/contracts-dart/lib/src/generated/envelopes.g.dart	Только путь генерации в комментарии; классы envelopes не изменены.
+M	packages/contracts-dart/lib/src/generated/problem_codes.g.dart	Только комментарии и путь генерации; таблица кодов не изменена.
+M	packages/contracts-dart/lib/src/generated/spec_data.g.dart	Изменены hash 2026-12 и schema event/catalog: допустимый payloadSchemaRef теперь 2026-10; прочие schema JSON при структурном сравнении совпали.
+M	packages/contracts-dart/lib/src/jcs.dart	Изменён только комментарий или описание; код, guards и поведение не менялись.
+M	packages/contracts-dart/lib/src/money.dart	Изменён только комментарий или описание; код, guards и поведение не менялись.
+M	packages/contracts-dart/pubspec.yaml	Версия пакета изменена 0.0.0→0.1.0, spec_rev не изменён.
+M	packages/contracts-dart/test/contract_shape_test.dart	Вместо папок wire-ревизий читается mapping versions из index.json; добавлена проверка supportedSpecRevisions.
+M	packages/contracts-dart/test/event_feed_codec_test.dart	Удалена проверка отказа каталога 2026-10 текущим codec; оба codec теперь должны принимать каталог, согласовано с изменённой схемой. Изменение поведения, не только названия.
+M	packages/contracts-dart/test/identities_test.dart	Обновлены пути snapshots и type-map; проверки сохранены.
+M	packages/contracts-dart/test/jcs_test.dart	Изменено имя теста, тело и assertions сохранены.
+M	packages/contracts-dart/test/ledger_additions_test.dart	Изменено имя тестов, векторы и assertions сохранены.
+M	packages/contracts-dart/test/ledger_read_shapes_test.dart	Изменено имя тестов, векторы и assertions сохранены.
+A	packages/contracts-dart/test/published_examples_test.dart	Добавлен тест, что опубликованные JSON-примеры существуют и проверяются codec и digest.

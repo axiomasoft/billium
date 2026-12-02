@@ -36,6 +36,18 @@ it('runs the independent effect, repair, certified no-effect and feed vectors wh
     }
 });
 
+it('decodes the v2 event catalog with the 2026-10 revision', function (): void {
+    $path = dirname(__DIR__, 4).'/fixtures/vectors/event/v2/catalog-valid.json';
+    $vector = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+    $json = $vector['script'][0]['args']['json_text'];
+    $codec = Codec::forRevision('2026-10');
+    $value = $codec->decode($json);
+
+    expect($value->schema)->toBe($vector['expect'][0]['ok']['schema']);
+    expect($codec->digestOf($value))->toBe($vector['expect'][0]['ok']['digest']);
+    expect($codec->encode($value))->toBe($codec->canonicalize($json));
+});
+
 it('rejects v2 in a pinned old client and preserves the old canonical digest bytes', function (): void {
     $root = dirname(__DIR__, 4).'/fixtures/vectors/';
     $new = json_decode((string) file_get_contents($root.'event/v2/valid.json'), true, 512, JSON_THROW_ON_ERROR)['script'][0]['args']['json_text'];

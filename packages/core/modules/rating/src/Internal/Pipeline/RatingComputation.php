@@ -95,7 +95,7 @@ final readonly class RatingComputation implements RatingQuoter
             }
             $last = $aggregate->componentRef;
             $commitment = $snapshot->commitment;
-            if ($commitment !== null && $tax->mode === 'inclusive') {
+            if ($commitment !== null && ($tax->mode === 'inclusive' || $proration !== null)) {
                 self::refuse('unsupported_combination');
             }
             if ($commitment !== null && ($commitment->billingAccountRef !== $inputs->billingAccountRef || $commitment->componentRef !== $aggregate->componentRef
@@ -122,7 +122,8 @@ final readonly class RatingComputation implements RatingQuoter
                     steps: $result->steps, resultDigest: CanonicalJson::digest([$result, $proration, $minor]));
             }
             $priced[$i] = $result;
-            $group = CanonicalJson::digest([$tax->jurisdiction, $tax->taxCode, $tax->mode, $tax->rate, $tax->snapshot->noTaxReason,
+            // BC-ENV-38 rounds each commitment subtotal and its tax independently.
+            $group = CanonicalJson::digest([$commitment?->componentRef, $tax->jurisdiction, $tax->taxCode, $tax->mode, $tax->rate, $tax->snapshot->noTaxReason,
                 $snapshot->roundingMode, $snapshot->roundingPolicyVersion, $snapshot->roundingStage]);
             $key = 'line:'.str_pad((string) ($i + 1), 3, '0', STR_PAD_LEFT);
             $groups[$group][$key] = match ($snapshot->roundingStage) {

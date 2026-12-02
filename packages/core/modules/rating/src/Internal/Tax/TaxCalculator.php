@@ -40,8 +40,13 @@ final class TaxCalculator
         if ($mode !== 'none_declared' && $noTaxReason !== null) {
             throw new ProblemException(ProblemCode::ValidationInvalid, 'billium.rating.terms_invalid');
         }
-        if ($mode === 'inclusive' && $commitment !== null) {
-            throw new ProblemException(ProblemCode::ValidationInvalid, 'billium.rating.unsupported_combination: commitment and inclusive tax');
+        if ($commitment !== null) {
+            if ($mode === 'inclusive') {
+                throw new ProblemException(ProblemCode::ValidationInvalid, 'billium.rating.unsupported_combination: commitment and inclusive tax');
+            }
+            if ($proration !== null || count($amounts) !== 1) {
+                throw new ProblemException(ProblemCode::ValidationInvalid, 'billium.rating.unsupported_combination: commitment requires a single unprorated subtotal');
+            }
         }
         $sign = 0;
         foreach ($amounts as $amount) {
@@ -55,7 +60,7 @@ final class TaxCalculator
             return $this->inclusive($amounts, $r, $exp, $rounding, $sign < 0, $proration);
         }
 
-        return $this->exclusive($amounts, $r, $exp, $rounding, $sign < 0, $proration);
+        return $this->exclusive($amounts, $r, $exp, $rounding, $sign < 0, $proration, $commitment !== null);
     }
 
     /** @param array<string, string> $amounts
@@ -76,14 +81,15 @@ final class TaxCalculator
      * @param  array{elapsed: string, total: string}|null  $proration
      * @return array<string, array{net:string, tax:string, gross:string, residual:string}>
      */
-    private function exclusive(array $amounts, Dec $rate, int $exp, string $mode, bool $negative, ?array $proration): array
+    private function exclusive(array $amounts, Dec $rate, int $exp, string $mode, bool $negative, ?array $proration, bool $roundSubtotal): array
     {
         $net = $taxes = [];
         $scale = 0;
         foreach ($amounts as $key => $amount) {
             $value = Dec::parse($amount);
             $net[$key] = $this->minor(value: $value, exp: $exp, mode: $mode, proration: $proration);
-            $taxes[$key] = $value->mul($rate);
+            $taxBase = $roundSubtotal ? Dec::ofUnscaled($net[$key], $exp) : $value;
+            $taxes[$key] = $taxBase->mul($rate);
             $scale = max($scale, $taxes[$key]->scale);
         }
         $elapsed = RatingRows::decimal($proration['elapsed'] ?? '1');

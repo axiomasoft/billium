@@ -45,6 +45,10 @@
 
 За обмен отвечает [контракт получателя](../../packages/core/modules/platform/src/Contracts/Accounting/AccountingConsumer.php).
 
+Встроенный `AccountingFactMapper::toFinBridge()` удаляет из верхнего уровня метаданных заданные поля счетов и проводок,
+в том числе `debitAccount`, `creditAccount` и `journalLines`. Фильтр сопоставляет точные имена с учётом регистра и не
+обрабатывает вложенные поля. Выбор счетов остаётся за получателем.
+
 1. `acknowledgeDelivery()` подтверждает доставку пары `sourceFactRef` и `deliveryAttemptRef`. У одного факта может быть несколько доставок.
 2. `apply()` применяет экономический эффект по `sourceFactRef`. Повтор возвращает квитанцию с `replayed = true`. Если бухгалтерская система временно недоступна, обработчик может вернуться к доставке после фиксации платежа в Billium.
 
