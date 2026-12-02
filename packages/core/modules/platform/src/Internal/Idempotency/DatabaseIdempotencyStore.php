@@ -11,6 +11,7 @@ use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
 use Billium\Platform\Contracts\Idempotency\FinancialIdempotencyStore;
 use Billium\Platform\Data\Idempotency\IdempotencyClaim;
+use Billium\Platform\Internal\Database\TransactionLockTimeout;
 use Billium\Platform\Internal\Installation\Rows;
 use Illuminate\Database\Connection;
 use Illuminate\Database\QueryException;
@@ -48,7 +49,7 @@ final readonly class DatabaseIdempotencyStore implements FinancialIdempotencySto
     {
         $this->assertRootTransaction();
         $scopeJson = $scope === null ? null : json_encode($scope, JSON_THROW_ON_ERROR);
-        $this->connection->statement("SET LOCAL lock_timeout = '{$this->lockTimeoutMs}ms'");
+        $previousLockTimeout = TransactionLockTimeout::bound($this->connection, $this->lockTimeoutMs);
         try {
             $inserted = $this->connection->selectOne(<<<'SQL'
                 INSERT INTO public.billium_idempotency_receipt (environment, seller_ref, command_kind, command_key, digest, outcome, financial_scope, input_digest, original_execution_binding_ref)
@@ -63,7 +64,7 @@ final readonly class DatabaseIdempotencyStore implements FinancialIdempotencySto
 
             throw $exception;
         }
-        $this->connection->statement('SET LOCAL lock_timeout = 0');
+        TransactionLockTimeout::restore($this->connection, $previousLockTimeout);
         if (is_object($inserted)) {
             return IdempotencyClaim::claimed(Rows::int(Rows::field($inserted, 'id')));
         }
