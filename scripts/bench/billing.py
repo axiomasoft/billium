@@ -488,7 +488,10 @@ def build_sql_script(rows_per_seller: int, specs: list[dict[str, Any]]) -> str:
             "occurred_at, digest, payload, contract_revision, owner_module_id, source_scope) "
             f"SELECT 'bench-evt-{seller}-' || n, '{seller}', 'test', 'obligation.created.v1', 'billium.event.v1', "
             f"'obligation-{seller}-' || n, 1, now(), 'sha256:' || repeat('b', 64), '{{}}'::jsonb, "
-            f"'events-2026-10-v1', 'ledger', '{scope}' "
+            # Events spread over four feed incarnations, so a scope page filters on a selective scope as
+            # it does with several partitions in production.
+            f"'events-2026-10-v1', 'ledger', replace('{scope}', '\"incarnation\":\"1\"', "
+            "'\"incarnation\":\"' || (n % 4 + 1) || '\"') "
             f"FROM generate_series(1, {rows_per_seller}) n "
             "ON CONFLICT DO NOTHING;"
         )
@@ -496,9 +499,13 @@ def build_sql_script(rows_per_seller: int, specs: list[dict[str, Any]]) -> str:
             "INSERT INTO public.billium_outbox_delivery "
             "(event_id, destination_ref, status, available_at, delivered_at) "
             f"SELECT 'bench-evt-{seller}-' || n, 'default', "
-            "CASE WHEN n <= 5 THEN 'pending' WHEN n <= 15 THEN 'pending' ELSE 'delivered' END, "
-            "CASE WHEN n <= 5 THEN now() - interval '5 seconds' WHEN n <= 15 THEN now() + interval '1 hour' ELSE now() - interval '1 minute' END, "
-            "CASE WHEN n > 15 THEN now() ELSE NULL END "
+            # Every third delivery is due, every third waits for a backoff and the rest are delivered: the due
+            # backlog grows with the dataset, as in production, so the planner walks the due index in order
+            # instead of sorting a handful of rows.
+            "CASE WHEN n % 3 = 2 THEN 'delivered' ELSE 'pending' END, "
+            "CASE WHEN n % 3 = 0 THEN now() - n * interval '1 second' WHEN n % 3 = 1 THEN now() + interval '1 hour' "
+            "ELSE now() - interval '1 minute' END, "
+            "CASE WHEN n % 3 = 2 THEN now() ELSE NULL END "
             f"FROM generate_series(1, {rows_per_seller}) n "
             "ON CONFLICT DO NOTHING;"
         )
@@ -648,8 +655,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--rows-per-seller",
         type=int,
-        default=30,
-        help="Compact deterministic rows seeded per seller inside the rolled-back transaction (default: 30).",
+        default=300,
+        help="Compact deterministic rows seeded per seller inside the rolled-back transaction (default: 300).",
     )
     args = parser.parse_args(argv)
 
