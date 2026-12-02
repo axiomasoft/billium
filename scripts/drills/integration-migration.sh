@@ -90,7 +90,7 @@ args = parser.parse_args()
 
 declared = {gate for step in manifest["steps"] for test in step["tests"].values() for gate in test["gates"]}
 if declared != set(GATES):
-    parser.error("the manifest must cover MGATE-01 through")
+    parser.error("the manifest must cover exactly these gates: " + ", ".join(GATES))
 chosen = GATES if args.scenario == "all" else [args.scenario]
 report = args.report.resolve()
 if report.suffix != ".json":
