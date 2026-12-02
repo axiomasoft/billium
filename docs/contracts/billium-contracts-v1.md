@@ -24,6 +24,26 @@ PHP и Dart обмениваются сообщениями по именова�
 
 Тайм-аут может произойти после фиксации команды. Восстановите исходную операцию по ссылке или найдите квитанцию. Если протокол допускает повтор, отправьте сохранённое тело под прежним ключом. Новый ключ означает другую команду. [Схемы платёжных сообщений](../../specs/versions/0.2.0/schema/payment)
 
+## Obligations и invoices
+
+Обязательство фиксирует долг, а счёт представляет его для выставления. Запрос на взыскание не подтверждает оплату:
+для этого нужны отдельные исход исполнителя, наблюдение и результат ledger.
+
+| Операция | Сообщение | Ключевые поля |
+| --- | --- | --- |
+| Подготовить обязательство | [`obligation.prepare.v1`](../../specs/versions/0.2.0/schema/obligation/prepare.v1.json) | `agreementRef`, `agreementRevision`, `componentRef`, `billingOccurrenceRef`, `priceVersionRef`, `snapshotDigest` |
+| Обеспечить платёжное появление | [`occurrence.ensure.v1`](../../specs/versions/0.2.0/schema/occurrence/ensure.v1.json) | `componentRef`, `purpose`, `interval`, `scheduleRevision`; повтор возвращает тот же `billingOccurrenceRef` |
+| Разрешить взыскание | [`collection.authorize.v1`](../../specs/versions/0.2.0/schema/collection/authorize.v1.json) | `obligationRef`, `businessPaymentIntentRef`, `executorBindingRef` |
+
+Каждая команда также содержит `commandKey`, `installationRef`, `environment` и `sellerRef`. Если после подтверждённого
+возврата распределённая сумма превышает доступный остаток платежа, ledger устанавливает `reallocation_required`.
+Команда [`allocation.reallocate.v1`](../../specs/versions/0.2.0/schema/allocation/reallocate.v1.json) отменяет
+распределения в обратном порядке целиком, пока не устранит превышение; неизрасходованный остаток последнего
+отменённого распределения размещается снова. Режим `credit_note` создаёт кредит-ноты на открывшиеся суммы в той же
+транзакции; `reversal` оставляет эти суммы открытым долгом без кредит-ноты. Ни один режим не создаёт шаг взыскания.
+Состояние счёта и обязательства получают отдельным запросом. [Правила сообщений](../../specs/versions/0.2.0/03-envelopes.md) ·
+[Чтение ledger](ledger-queries.md)
+
 ## Что именно подтвердилось
 
 | Квитанция | Установленный факт |
