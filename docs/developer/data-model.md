@@ -154,7 +154,12 @@ Ledger регистрирует пять ключей `billium.snapshot_sources`
 | `300002` — финальность, политики агрегации, головы источников, снимки агрегатов, участники и события | `billium_usage_source_finality_contract`, `billium_usage_aggregation_policy`, `billium_usage_source_head`, `billium_usage_source_completeness`, `billium_usage_aggregate_series_head`, `billium_usage_aggregate_snapshot`, `billium_usage_aggregate_member`, `billium_usage_aggregate_distinct_member`, `billium_usage_aggregate_reproducibility_event`, `billium_usage_aggregate_event` |
 
 Идентичность факта — `(seller, source, factId, revision)`; коррекция — та же идентичность с большей ревизией.
-Финальность агрегата — watermark ≥ конца окна и полнота всех обязательных источников.
+Для финальности каждый обязательный источник должен полностью покрывать окно, а его watermark должен достигнуть
+конца окна плюс grace из контракта финальности.
+
+Внутренний `UsageQueries::period()` читает эффективные ревизии постранично и не гарантирует окончательный снимок
+агрегата. Если между страницами принята коррекция, для её учёта нужен новый проход с начала; окончательность
+определяется отдельным протоколом снимков агрегации.
 
 Для удаления идентификаторов участников distinct-агрегата предусмотрена функция
 `billium_usage_erase_distinct_members(seller, environment, snapshot_ids)`. Она ограничена 1000 элементами массива за вызов,

@@ -10,7 +10,7 @@ A		docs/README.md	Новый документ origin/main; самостояте�
 D	docs/acceptance-catalog.md		Историческая фазовая трассировка удалена; тесты сохранены, старый guard удалён
 D	docs/architecture/CODEBASE-MAP.md		Навигация переработана в docs/developer/{architecture,modules,contracts-spec}.md
 D	docs/architecture/collection.md		Область перенесена тематически в docs/operations/collection.md и docs/developer/flows.md; требуется углублённая сверка
-D	docs/architecture/data-model.md		Сопоставлены SQL имена: 93 из 96 присутствуют в новой модели, usage erasure восстановлен в рабочей ветке; полная смысловая сверка 438 строк не завершена
+D	docs/architecture/data-model.md		Просмотрены все разделы старой модели, сопоставлены 96 SQL имён; usage erasure финальность с grace и ограничение постраничного чтения восстановлены; полная смысловая сверка отдельных инвариантов не завершена
 D	docs/architecture/design-coverage.md		Исторический проектный срез удалён; текущие границы в docs/developer/architecture.md и specs/requirements.json
 D	docs/architecture/documents.md		Финализация выдача блокировки и коррекции перенесены в developer/flows и guide/invoices; контракт upload и orphan cleanup восстановлен в рабочей ветке
 D	docs/architecture/fiscal-boundary.md		Процедура lookup и ключевые правила фактических эффектов и внешнего подтверждения восстановлены в docs/developer/flows.md; детали индекса и callback тестируются в коде
