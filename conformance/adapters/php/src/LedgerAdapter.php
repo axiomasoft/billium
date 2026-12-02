@@ -86,7 +86,7 @@ final class LedgerAdapter
         'schedule' => ScheduleServiceProvider::class,
     ];
 
-    public function p4(): P4RuntimeAdapter
+    public function commercial(): CommercialRuntimeAdapter
     {
         $available = array_filter($this->runtimeModules, static fn (string $module): bool => isset(self::RUNTIME_MODULE_PROVIDERS[$module]));
         if ($available !== [] && ($this->app === null || $this->bootModules !== $this->runtimeModules)) {
@@ -95,7 +95,7 @@ final class LedgerAdapter
         }
 
         // Unavailable implementations refuse without opening a DB or installing future SQL.
-        return new P4RuntimeAdapter($this->app ?? new Container);
+        return new CommercialRuntimeAdapter($this->app ?? new Container);
     }
 
     public function given(stdClass $given): void
@@ -108,7 +108,7 @@ final class LedgerAdapter
         $this->runtimeModules = [];
         foreach ($modules as $module) {
             if (! is_string($module) || ! in_array($module, ['usage', 'rating', 'schedule'], true)) {
-                throw new ProblemException(ProblemCode::ValidationInvalid, 'unknown P4 runtime module');
+                throw new ProblemException(ProblemCode::ValidationInvalid, 'unknown commercial runtime module');
             }
             $this->runtimeModules[] = $module;
         }

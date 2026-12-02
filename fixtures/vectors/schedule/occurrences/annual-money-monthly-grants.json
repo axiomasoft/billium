@@ -1,6 +1,6 @@
 {
   "id": "schedule/occurrences/annual-money-monthly-grants",
-  "description": "P4 PHP occurrence algorithm fixture; canonical digest conformance checks fixture integrity only.",
+  "description": "PHP occurrence algorithm fixture; canonical digest conformance checks fixture integrity only.",
   "spec_refs": [
     "D12",
     "D56",

@@ -114,6 +114,6 @@ platform, rating и schedule, без схемы и сервисов usage. С le
 
 | Вопрос | Где воспроизвести |
 | --- | --- |
-| Работает ли фиксированное начисление без usage, сохраняется ли долг однократно? | [Интеграционные тесты композиции](../../packages/core/tests/Integration/P4ModuleCompositionTest.php) |
-| Можно ли заменить источник и воспроизвести исторический снимок? | [Тесты источников usage](../../packages/core/tests/Integration/Usage/P4ModuleCompositionTest.php), [версии политик](../contracts/usage-policy-versions.md) |
-| Не возникло ли прямого доступа к чужой таблице или внутреннему классу? | [Архитектурные проверки границ](../../packages/core/tests/Architecture/P4DependencyBoundaryTest.php) |
+| Работает ли фиксированное начисление без usage, сохраняется ли долг однократно? | [Интеграционные тесты композиции](../../packages/core/tests/Integration/CommercialModuleCompositionTest.php) |
+| Можно ли заменить источник и воспроизвести исторический снимок? | [Тесты источников usage](../../packages/core/tests/Integration/Usage/CommercialModuleCompositionTest.php), [версии политик](../contracts/usage-policy-versions.md) |
+| Не возникло ли прямого доступа к чужой таблице или внутреннему классу? | [Архитектурные проверки границ](../../packages/core/tests/Architecture/CommercialDependencyBoundaryTest.php) |

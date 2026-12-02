@@ -9,9 +9,9 @@ use Billium\Contracts\Data\Money;
 use Billium\Contracts\Data\Problem;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
+use Billium\Contracts\Internal\CommercialWire;
 use Billium\Contracts\Internal\Jcs;
 use Billium\Contracts\Internal\Json;
-use Billium\Contracts\Internal\P4Wire;
 use Billium\Contracts\Internal\SchemaValidator;
 use Billium\Contracts\Internal\Spec;
 use Packman\Attributes\Api;
@@ -83,8 +83,8 @@ final readonly class Codec
         if ($problem !== null) {
             throw new ProblemException($problem, "the object does not match {$value->schema}");
         }
-        if (in_array($value->schema, P4Wire::SCHEMAS, true)) {
-            P4Wire::validate($value, $this->specRevision);
+        if (in_array($value->schema, CommercialWire::SCHEMAS, true)) {
+            CommercialWire::validate($value, $this->specRevision);
             foreach (get_object_vars($value) as $child) {
                 if ($child instanceof stdClass && isset($child->schema)) {
                     $this->decode(Jcs::canonicalize($child));

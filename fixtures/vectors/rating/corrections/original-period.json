@@ -1,6 +1,6 @@
 {
   "id": "rating/corrections/original-period",
-  "description": "P4.8 exact original-period corrections and host-selected tax examples.",
+  "description": "exact original-period corrections and host-selected tax examples.",
   "spec_refs": [
     "D19",
     "D56",
