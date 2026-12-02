@@ -1,5 +1,5 @@
 import subprocess, re
-refs=['main','origin/main']
+refs=['4672f909530eeafea656f40dc4a3184c04bd7b7a','4eec4883148da97310d3c8186dc9558a10386b9a']
 result={}
 for ref in refs:
     paths=subprocess.check_output(['git','ls-tree','-r','--name-only',ref,'packages/core/database/migrations'],text=True).splitlines()

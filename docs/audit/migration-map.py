@@ -1,5 +1,5 @@
 import subprocess,re,csv,collections
-refs=['main','origin/main']
+refs=['4672f909530eeafea656f40dc4a3184c04bd7b7a','4eec4883148da97310d3c8186dc9558a10386b9a']
 def source(ref):
  ps=subprocess.check_output(['git','ls-tree','-r','--name-only',ref,'packages/core/database/migrations'],text=True).splitlines()
  return {p:subprocess.check_output(['git','show',f'{ref}:{p}'],text=True) for p in ps if p.endswith('.php')}
