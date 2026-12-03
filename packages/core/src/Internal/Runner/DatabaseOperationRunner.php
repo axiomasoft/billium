@@ -35,6 +35,10 @@ final class DatabaseOperationRunner implements OperationRunner
     /** SQLSTATEs whose whole database work may be repeated: serialization failure and deadlock. */
     private const array RETRYABLE = ['40001', '40P01'];
 
+    private const int MIN_RETRY_DELAY_US = 5_000;
+
+    private const int MAX_RETRY_DELAY_US = 25_000;
+
     /** The live attempt; the only context assertCurrent() accepts. */
     private ?Operation $current = null;
 
@@ -242,7 +246,7 @@ final class DatabaseOperationRunner implements OperationRunner
     private static function backOff(Throwable $failure, int $attempt): void
     {
         if (! $failure instanceof LockPlanChanged) {
-            usleep(random_int(5_000, 25_000) * $attempt);
+            usleep(random_int(self::MIN_RETRY_DELAY_US, self::MAX_RETRY_DELAY_US) * $attempt);
         }
     }
 
