@@ -63,6 +63,23 @@ final class IdempotencyStoreTest extends PlatformTestCase
         self::assertSame(2, $this->rows('billium_idempotency_receipt', self::LEDGER));
     }
 
+    public function test_the_claim_bounds_its_lock_wait_and_restores_the_host_lock_timeout(): void
+    {
+        $connection = self::connection('pgsql');
+        $connection->statement("SET lock_timeout = '1234ms'");
+        try {
+            $seen = null;
+            $this->runner()->run($this->spec(key: 'k-timeout'), static function (TransactionContext $context) use (&$seen): Receipt {
+                $seen = self::connection($context->connectionName())->scalar("SELECT current_setting('lock_timeout')");
+
+                return self::receipt();
+            });
+            self::assertSame('1234ms', $seen, 'the body runs under the host lock_timeout, not 0');
+        } finally {
+            $connection->statement('RESET lock_timeout');
+        }
+    }
+
     public function test_none_policy_codes_leave_no_row(): void
     {
         foreach ([ProblemCode::ValidationInvalid, ProblemCode::LookupUnavailable, ProblemCode::TransportUnavailable, ProblemCode::IdempotencyInFlight] as $code) {

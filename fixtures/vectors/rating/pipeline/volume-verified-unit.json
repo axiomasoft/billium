@@ -1,6 +1,6 @@
 {
     "id": "rating/pipeline/volume-verified-unit",
-    "description": "P4.7 retained-input volume quote: 100 calls at the first tier below 150; test-only inputs.",
+    "description": "retained-input volume quote: 100 calls at the first tier below 150; test-only inputs.",
     "spec_refs": [
         "D19",
         "D56"

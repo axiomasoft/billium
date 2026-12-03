@@ -6,8 +6,8 @@ namespace Billium\Usage\Tests\Feature;
 
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
-use Billium\Usage\Internal\UsageQueries;
 use Billium\Usage\Tests\Support\UsageFixtures;
+use Billium\Usage\Tests\Support\UsageQueries;
 use Billium\Usage\Tests\UsageTestCase;
 use Illuminate\Database\DatabaseManager;
 use PHPUnit\Framework\Attributes\Group;

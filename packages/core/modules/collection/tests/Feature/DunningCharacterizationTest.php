@@ -16,7 +16,7 @@ use Billium\Collection\Enums\DunningCaseStatus;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Configuration\BilliumOptions;
-use Billium\Core\Tests\P7\Support\CollectionTestCase;
+use Billium\Core\Tests\Collection\Support\CollectionTestCase;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Database\DatabaseManager;

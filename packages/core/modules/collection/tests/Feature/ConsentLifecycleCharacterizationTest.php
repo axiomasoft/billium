@@ -15,7 +15,7 @@ use Billium\Collection\Enums\CustomerActionType;
 use Billium\Collection\Enums\TombstoneKind;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
-use Billium\Core\Tests\P7\Support\CollectionTestCase;
+use Billium\Core\Tests\Collection\Support\CollectionTestCase;
 use DateTimeImmutable;
 use DateTimeZone;
 use PHPUnit\Framework\Attributes\Group;

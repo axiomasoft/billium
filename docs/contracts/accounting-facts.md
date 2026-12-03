@@ -69,4 +69,4 @@
 отклоняет неподдерживаемые версии кодом `billium.schema.unsupported`, хранит только собственное состояние доставки и
 backpressure и никогда не меняет финансовые миграции ядра и владение записью.
 
-Проверить обработку нескольких возвратов и экспозиции при переплате можно по [примеру учётных фактов](../../fixtures/vectors/accounting/facts-and-exposure.json) и [тестам исключительных эффектов](../../packages/core/tests/P6/AccountingExceptionalEffectsTest.php).
+Проверить обработку нескольких возвратов и экспозиции при переплате можно по [примеру учётных фактов](../../fixtures/vectors/accounting/facts-and-exposure.json) и [тестам исключительных эффектов](../../packages/core/tests/Documents/AccountingExceptionalEffectsTest.php).

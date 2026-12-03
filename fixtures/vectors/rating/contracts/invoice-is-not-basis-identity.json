@@ -1,6 +1,6 @@
 {
   "id": "rating/contracts/invoice-is-not-basis-identity",
-  "description": "P4 contract/unsupported boundary; algorithm cases freeze expected output and do not claim a runtime calculation.",
+  "description": "Commercial contract/unsupported boundary; algorithm cases freeze expected output and do not claim a runtime calculation.",
   "spec_refs": [
     "BC-ENV-33",
     "BC-ENV-34",

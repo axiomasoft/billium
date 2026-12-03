@@ -18,7 +18,7 @@
 При авторизации `perPeriodCapMinor` ограничивает общую сумму за календарный месяц UTC по времени выдачи
 авторизации. В лимит входят суммы по всем версиям согласия с теми же продавцом, окружением, `consentRef` и валютой
 лимита. Суммы шагов в состояниях `cancelled` и `failed_terminal` исключаются. Успешный платёж учитывается до
-начала следующего месяца UTC. [Расчёт лимита](../../packages/core/modules/collection/src/Internal/Services/CollectionAdmission.php) · [Проверка смены месяца](../../packages/core/tests/P7/CollectionAdmissionTest.php)
+начала следующего месяца UTC. [Расчёт лимита](../../packages/core/modules/collection/src/Internal/Services/CollectionAdmission.php) · [Проверка смены месяца](../../packages/core/tests/Collection/CollectionAdmissionTest.php)
 
 ## Уведомить клиента и восстановить доступ
 
@@ -97,7 +97,7 @@ LEFT JOIN public.billium_execution_attempt e
 Сквозной тест на одноразовой тестовой базе PostgreSQL:
 
 ```bash
-PACKMAN_TEST_DESTRUCTIVE_OPT_IN=1 vendor/bin/pest packages/core/tests/P7/CollectionIntegrationTest.php
+PACKMAN_TEST_DESTRUCTIVE_OPT_IN=1 vendor/bin/pest packages/core/tests/Collection/CollectionIntegrationTest.php
 ```
 
 Он использует `DeterministicPaymentDriver`, `SimulatedFiscalDriver`, подписанную имитацию доставки исходов и реальный
