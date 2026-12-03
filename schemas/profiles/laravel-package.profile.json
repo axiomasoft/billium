@@ -1,0 +1,10 @@
+{
+    "profile": "laravel-package",
+    "composer_type": "library",
+    "allow_laravel_required": true,
+    "allowed_directories": ["Actions", "Actors", "AiSync", "Application", "Audience", "Builder", "Checks", "Codec", "Commands", "Concerns", "Concurrency", "Configuration", "Console", "Contracts", "Data", "Database", "Diagnostics", "Distribution", "Domain", "Enums", "Errors", "Events", "Exceptions", "Fakes", "Forms", "Gates", "Generators", "Http", "Infrastructure", "Internal", "Laravel", "Middleware", "Models", "Modules", "Operations", "Panels", "Plugins", "Policies", "Queue", "Rector", "Registrars", "Resources", "Rules", "SavedViews", "Scaffold", "Scanners", "Schema", "Security", "Services", "Split", "Support", "Surface", "Surfaces", "Sync", "Testing"],
+    "provider_max_lines": 80,
+    "require_php_api_manifest": true,
+    "require_readme": true,
+    "require_changelog": false
+}
