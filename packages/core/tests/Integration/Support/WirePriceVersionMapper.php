@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Billium\Rating\Internal\Adapters;
+namespace Billium\Core\Tests\Integration\Support;
 
 use Billium\Contracts\Contracts\Codec;
 use Billium\Contracts\Data\Currency;
@@ -23,10 +23,8 @@ use Billium\Rating\Enums\RoundingStage;
 use Billium\Rating\Enums\StrategyId;
 use Billium\Rating\Internal\Canonical\CanonicalJson;
 use Billium\Rating\Internal\Storage\RatingRows;
-use Packman\Attributes\Internal;
 use stdClass;
 
-#[Internal]
 final class WirePriceVersionMapper
 {
     public const string SENTINEL_MAX_MINOR = '9223372036854775807';
