@@ -580,5 +580,25 @@
         "verifyDigest": false
       }
     ]
+  },
+  "billium.accounting.fact.v1": {
+    "schemaId": "urn:billium:spec:2027-01:accounting/fact.v1.json",
+    "variants": [
+      {
+        "class": "AccountingFactV1",
+        "digestMember": "digest",
+        "verifyDigest": true
+      }
+    ]
+  },
+  "billium.reconciliation.subledger_balance.v1": {
+    "schemaId": "urn:billium:spec:2027-01:reconciliation/account_balance.v1.json",
+    "variants": [
+      {
+        "class": "SubledgerReconciliationSnapshotV1",
+        "digestMember": "digest",
+        "verifyDigest": true
+      }
+    ]
   }
 }
