@@ -9,6 +9,7 @@ use Billium\Contracts\Data\Money;
 use Billium\Contracts\Data\Problem;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
+use Billium\Contracts\Internal\AccountingFactWire;
 use Billium\Contracts\Internal\Jcs;
 use Billium\Contracts\Internal\Json;
 use Billium\Contracts\Internal\P4Wire;
@@ -94,6 +95,9 @@ final readonly class Codec
                     $this->decode(Jcs::canonicalize($child));
                 }
             }
+        }
+        if ($value->schema === 'billium.accounting.fact.v1') {
+            AccountingFactWire::validate($value);
         }
 
         $effect = $value->schema === 'payment.effect.outcome.v1' ? $value : ($value->schema === 'billium.event.v2' ? $value->payload : null);

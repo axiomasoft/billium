@@ -42,7 +42,7 @@ final class Currency {
 
 /// A sum of money in minor units of one currency; the wire form is a string amount in major units.
 ///
-/// The minor amount is a [BigInt] inside the int64 range: no `int` or `double` carries money.
+/// The minor amount is a [BigInt] inside the int64 range: no `int` or floating-point number carries money.
 final class Money {
   /// Creates a sum; throws [ProblemException] `billium.validation.invalid` outside int64.
   Money(this.minor, this.currency) {

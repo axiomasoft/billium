@@ -1,3 +1,4 @@
+import 'accounting_fact_wire.dart';
 import 'generated/problem_codes.g.dart';
 import 'money.dart';
 import 'problem_exception.dart';
@@ -23,6 +24,12 @@ int? optionalInt(Map<String, Object?> raw, String key) {
 
 Money requireMoney(Map<String, Object?> raw, String key) =>
     optionalMoney(raw, key) ?? (throw _missing(key));
+
+Money requireEquivalentMoney(Map<String, Object?> raw, String key) {
+  final value = raw[key];
+  if (value == null) throw _missing(key);
+  return equivalentMoneyFromWire(value);
+}
 
 Money? optionalMoney(Map<String, Object?> raw, String key) {
   final value = raw[key];

@@ -145,9 +145,13 @@ extension AccountingFactV1Helpers on AccountingFactV1 {
     return 'sha256:${sha256.convert(utf8.encode(canonicalizeValue(projection)))}';
   }
 
-  /// Verifies that the envelope `digest` matches `Codec.digest(raw)` (`snapshotDigest`).
+  /// Verifies both the envelope transport `digest` (`Codec.digest(raw)`) and
+  /// the canonical `sourceFactRef` identity digest.
   bool verifyDigest([Codec codec = const Codec()]) =>
-      digest == codec.digest(raw);
+      digest == codec.digest(raw) && verifySourceFactRef();
+
+  /// Verifies that `sourceFactRef` matches `computeSourceFactRef()`.
+  bool verifySourceFactRef() => sourceFactRef == computeSourceFactRef();
 
   /// Typed view of `settledAdvanceRefs`.
   List<SettledAdvanceRef> get parsedSettledAdvanceRefs => [

@@ -1,3 +1,4 @@
+import 'accounting_fact_wire.dart';
 import 'generated/problem_codes.g.dart';
 import 'generated/currencies.g.dart';
 import 'money.dart';
@@ -114,7 +115,15 @@ final class SchemaValidator {
     final entersMoney =
         targetDocument.endsWith(_moneyDocument) &&
         !document.endsWith(_moneyDocument);
-    if (entersMoney) return _money(instance, schema, targetDocument, parent);
+    if (entersMoney) {
+      return _money(
+        instance,
+        schema,
+        targetDocument,
+        parent,
+        equivalentScale: document.endsWith('accounting/fact.v1.json'),
+      );
+    }
     if ('$targetDocument#$pointer'.endsWith(_totalDefinition)) {
       return _total(instance, parent);
     }
@@ -125,10 +134,15 @@ final class SchemaValidator {
     Object? instance,
     Map<String, Object?> schema,
     String document,
-    Map<String, Object?>? parent,
-  ) {
+    Map<String, Object?>? parent, {
+    bool equivalentScale = false,
+  }) {
     try {
-      Money.fromWire(instance);
+      if (equivalentScale) {
+        equivalentMoneyFromWire(instance);
+      } else {
+        Money.fromWire(instance);
+      }
     } on ProblemException catch (error) {
       _deferred ??= error.problem;
       return true;

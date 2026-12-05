@@ -4,6 +4,7 @@ import 'generated/problem_codes.g.dart';
 import 'problem_exception.dart';
 
 const _maxSafe = 9007199254740991;
+const _minSafe = -9007199254740991;
 
 /// RFC 8785 canonical JSON for strings, integers, booleans, null, lists and maps.
 ///
@@ -22,7 +23,7 @@ void _write(StringBuffer out, Object? value) {
     case bool():
       out.write(value ? 'true' : 'false');
     case int():
-      if (value.abs() > _maxSafe) {
+      if (value < _minSafe || value > _maxSafe) {
         throw ProblemException(
           ProblemCode.validationInvalid,
           'integer $value is outside the exact IEEE 754 range',

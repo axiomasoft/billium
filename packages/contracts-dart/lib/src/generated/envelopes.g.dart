@@ -2942,7 +2942,7 @@ final class AccountingFactV1 extends Envelope {
         revision: requireInt(raw, 'revision'),
         economicDate: requireString(raw, 'economicDate'),
         occurredAt: requireString(raw, 'occurredAt'),
-        money: requireMoney(raw, 'money'),
+        money: requireEquivalentMoney(raw, 'money'),
         taxContext: requireObject(raw, 'taxContext'),
         digest: requireString(raw, 'digest'),
         billiumLegalDocId: optionalString(raw, 'billiumLegalDocId'),

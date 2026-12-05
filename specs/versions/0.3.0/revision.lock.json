@@ -5,17 +5,17 @@
     ".gitattributes": "sha256:01eb42ece60c3de4d52412d1c260fccd23dca618f925167caf49f54f1dcee4a3",
     "01-money-wire.md": "sha256:c97839dfe7dad120f0313afcc8365a77b9b8d7e794e1938b5615dfd46981dbc1",
     "02-idempotency-digest.md": "sha256:bf7ad5454ee03eb338c2f4c13ea573663c5eb347aed453ed989fb6c4e65edba4",
-    "03-envelopes.md": "sha256:be70c0a783d5110aa7b7956fb248340ec449d96f83d7ea6c758662cdaf1d0a40",
+    "03-envelopes.md": "sha256:db3e4b738f75ccdf95d7cc84886f0a3adf1803d04dc6c4518e0163479aad734b",
     "04-errors.md": "sha256:3b3479957e100f5168ba020a25105cae29c700797b7f5bce624ec51a0462a40f",
     "05-events-receipts.md": "sha256:501e766ac7c3ea8ee01d663e266be4c5fd4a0833f802efc8ef2aa17faa76ec2a",
     "06-conformance.md": "sha256:96d8919f6890894c6a810af74171706f7be6169ccc4e5939c85454e80e2c98a7",
-    "README.md": "sha256:d44b10d71ebab31742f1af7121dd08b2ebe0afc7ef522b05d080ca7ad5588c6c",
+    "README.md": "sha256:fb572eb805e832b0c2627a398093c64b2f42081a062b3c204722e976ea0f6f2c",
     "currencies.json": "sha256:d564ab0b462217f0d23241a6b70acb80738216cf3e97781aa3b6789914167326",
     "event-catalogs/events-2026-10-v2.json": "sha256:83131af5db1acc60db952657349bd6009e33713a354a73399c496fb70343abad",
     "examples/accounting/fact_v1_examples.json": "sha256:f29a279fba80af40e057ebbc638fbf7c9c0a39755707019234e1d2354e5e1351",
     "problem-codes.json": "sha256:77ee1bd8a87d5a5e8769feccb87124e0e5882de0487622bb6c5ff64ec5cf7511",
-    "rules.json": "sha256:200ff8328ad0332f56f704828943cbf15ea75a465192809159328b78803efdd6",
-    "schema/accounting/fact.v1.json": "sha256:e60d7542a763b2acfd457d0d43c161aef018330fe9b24d2399804ecdbf74f849",
+    "rules.json": "sha256:2d6ade7f63a510bf7fc1435946392e71de9d830cd8a38a237e147251b3143295",
+    "schema/accounting/fact.v1.json": "sha256:b0bf7fc4dafeb93976efd454a39c7325ae5a80fff469abf0f458d61b1fb86d35",
     "schema/allocation/reallocate.v1.json": "sha256:da36d09ecc552bdd97014fcdf63edf3ee7fa8fb2ccc88e5147849ff43abbd176",
     "schema/capabilities/capabilities.v1.json": "sha256:7de43a28541459f9e63c5e8ff9a123819c3f1bddfa829eeb49b7da795ab00b1d",
     "schema/capabilities/capabilities.v2.json": "sha256:3d3d2b97b21ae8ff14fe30eaea6cc00cbbe5ed1e12c90467820dfd38545031bb",
@@ -87,6 +87,6 @@
     "schema/usage/receipt.v1.json": "sha256:d8cbd4c48e16edf30fa37856fddccb2188474b5ea1c82090b074270bd1c9740b",
     "schema/usage/receipt.v2.json": "sha256:9a869f397c9351c78cb41cac8f135a0de24e97d773d17e44244be59aac185444",
     "sources/list-one.xml": "sha256:33139b438657d1cee116ba737807ea71d19d6de4b90f799a09c56f0cc6a1b0ff",
-    "upgrade-map.json": "sha256:3c1d6e231d355565ebf0780f06d9e553ab7933ea41b4efe4794e14237a082f6b"
+    "upgrade-map.json": "sha256:b2a25b4a151bc2af42783b56e21a7bd323f2596b798f87b973d23bec49de00f1"
   }
 }

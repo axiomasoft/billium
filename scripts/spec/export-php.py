@@ -19,6 +19,7 @@ from export_common import (  # noqa: E402
     SUPPORTED_REVISIONS,
     Envelope,
     ExportError,
+    Member,
     Revision,
     pascal,
     revision_hash,
@@ -103,6 +104,8 @@ def render_envelope(revision: Revision, envelope: Envelope) -> str:
     uses = {"Billium\\Contracts\\Data\\Envelope", "Packman\\Attributes\\Api"}
     if any(member.kind == "money" for member in members):
         uses.add("Billium\\Contracts\\Data\\Money")
+    if envelope.schema == "billium.accounting.fact.v1":
+        uses.add("Billium\\Contracts\\Internal\\AccountingMoney")
     use_lines = "".join(f"use {name};\n" for name in sorted(uses))
 
     list_docs = [f"     * @param  list<mixed>  ${m.name}" for m in ordered if m.kind == "list"]
@@ -111,8 +114,13 @@ def render_envelope(revision: Revision, envelope: Envelope) -> str:
         f"        public {'' if m.required else '?'}{PHP_TYPES[m.kind]} ${m.name}{'' if m.required else ' = null'},\n"
         for m in ordered
     )
+    def argument_expr(member: Member) -> str:
+        if envelope.schema == "billium.accounting.fact.v1" and member.name == "money":
+            return f"AccountingMoney::fromWire($raw->{member.name} ?? null)"
+        return f"self::{HELPERS[(member.kind, member.required)]}($raw, '{member.name}')"
+
     arguments = "".join(
-        f"            {m.name}: self::{HELPERS[(m.kind, m.required)]}($raw, '{m.name}'),\n" for m in ordered
+        f"            {m.name}: {argument_expr(m)},\n" for m in ordered
     )
     return (
         "<?php\n\ndeclare(strict_types=1);\n\nnamespace Billium\\Contracts\\Data\\Envelopes;\n\n"

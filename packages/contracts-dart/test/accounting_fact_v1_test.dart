@@ -111,43 +111,93 @@ void main() {
       }
     });
 
-    test('rejects credit_note.issued without non-null originalFactRef', () {
-      final creditNote = Map<String, Object?>.of(
-        loadExamples().firstWhere((e) => e['factType'] == 'credit_note.issued'),
-      );
-      creditNote['originalFactRef'] = null;
-      creditNote['digest'] = codec.digest(creditNote);
-      expectProblem(creditNote, ProblemCode.validationInvalid);
-    });
+    test('rejects credit_note.issued and refund.succeeded without non-null originalFactRef', () {
+      for (final factType in ['credit_note.issued', 'refund.succeeded']) {
+        final withNull = Map<String, Object?>.of(
+          loadExamples().firstWhere((e) => e['factType'] == factType),
+        );
+        withNull['originalFactRef'] = null;
+        withNull['digest'] = codec.digest(withNull);
+        expectProblem(withNull, ProblemCode.validationInvalid);
 
-    test('rejects non-UTC occurredAt offsets (+03:00, +00:00)', () {
-      for (final ts in [
-        '2026-04-02T12:14:22+03:00',
-        '2026-04-02T09:14:22+00:00',
-      ]) {
-        final raw = validBase()..['occurredAt'] = ts;
-        raw['digest'] = codec.digest(raw);
-        expectProblem(raw, ProblemCode.validationInvalid);
+        final withMissing = Map<String, Object?>.of(
+          loadExamples().firstWhere((e) => e['factType'] == factType),
+        )..remove('originalFactRef');
+        withMissing['digest'] = codec.digest(withMissing);
+        expectProblem(withMissing, ProblemCode.validationInvalid);
       }
     });
 
-    test('rejects numeric cursorSeq and invalid MoneyWire forms (-0.00, +100.00, float)', () {
+    test('rejects impossible calendar dates and timestamps in economicDate, occurredAt, servicePeriod, and docDate', () {
+      for (final badDate in ['2026-02-31', '2026-02-29', '2026-04-31', '2026-13-01']) {
+        final raw = validBase()..['economicDate'] = badDate;
+        raw['digest'] = codec.digest(raw);
+        expectProblem(raw, ProblemCode.validationInvalid);
+      }
+
+      for (final badTs in [
+        '2026-99-31T99:99:99Z',
+        '2026-02-29T10:00:00Z',
+        '2026-04-02T24:00:00Z',
+        '2026-04-02T12:14:22+03:00',
+        '2026-04-02T09:14:22+00:00',
+      ]) {
+        final raw = validBase()..['occurredAt'] = badTs;
+        raw['digest'] = codec.digest(raw);
+        expectProblem(raw, ProblemCode.validationInvalid);
+      }
+
+      final badPeriod = validBase()
+        ..['servicePeriod'] = {'startDate': '2026-04-31', 'endDate': '2026-05-01'};
+      badPeriod['digest'] = codec.digest(badPeriod);
+      expectProblem(badPeriod, ProblemCode.validationInvalid);
+
+      final invoice = Map<String, Object?>.of(
+        loadExamples().firstWhere((e) => e['factType'] == 'invoice.issued'),
+      );
+      final settled = (invoice['settledAdvanceRefs']! as List)
+          .map((e) => Map<String, Object?>.of(e! as Map<String, Object?>))
+          .toList();
+      settled[0]['docDate'] = '2026-02-30';
+      invoice['settledAdvanceRefs'] = settled;
+      invoice['digest'] = codec.digest(invoice);
+      expectProblem(invoice, ProblemCode.validationInvalid);
+    });
+
+    test('rejects numeric cursorSeq and invalid MoneyWire forms (-0.00, +100.00, float, sub-minor)', () {
       final numCursor = validBase()..['cursorSeq'] = 10401;
       numCursor['digest'] = codec.digest(numCursor);
       expectProblem(numCursor, ProblemCode.validationInvalid);
 
-      for (final badAmount in ['-0.00', '+100.00', 146400.0]) {
+      for (final badAmount in ['-0.00', '+100.00', 146400.0, '146400.001']) {
         final raw = validBase()
           ..['money'] = {'amount': badAmount, 'currency': 'RUB'}
           ..['digest'] = 'sha256:${'0' * 64}';
         expectProblem(raw, ProblemCode.moneyScaleInvalid);
       }
+
+      final badJpy = validBase()
+        ..['money'] = {'amount': '10.5', 'currency': 'JPY'}
+        ..['digest'] = 'sha256:${'0' * 64}';
+      expectProblem(badJpy, ProblemCode.moneyScaleInvalid);
+
+      final equiv = validBase()..['money'] = {'amount': '73200.0', 'currency': 'RUB'};
+      equiv['digest'] = codec.digest(equiv);
+      final decodedEquiv = codec.decode(jsonEncode(equiv)) as AccountingFactV1;
+      expect(decodedEquiv.money.minor, BigInt.from(7320000));
     });
 
-    test('rejects tampered digest with validationInvalid', () {
-      final raw = validBase()
-        ..['digest'] = 'sha256:${'0' * 64}';
-      expectProblem(raw, ProblemCode.validationInvalid);
+    test('rejects tampered digest and spoofed sourceFactRef even with recomputed transport digest', () {
+      final badDigest = validBase()..['digest'] = 'sha256:${'0' * 64}';
+      expectProblem(badDigest, ProblemCode.validationInvalid);
+
+      final spoofedRef = validBase()..['sourceFactRef'] = 'sha256:${'0' * 64}';
+      spoofedRef['digest'] = codec.digest(spoofedRef);
+      expectProblem(spoofedRef, ProblemCode.validationInvalid);
+
+      final constructed = AccountingFactV1.fromRaw(spoofedRef);
+      expect(constructed.verifySourceFactRef(), isFalse);
+      expect(constructed.verifyDigest(codec), isFalse);
     });
 
     test('routes unknown future schema billium.accounting.fact.v2 to schemaUnsupported', () {

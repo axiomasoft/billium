@@ -85,6 +85,8 @@ envelopes, `ERR` — ошибки, `EVT` — события и receipts, `CNF` �
 | `external.import.v1` | `schema/import/external.v1.json` | входящая запись external import (D71) |
 | `external.import.manifest.v1` | `schema/import/manifest.v1.json` | иммутабельный manifest экспорта источника (D71) |
 | `external.import.preview.v1` | `schema/import/preview.v1.json` | типизированный отчёт preview валидации import (D71) |
+| `billium.accounting.fact.v1` | `schema/accounting/fact.v1.json` | событие AR-субкниги |
+| `billium.reconciliation.subledger_balance.v1` | `schema/reconciliation/account_balance.v1.json` | ответ сверки субкниги |
 
 Общие узлы: `schema/common/defs.json` (идентификаторы, время, digest, все перечисления),
 `schema/common/money-wire.json`, `schema/problem/problem.json`. Формат conformance:

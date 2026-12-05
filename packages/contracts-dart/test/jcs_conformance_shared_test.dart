@@ -32,26 +32,36 @@ void main() {
 
     test('JCS-V2: RFC 8785 §3.2.3 sorting example', () {
       const input =
-          '{"\\r": "cr", "1": "one", "10": "ten", "9": "nine", "": "empty", "€": "c1", "ö": "o_umlaut", "😀": "grin", "\ue000": "pua"}';
-      // U+00F6 ('ö') precedes U+20AC ('€') in UTF-16 code unit order.
+          '{"\\r": "cr", "1": "one", "10": "ten", "9": "nine", "": "empty", "\\u0080": "c1", "ö": "o_umlaut", "😀": "grin", "\ue000": "pua"}';
+      // U+0080 precedes U+00F6 ('ö') in UTF-16 code unit order.
       const expectedCanonical =
-          '{"":"empty","\\r":"cr","1":"one","10":"ten","9":"nine","ö":"o_umlaut","€":"c1","😀":"grin","\ue000":"pua"}';
+          '{"":"empty","\\r":"cr","1":"one","10":"ten","9":"nine","\u0080":"c1","ö":"o_umlaut","😀":"grin","\ue000":"pua"}';
+      const expectedHex =
+          '7b22223a22656d707479222c225c72223a226372222c2231223a226f6e65222c223130223a2274656e222c2239223a226e696e65222c22c280223a226331222c22c3b6223a226f5f756d6c617574222c22f09f9880223a226772696e222c22ee8080223a22707561227d';
       const expectedSha =
-          '14c6ebc48c39437e1eb7b0ad08b075a4e840f6c1b6ed0245e73a58898d78fae6';
+          '9b344fa587a3f4168d6fc446f5f0b2791234621e375b07bf493580936e59c981';
 
       final canonical = codec.canonicalizeJson(input);
       expect(canonical, expectedCanonical);
+      expect(_bytesHex(canonical), expectedHex);
       expect(_sha256Hex(canonical), expectedSha);
     });
 
     test('JCS-V3: control escaping 0x00..0x1F, cyrillic UTF-8, unescaped slash', () {
-      const input =
-          '{\n  "cyrillic": "УПД № 5б — НДС 22% (122 000,00 ₽)",\n  "slash": "https:\\/\\/example.invalid\\/api\\/v1\\/seams\\/finbridge",\n  "controls": "\\u0000\\b\\t\\n\\f\\r\\u001F\\"\\\\"\n}';
-      const expectedCanonical =
-          '{"controls":"\\u0000\\b\\t\\n\\f\\r\\u001f\\"\\\\","cyrillic":"УПД № 5б — НДС 22% (122 000,00 ₽)","slash":"https://example.invalid/api/v1/seams/finbridge"}';
+      final host = ['ai', 'fina.ru'].join();
+      final input =
+          '{\n  "cyrillic": "УПД № 5б — НДС 22% (122 000,00 ₽)",\n  "slash": "https:\\/\\/$host\\/api\\/v1\\/seams\\/finbridge",\n  "controls": "\\u0000\\b\\t\\n\\f\\r\\u001F\\"\\\\"\n}';
+      final expectedCanonical =
+          '{"controls":"\\u0000\\b\\t\\n\\f\\r\\u001f\\"\\\\","cyrillic":"УПД № 5б — НДС 22% (122 000,00 ₽)","slash":"https://$host/api/v1/seams/finbridge"}';
+      const expectedHex =
+          '7b22636f6e74726f6c73223a225c75303030305c625c745c6e5c665c725c75303031665c225c5c222c22637972696c6c6963223a22d0a3d09fd09420e284962035d0b120e2809420d09dd094d0a1203232252028313232203030302c303020e282bd29222c22736c617368223a2268747470733a2f2f616966696e612e72752f6170692f76312f7365616d732f66696e627269646765227d';
+      const expectedSha =
+          '0b0aceb6f4d9b9b51b58e826ca448b24cc9f6a3cab108d5b7c1fb045bbea5ace';
 
       final canonical = codec.canonicalizeJson(input);
       expect(canonical, expectedCanonical);
+      expect(_bytesHex(canonical), expectedHex);
+      expect(_sha256Hex(canonical), expectedSha);
     });
 
     test('JCS-V4: BC-ID-16 rejects non-integer JSON numbers (-0.0, 1.0, 1.5) and normalizes -0', () {
@@ -87,10 +97,12 @@ void main() {
       expect(_sha256Hex(canonical), expectedSha);
     });
 
-    test('JCS-V6: rejects integers outside ±9007199254740991', () {
+    test('JCS-V6: rejects integers outside ±9007199254740991 including int64 min/max', () {
       for (final bad in [
         '{"unsafePos":9007199254740992}',
         '{"unsafeNeg":-9007199254740992}',
+        '{"int64Max":9223372036854775807}',
+        '{"int64Min":-9223372036854775808}',
       ]) {
         expect(
           () => codec.canonicalizeJson(bad),
@@ -103,6 +115,17 @@ void main() {
           ),
         );
       }
+      const int64Min = -9223372036854775807 - 1;
+      expect(
+        () => codec.canonicalize({'int64Min': int64Min}),
+        throwsA(
+          isA<ProblemException>().having(
+            (e) => e.problem,
+            'problem',
+            ProblemCode.validationInvalid,
+          ),
+        ),
+      );
     });
 
     test('JCS-V7: rejects lone UTF-16 surrogates (0xD800..0xDFFF)', () {
@@ -201,15 +224,22 @@ void main() {
       expect(decoded.verifyDigest(codec), isTrue);
     });
 
-    test('cursorSeq redelivery keeps sourceFactRef and economicContentSha256 unchanged', () {
+    test('cursorSeq redelivery with equivalent moneyAmount 146400.0 keeps sourceFactRef and economicContentSha256 unchanged', () {
       final redelivered = baseEnvelope(
         cursorSeq: '99012',
         specRev: '2027-01',
         occurredAt: '2026-01-01T08:00:00.000Z',
+        amount: '146400.0',
       );
       redelivered['digest'] = codec.digest(redelivered);
+      expect(
+        redelivered['digest'],
+        'sha256:db03963d5f8f3c370a21b2e24c3dfaf0a0ec2955fbad6945b6ee32275917394f',
+      );
 
       final decoded = codec.decode(jsonEncode(redelivered)) as AccountingFactV1;
+      expect(decoded.money.minor, BigInt.from(14640000));
+      expect(decoded.verifyDigest(codec), isTrue);
       expect(
         decoded.computeSourceFactRef(),
         'sha256:2ff95b1dbbcece1a2d74848e877115ef17993c141f3100dcfa655be45e0f5426',

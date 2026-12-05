@@ -1,4 +1,4 @@
-# billium-contracts — ревизия спеки 2026-12
+# billium-contracts — ревизия спеки 2027-01
 
 Статус: **draft** до release gate P10 (M-01, M-03). Источник смысла — `docs/contracts/billium-contracts-v1.md`;
 ревизия ему не противоречит, расхождение оформляется D#. PHP `axiomasoft/billium-contracts` и Dart
@@ -9,7 +9,7 @@
 | Файл | Назначение | Как меняется |
 |:--|:--|:--|
 | `01-money-wire.md` … `06-conformance.md` | документы правил с маркерами `[BC-<AREA>-<NN>]` | вручную, каждая строка правила со ссылками REQ/INV/D#/M (D7) |
-| `schema/**` | JSON Schema 2020-12, `$id` = `urn:billium:spec:2026-12:<path>` | вручную, проверяет `scripts/spec/lint.py` |
+| `schema/**` | JSON Schema 2020-12, `$id` = `urn:billium:spec:2027-01:<path>` | вручную, проверяет `scripts/spec/lint.py` |
 | `problem-codes.json` | единственный реестр кодов ошибок (M-44, M-45) | вручную |
 | `currencies.json` | таблица ISO 4217 со scale (D19) | `scripts/spec/build-currencies.py` из `sources/list-one.xml` |
 | `sources/list-one.xml` | SIX ISO 4217 List One, байты как скачаны | заменяется только новой загрузкой |
@@ -85,6 +85,8 @@ envelopes, `ERR` — ошибки, `EVT` — события и receipts, `CNF` �
 | `external.import.v1` | `schema/import/external.v1.json` | входящая запись external import (D71) |
 | `external.import.manifest.v1` | `schema/import/manifest.v1.json` | иммутабельный manifest экспорта источника (D71) |
 | `external.import.preview.v1` | `schema/import/preview.v1.json` | типизированный отчёт preview валидации import (D71) |
+| `billium.accounting.fact.v1` | `schema/accounting/fact.v1.json` | событие AR-субкниги |
+| `billium.reconciliation.subledger_balance.v1` | `schema/reconciliation/account_balance.v1.json` | ответ сверки субкниги |
 
 Общие узлы: `schema/common/defs.json` (идентификаторы, время, digest, все перечисления),
 `schema/common/money-wire.json`, `schema/problem/problem.json`. Формат conformance:

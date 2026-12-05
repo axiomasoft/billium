@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
+import 'accounting_fact_wire.dart';
 import 'envelope.dart';
 import 'generated/envelopes.g.dart';
 import 'generated/problem_codes.g.dart';
@@ -99,6 +100,9 @@ final class Codec {
           decode(canonicalizeValue(child));
         }
       }
+    }
+    if (schema == 'billium.accounting.fact.v1') {
+      validateAccountingFactWire(raw);
     }
 
     final effect = schema == 'payment.effect.outcome.v1'
