@@ -613,7 +613,7 @@
   {
     "id": "BC-ENV-49",
     "doc": "03-envelopes.md",
-    "line_digest": "sha256:70c4ede34b6bb9e00a0e5166525872b20ba446fd137c3c714fe6fe7a775d8ffa",
+    "line_digest": "sha256:5879d59225c41216e4f0021087401e06aeeff90dee77b9692d58b40f2c6c2d1f",
     "refs": [
       "REQ-CON-20",
       "REQ-CON-02",
@@ -624,7 +624,7 @@
   {
     "id": "BC-ENV-50",
     "doc": "03-envelopes.md",
-    "line_digest": "sha256:98d4a656fce870d6c1da28ade73bcba2b8a55e318f04f1361d92f3ffa708a5d4",
+    "line_digest": "sha256:7e51848752bc1a6e03758c103be95d65c993ea1d86b8819417577b295ec1d7c7",
     "refs": [
       "REQ-CON-20",
       "INV-05",

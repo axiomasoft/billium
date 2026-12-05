@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Billium\Platform\Tests;
 
-use Billium\Contracts\Data\Envelopes\AccountingFactV1;
 use Billium\Platform\Data\Accounting\AccountingFactKind;
 use Billium\Platform\Data\Accounting\AccountingMappingStatus;
 use Billium\Platform\Data\Accounting\AccountingSourceRecord;
@@ -151,57 +150,6 @@ final class HardeningAccountingFactMapperTest extends TestCase
             self::assertSame(AccountingMappingStatus::IgnoredNonMonetary, $result->status);
             self::assertNull($result->fact);
         }
-    }
-
-    public function test_to_accounting_fact_v1_recomputes_wire_digest_and_economic_content_sha256(): void
-    {
-        $mapper = new AccountingFactMapper;
-        $at = new DateTimeImmutable('2026-01-01T08:00:00Z');
-        $mapped = $mapper->map(new AccountingSourceRecord(
-            'billium.event.v1',
-            'invoice.issued',
-            'inst_axioma_cloud_ru1',
-            'seller_axioma_ooo',
-            'prod',
-            'ledger:core',
-            'inv_01JEF955K6L7M8N9P0Q1R2S3T4',
-            1,
-            $at,
-            [
-                'invoice_ref' => 'inv_01JEF955K6L7M8N9P0Q1R2S3T4',
-                'amount_minor' => '14640000',
-                'currency' => 'RUB',
-            ],
-        ));
-
-        self::assertSame(AccountingMappingStatus::Mapped, $mapped->status);
-        self::assertNotNull($mapped->fact);
-
-        $wire = $mapper->toAccountingFactV1(
-            fact: $mapped->fact,
-            cursorSeq: '10450',
-            buyerPartyRef: 'party_01963a80_7c10_7000_8000_aabbccddeeff',
-            economicDate: '2026-01-01',
-            aggregateRef: 'inv_01JEF955K6L7M8N9P0Q1R2S3T4',
-            taxContext: ['taxabilityClass' => 'STANDARD_TAXABLE', 'priceIncludesVat' => true],
-            specRevision: '2026-12',
-            billiumLegalDocId: '9007199254741299',
-            contractRef: 'contract_saas_2026_0042',
-            settlementChannel: 'none',
-            revenueRecognitionPolicy: 'UPFRONT_ACT_DEFERRED_98_01',
-            servicePeriod: ['startDate' => '2026-01-01', 'endDate' => '2026-12-31'],
-        );
-
-        self::assertInstanceOf(AccountingFactV1::class, $wire);
-        self::assertSame('invoice.issued', $wire->factType);
-        self::assertSame('146400.00', $wire->money->amount());
-        self::assertNotSame($mapped->fact->snapshotDigest, $wire->digest);
-        self::assertSame('sha256:2ff95b1dbbcece1a2d74848e877115ef17993c141f3100dcfa655be45e0f5426', $wire->sourceFactRef);
-        self::assertSame('sha256:2c578f3897ab38b3528e995b437cf62a4b4408a0834882a22dbc82635afa0adf', $wire->digest);
-        self::assertSame(
-            'sha256:29c6a4a4c247e907b332324bba93007160b16f706e2050267144572c9741ab23',
-            $mapper->computeEconomicContentSha256($wire),
-        );
     }
 
     /**

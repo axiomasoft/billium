@@ -134,13 +134,8 @@ def render_envelope(envelope: Envelope) -> str:
     constructor = "".join(
         f"    {'required ' if m.required else ''}this.{m.name},\n" for m in ordered
     )
-    def argument_expr(name: str, kind: str, required: bool) -> str:
-        if envelope.schema == "billium.accounting.fact.v1" and name == "money":
-            return f"requireEquivalentMoney(raw, '{name}')"
-        return f"{HELPERS[(kind, required)]}(raw, '{name}')"
-
     arguments = "".join(
-        f"        {m.name}: {argument_expr(m.name, m.kind, m.required)},\n" for m in ordered
+        f"        {m.name}: {HELPERS[(m.kind, m.required)]}(raw, '{m.name}'),\n" for m in ordered
     )
     fields = "".join(
         f"  final {DART_TYPES[m.kind]}{'' if m.required else '?'} {m.name};\n" for m in ordered

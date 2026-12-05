@@ -97,7 +97,7 @@ final class SchemaValidator
 
         $entersMoney = str_ends_with($targetDocument, self::MONEY_DOCUMENT) && ! str_ends_with($document, self::MONEY_DOCUMENT);
         if ($entersMoney) {
-            return $this->money($instance, $schema, $targetDocument, $parent, str_ends_with($document, 'accounting/fact.v1.json'));
+            return $this->money($instance, $schema, $targetDocument, $parent);
         }
         if (str_ends_with($targetDocument.'#'.$pointer, self::TOTAL_DEFINITION)) {
             return $this->total($instance, $parent);
@@ -109,10 +109,10 @@ final class SchemaValidator
     /**
      * @param  array<string, mixed>  $schema
      */
-    private function money(mixed $instance, array $schema, string $document, ?stdClass $parent, bool $equivalentScale = false): bool
+    private function money(mixed $instance, array $schema, string $document, ?stdClass $parent): bool
     {
         try {
-            $equivalentScale ? AccountingMoney::fromWire($instance) : Money::fromWire($instance);
+            Money::fromWire($instance);
         } catch (ProblemException $exception) {
             $this->deferred ??= $exception->problem;
 

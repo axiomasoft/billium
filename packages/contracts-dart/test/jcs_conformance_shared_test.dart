@@ -236,8 +236,31 @@ void main() {
         redelivered['digest'],
         'sha256:db03963d5f8f3c370a21b2e24c3dfaf0a0ec2955fbad6945b6ee32275917394f',
       );
+      expect(
+        AccountingFactV1Digest.computeEconomicContentSha256FromMap(redelivered),
+        'sha256:29c6a4a4c247e907b332324bba93007160b16f706e2050267144572c9741ab23',
+      );
+      // Wire MoneyWire strictly requires fixed ISO 4217 scale (BC-MW-03).
+      expect(
+        () => codec.decode(jsonEncode(redelivered)),
+        throwsA(
+          isA<ProblemException>().having(
+            (e) => e.problem,
+            'problem',
+            ProblemCode.moneyScaleInvalid,
+          ),
+        ),
+      );
 
-      final decoded = codec.decode(jsonEncode(redelivered)) as AccountingFactV1;
+      final canonicalRedelivered = baseEnvelope(
+        cursorSeq: '99012',
+        specRev: '2027-01',
+        occurredAt: '2026-01-01T08:00:00.000Z',
+        amount: '146400.00',
+      );
+      canonicalRedelivered['digest'] = codec.digest(canonicalRedelivered);
+      final decoded =
+          codec.decode(jsonEncode(canonicalRedelivered)) as AccountingFactV1;
       expect(decoded.money.minor, BigInt.from(14640000));
       expect(decoded.verifyDigest(codec), isTrue);
       expect(

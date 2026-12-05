@@ -6,7 +6,6 @@ namespace Billium\Contracts\Data\Envelopes;
 
 use Billium\Contracts\Data\Envelope;
 use Billium\Contracts\Data\Money;
-use Billium\Contracts\Internal\AccountingMoney;
 use Packman\Attributes\Api;
 
 /**
@@ -66,7 +65,7 @@ final readonly class AccountingFactV1 extends Envelope
             revision: self::int($raw, 'revision'),
             economicDate: self::string($raw, 'economicDate'),
             occurredAt: self::string($raw, 'occurredAt'),
-            money: AccountingMoney::fromWire($raw->money ?? null),
+            money: self::money($raw, 'money'),
             taxContext: self::object($raw, 'taxContext'),
             digest: self::string($raw, 'digest'),
             billiumLegalDocId: self::optString($raw, 'billiumLegalDocId'),

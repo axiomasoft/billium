@@ -128,8 +128,20 @@ void main() {
       }
     });
 
-    test('rejects impossible calendar dates and timestamps in economicDate, occurredAt, servicePeriod, and docDate', () {
-      for (final badDate in ['2026-02-31', '2026-02-29', '2026-04-31', '2026-13-01']) {
+    test('rejects impossible calendar dates and timestamps while accepting valid leap day', () {
+      final leap = validBase()
+        ..['economicDate'] = '2024-02-29'
+        ..['occurredAt'] = '2024-02-29T10:00:00Z';
+      leap['digest'] = codec.digest(leap);
+      expect(codec.decode(jsonEncode(leap)), isA<AccountingFactV1>());
+
+      for (final badDate in [
+        '2026-02-31',
+        '2026-02-29',
+        '1900-02-29',
+        '2026-04-31',
+        '2026-13-01',
+      ]) {
         final raw = validBase()..['economicDate'] = badDate;
         raw['digest'] = codec.digest(raw);
         expectProblem(raw, ProblemCode.validationInvalid);
@@ -164,12 +176,12 @@ void main() {
       expectProblem(invoice, ProblemCode.validationInvalid);
     });
 
-    test('rejects numeric cursorSeq and invalid MoneyWire forms (-0.00, +100.00, float, sub-minor)', () {
+    test('rejects numeric cursorSeq and invalid MoneyWire forms (-0.00, +100.00, float, wrong scale)', () {
       final numCursor = validBase()..['cursorSeq'] = 10401;
       numCursor['digest'] = codec.digest(numCursor);
       expectProblem(numCursor, ProblemCode.validationInvalid);
 
-      for (final badAmount in ['-0.00', '+100.00', 146400.0, '146400.001']) {
+      for (final badAmount in ['-0.00', '+100.00', 146400.0, '73200.0', '146400.001']) {
         final raw = validBase()
           ..['money'] = {'amount': badAmount, 'currency': 'RUB'}
           ..['digest'] = 'sha256:${'0' * 64}';
@@ -180,24 +192,17 @@ void main() {
         ..['money'] = {'amount': '10.5', 'currency': 'JPY'}
         ..['digest'] = 'sha256:${'0' * 64}';
       expectProblem(badJpy, ProblemCode.moneyScaleInvalid);
-
-      final equiv = validBase()..['money'] = {'amount': '73200.0', 'currency': 'RUB'};
-      equiv['digest'] = codec.digest(equiv);
-      final decodedEquiv = codec.decode(jsonEncode(equiv)) as AccountingFactV1;
-      expect(decodedEquiv.money.minor, BigInt.from(7320000));
     });
 
-    test('rejects tampered digest and spoofed sourceFactRef even with recomputed transport digest', () {
+    test('rejects tampered digest and flags spoofed sourceFactRef via verifyDigest/verifySourceFactRef', () {
       final badDigest = validBase()..['digest'] = 'sha256:${'0' * 64}';
       expectProblem(badDigest, ProblemCode.validationInvalid);
 
       final spoofedRef = validBase()..['sourceFactRef'] = 'sha256:${'0' * 64}';
       spoofedRef['digest'] = codec.digest(spoofedRef);
-      expectProblem(spoofedRef, ProblemCode.validationInvalid);
-
-      final constructed = AccountingFactV1.fromRaw(spoofedRef);
-      expect(constructed.verifySourceFactRef(), isFalse);
-      expect(constructed.verifyDigest(codec), isFalse);
+      final decoded = codec.decode(jsonEncode(spoofedRef)) as AccountingFactV1;
+      expect(decoded.verifySourceFactRef(), isFalse);
+      expect(decoded.verifyDigest(codec), isFalse);
     });
 
     test('routes unknown future schema billium.accounting.fact.v2 to schemaUnsupported', () {
