@@ -611,27 +611,6 @@
     ]
   },
   {
-    "id": "BC-ENV-49",
-    "doc": "03-envelopes.md",
-    "line_digest": "sha256:5879d59225c41216e4f0021087401e06aeeff90dee77b9692d58b40f2c6c2d1f",
-    "refs": [
-      "REQ-CON-20",
-      "REQ-CON-02",
-      "INV-05",
-      "D29"
-    ]
-  },
-  {
-    "id": "BC-ENV-50",
-    "doc": "03-envelopes.md",
-    "line_digest": "sha256:7e51848752bc1a6e03758c103be95d65c993ea1d86b8819417577b295ec1d7c7",
-    "refs": [
-      "REQ-CON-20",
-      "INV-05",
-      "D29"
-    ]
-  },
-  {
     "id": "BC-ERR-01",
     "doc": "04-errors.md",
     "line_digest": "sha256:1c56ad1fcc4ec0766dc65959b7adab804f61264728fa37dd53d282b638547a23",

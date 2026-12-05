@@ -10,7 +10,7 @@ const List<String> supportedSpecRevisions = ['2026-10', '2026-12', '2027-01'];
 /// Lock hashes by spec revision.
 const Map<String, String> specRevisionHashes = {
   '2026-10': 'sha256:224975f07c97b8793498f4aec142bdd4aa2be29c3bded382853d0b7fa845a0ad',
-  '2026-12': 'sha256:be2ac0a6e08523e9973e17a64dcecb44e547c81963d7c6feb31276302b7343d9',
+  '2026-12': 'sha256:2d08f4cd35c9129c7ed9afe0021f84efb4022dbb10e16e736e2a94fa59d01655',
   '2027-01': 'sha256:df22020ea1cd1761b84d9260ba733483ecce9bc6c6fa293f36b7fdf6b32e4147',
 };
 

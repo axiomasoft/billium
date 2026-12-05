@@ -194,15 +194,17 @@ void main() {
       expectProblem(badJpy, ProblemCode.moneyScaleInvalid);
     });
 
-    test('rejects tampered digest and flags spoofed sourceFactRef via verifyDigest/verifySourceFactRef', () {
+    test('rejects tampered digest and spoofed sourceFactRef even with recomputed transport digest', () {
       final badDigest = validBase()..['digest'] = 'sha256:${'0' * 64}';
       expectProblem(badDigest, ProblemCode.validationInvalid);
 
       final spoofedRef = validBase()..['sourceFactRef'] = 'sha256:${'0' * 64}';
       spoofedRef['digest'] = codec.digest(spoofedRef);
-      final decoded = codec.decode(jsonEncode(spoofedRef)) as AccountingFactV1;
-      expect(decoded.verifySourceFactRef(), isFalse);
-      expect(decoded.verifyDigest(codec), isFalse);
+      expectProblem(spoofedRef, ProblemCode.validationInvalid);
+
+      final constructed = AccountingFactV1.fromRaw(spoofedRef);
+      expect(constructed.verifySourceFactRef(), isFalse);
+      expect(constructed.verifyDigest(codec), isFalse);
     });
 
     test('routes unknown future schema billium.accounting.fact.v2 to schemaUnsupported', () {

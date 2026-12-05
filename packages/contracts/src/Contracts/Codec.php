@@ -126,6 +126,22 @@ final readonly class Codec
         if ($variant['verifyDigest'] && property_exists($value, $member) && $value->{$member} !== $this->digest($value, $member)) {
             throw new ProblemException(ProblemCode::ValidationInvalid, "{$member} differs from the digest of the canonical form");
         }
+        if ($value->schema === 'billium.accounting.fact.v1') {
+            $expectedSourceFactRef = $this->digest([
+                'aggregateRef' => $value->aggregateRef ?? null,
+                'environment' => $value->environment ?? null,
+                'factType' => $value->factType ?? null,
+                'installationRef' => $value->installationRef ?? null,
+                'revision' => $value->revision ?? null,
+                'sellerRef' => $value->sellerRef ?? null,
+            ]);
+            if (($value->sourceFactRef ?? null) !== $expectedSourceFactRef) {
+                throw new ProblemException(
+                    ProblemCode::ValidationInvalid,
+                    'sourceFactRef differs from the canonical identity tuple digest',
+                );
+            }
+        }
         if ($value->schema === 'billium.feed.page.v1' && is_array($value->events)) {
             foreach ($value->events as $event) {
                 // A page cannot bypass the event codec's semantics or this client's negotiated capabilities.

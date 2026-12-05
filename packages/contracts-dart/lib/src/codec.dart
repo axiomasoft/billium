@@ -151,6 +151,22 @@ final class Codec {
         '$member differs from the digest of the canonical form',
       );
     }
+    if (schema == 'billium.accounting.fact.v1') {
+      final expectedSourceFactRef = digest({
+        'aggregateRef': raw['aggregateRef'],
+        'environment': raw['environment'],
+        'factType': raw['factType'],
+        'installationRef': raw['installationRef'],
+        'revision': raw['revision'],
+        'sellerRef': raw['sellerRef'],
+      });
+      if (raw['sourceFactRef'] != expectedSourceFactRef) {
+        throw const ProblemException(
+          ProblemCode.validationInvalid,
+          'sourceFactRef differs from the canonical identity tuple digest',
+        );
+      }
+    }
     if (schema == 'billium.feed.page.v1' && raw['events'] is List) {
       for (final event in raw['events']! as List) {
         // Nested events retain the same semantic and negotiated capability checks.
