@@ -269,7 +269,7 @@ def migration_tables(source: str) -> list[str]:
     source = re.sub(r"/\*.*?\*/|//[^\n]*|#[^\n]*", "", source, flags=re.S)
     found = re.findall(r"\bSchema\s*::\s*create\s*\(\s*['\"](billium_[a-z0-9_]+)['\"]", source, flags=re.I)
     found += re.findall(
-        r"\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:\"?public\"?\.)?\"?(billium_[a-z0-9_]+)\"?",
+        r"\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:\"?(?:public|__SCHEMA__|\{schema\})\"?\.)?\"?(billium_[a-z0-9_]+)\"?",
         source,
         flags=re.I,
     )

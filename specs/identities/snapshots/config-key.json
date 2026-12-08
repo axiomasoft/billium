@@ -28,5 +28,6 @@
   "billium.runner.root_deadline_ms",
   "billium.runtime_role.preflight",
   "billium.schedule.enabled",
+  "billium.schema",
   "billium.usage.enabled"
 ]

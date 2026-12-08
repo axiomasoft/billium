@@ -123,6 +123,7 @@ final readonly class AdmissionStorage
         if (! in_array($kind, [EffectKind::Capture, EffectKind::VoidAuthorization, EffectKind::Refund], true) || $sourceContext === '' || $businessIntentRef === '') {
             throw new ProblemException(ProblemCode::ValidationInvalid, 'A child kind and complete business identity are required');
         }
+
         return $this->tables->withScope($scope, function () use ($scope, $kind, $sourceContext, $businessIntentRef, $context): ?OperationRecord {
             $caller = $this->tables->caller($context);
             $source = $context?->spec()->financialScope?->sourceAuthority;

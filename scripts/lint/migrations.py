@@ -38,7 +38,7 @@ def lint(path: Path, source: str) -> list[str]:
     down = re.search(r"function\s+down\s*\([^)]*\)\s*(?::\s*\w+)?\s*\{(.*?)\}", code, re.S)
     reject(down is None or not re.fullmatch(r"\s*throw\s+new\s+\\?LogicException\s*\(.*?\)\s*;\s*", down[1], re.S),
            "down() must only throw new LogicException (no destructive rollback)")
-    table = r'(?:"?public"?\s*\.\s*)?"?([a-zA-Z_][a-zA-Z_0-9]*)"?'
+    table = r'(?:"?(?:public|__SCHEMA__|\{schema\})"?\s*\.\s*)?"?([a-zA-Z_][a-zA-Z_0-9]*)"?'
     for pattern in [r"\b(?:CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|ALTER\s+TABLE\s+(?:ONLY\s+)?)" + table,
                     r"Schema::(?:create|table)\s*\(\s*['\"]([^'\"]+)"]:
         for match in re.finditer(pattern, code, re.I):
@@ -71,7 +71,7 @@ def lint(path: Path, source: str) -> list[str]:
 
     for helper in re.finditer(r"RuntimeGrants::grant\s*\(\s*['\"]([^'\"]+)['\"]\s*,\s*['\"]([^'\"]+)['\"]", code):
         privileges, target = helper.groups()
-        reject(target.removeprefix('public.') in PROTECTED and re.search(r"\b(?:ALL|INSERT|UPDATE|DELETE|TRUNCATE|REFERENCES|TRIGGER)\b", privileges, re.I),
+        reject(re.sub(r'^(?:public|__SCHEMA__|\{schema\})\.', '', target) in PROTECTED and re.search(r"\b(?:ALL|INSERT|UPDATE|DELETE|TRUNCATE|REFERENCES|TRIGGER)\b", privileges, re.I),
                "RuntimeGrants cannot grant protected raw DML")
 
     for grant in re.finditer(r"\bGRANT\s+(.*?)\s+ON\s+(.*?)\s+TO\s+([^;]+);", code, re.I | re.S):

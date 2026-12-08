@@ -12,6 +12,7 @@ use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Execution\Contracts\ExecutionReadiness;
 use Billium\Server\Internal\Readiness;
+use Closure;
 use DateTimeImmutable;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Connection;

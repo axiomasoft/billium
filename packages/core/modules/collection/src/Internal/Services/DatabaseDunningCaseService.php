@@ -1339,20 +1339,18 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
 
         $caseId = RowCast::integer($outcome->body['caseId'] ?? null, 'caseId');
         $stepId = RowCast::integer($outcome->body['stepId'] ?? null, 'stepId');
-        [$caseRow, $stepRow] = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static function (Connection $connection) use ($caller, $caseId, $stepId): array {
-            return [
-                $connection->table(BilliumSchema::qualify('billium_collection_dunning_case'))
-                    ->where('seller_ref', $caller->sellerRef)
-                    ->where('environment', $caller->environment)
-                    ->where('id', $caseId)
-                    ->first(),
-                $connection->table(BilliumSchema::qualify('billium_collection_step'))
-                    ->where('seller_ref', $caller->sellerRef)
-                    ->where('environment', $caller->environment)
-                    ->where('id', $stepId)
-                    ->first(),
-            ];
-        });
+        [$caseRow, $stepRow] = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $connection): array => [
+            $connection->table(BilliumSchema::qualify('billium_collection_dunning_case'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('id', $caseId)
+                ->first(),
+            $connection->table(BilliumSchema::qualify('billium_collection_step'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('id', $stepId)
+                ->first(),
+        ]);
         $caseRow ??= throw new LogicException('Transitioned dunning case missing');
         $stepRow ??= throw new LogicException('Transitioned collection step missing');
 

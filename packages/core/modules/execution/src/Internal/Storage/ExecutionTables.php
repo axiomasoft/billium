@@ -153,7 +153,7 @@ final class ExecutionTables
         if ($context !== null) {
             return $read();
         }
-        $db = $this->database(null);
+        $db = $this->database();
         $caller = $this->caller();
         if ($db->transactionLevel() > 0) {
             RlsSessionContext::apply($db, $caller, [

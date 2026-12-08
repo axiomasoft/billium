@@ -120,7 +120,7 @@ final readonly class BilliumRls
             $statements[] = self::policyDdl($table, $predicate, $target);
         }
 
-        $db->unprepared(implode("\n", $statements));
+        $db->getPdo()->exec(implode("\n", $statements));
     }
 
     /**
@@ -141,7 +141,7 @@ final readonly class BilliumRls
                 SQL;
         }
 
-        $db->unprepared(implode("\n", $statements));
+        $db->getPdo()->exec(implode("\n", $statements));
     }
 
     /**
@@ -155,7 +155,7 @@ final readonly class BilliumRls
             $statements[] = self::policyDdl($table, $predicate, $target);
         }
 
-        $db->unprepared(implode("\n", $statements));
+        $db->getPdo()->exec(implode("\n", $statements));
     }
 
     private static function policyDdl(string $table, string $predicate, string $schema): string

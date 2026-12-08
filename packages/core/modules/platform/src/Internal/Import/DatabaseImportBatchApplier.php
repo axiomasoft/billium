@@ -80,8 +80,8 @@ final readonly class DatabaseImportBatchApplier implements ImportBatchApplier
      * @param  Closure(): ImportMonetaryPort  $monetaryPort
      */
     public function __construct(
-        DatabaseManager $databases,
-        BilliumOptions $options,
+        private DatabaseManager $databases,
+        private BilliumOptions $options,
         private ImportIdentityStore $store,
         private ImportPreviewEvaluator $previewEvaluator,
         private ImportReconciler $reconciler,
