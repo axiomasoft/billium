@@ -46,6 +46,7 @@ use Billium\Testkit\Fixtures\ProcessBarrier;
 use Billium\Testkit\Fixtures\ProcessIdentity;
 use Closure;
 use DateTimeImmutable;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -53,6 +54,8 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('pg')]
 final class UnknownResultTest extends ExecutionTestCase
 {
+    public const string ABSENCE_DISPATCH_LEASE = '+8 seconds';
+
     public static function attemptRef(): string
     {
         return PaymentIdentity::reference(Fixture::scope(), 'root-a', 'attempt');
@@ -117,6 +120,15 @@ final class UnknownResultTest extends ExecutionTestCase
     public static function events(string $path, string $kind): int
     {
         return count(array_filter(new DurableJournal($path)->records(), static fn (object $row): bool => $row instanceof JournalEvent && $row->kind === $kind));
+    }
+
+    public static function awaitRequestDeadline(Connection $owner, string $attemptRef, DateTimeImmutable $deadline): void
+    {
+        self::assertNotNull($owner->selectOne(
+            "SELECT pg_sleep(greatest(0, extract(epoch FROM (greatest(due_at, ?::timestamptz) - clock_timestamp())))::double precision)
+             FROM billium_execution_dispatch_work WHERE attempt_ref = ? AND state = 'due'",
+            [$deadline->format('Y-m-d H:i:s.uP'), $attemptRef],
+        ));
     }
 
     public static function clean(string $path): void
@@ -319,7 +331,7 @@ final class UnknownResultTest extends ExecutionTestCase
             Fixture::seedMerchant($app, $cap);
             $host = Fixture::host($app, $path, cap: $cap, mode: ResponseMode::Unavailable, clock: $clock);
             $app->make(RootPaymentCommands::class)->admit(Fixture::scope(), Fixture::wire())->orThrow();
-            $app->make(AttemptWorker::class)->dispatch(Fixture::scope(), self::attemptRef(), 'original', new DateTimeImmutable('+1 second'))->orThrow();
+            $app->make(AttemptWorker::class)->dispatch(Fixture::scope(), self::attemptRef(), 'original', new DateTimeImmutable(self::ABSENCE_DISPATCH_LEASE))->orThrow();
             $ticket = array_find(new DurableJournal($path.'.host')->records(), static fn (object $entry): bool => $entry instanceof DispatchTicket);
             self::assertInstanceOf(DispatchTicket::class, $ticket);
             $store = $app->make(ExecutionStore::class);
@@ -330,7 +342,7 @@ final class UnknownResultTest extends ExecutionTestCase
             self::assertNotNull($attempt->requestDeadlineAt);
             self::assertNotNull($attempt->startedAt);
             $host->retire($ticket->claims, 'retired-all-fixture-egress');
-            usleep(1_100_000);
+            self::awaitRequestDeadline($this->owner(), $attempt->attemptRef, $attempt->requestDeadlineAt);
             $clock->now = $case === 'short-window' ? $attempt->startedAt : new DateTimeImmutable;
             $verifier = new SimulatedAbsenceVerifier(new DurableJournal($path), new DurableJournal($path.'.host'), new DurableJournal($path.'.cert'), $clock, $cap,
                 static fn (): int => $app->make(DatabaseManager::class)->connection()->transactionLevel());
@@ -374,7 +386,7 @@ final class UnknownResultTest extends ExecutionTestCase
             Fixture::host($app, $path, mode: ResponseMode::AcceptedThenTimeout);
             $app->make(RootPaymentCommands::class)->admit(Fixture::scope(), Fixture::wire())->orThrow();
             $worker = $app->make(AttemptWorker::class);
-            $outcome = $worker->dispatch(Fixture::scope(), self::attemptRef(), 'worker', new DateTimeImmutable('+1 second'));
+            $outcome = $worker->dispatch(Fixture::scope(), self::attemptRef(), 'worker', new DateTimeImmutable('+1 minute'));
             self::assertSame('unknown', $outcome->body['status']);
             self::assertSame(AttemptState::Unknown, $app->make(ExecutionStore::class)->attempt(Fixture::scope(), self::attemptRef())?->state);
             self::assertSame(1, $this->rows('billium_execution_dispatch_work', "state='due'"));

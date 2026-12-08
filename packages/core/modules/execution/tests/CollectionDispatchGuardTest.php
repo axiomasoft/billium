@@ -182,7 +182,7 @@ final class CollectionDispatchGuardTest extends ExecutionTestCase
         $owner->exec("CREATE TRIGGER billium_test_refuse BEFORE UPDATE ON billium_execution_attempt FOR EACH ROW WHEN (OLD.state='admitted' AND NEW.state='dispatching') EXECUTE FUNCTION billium_test_refuse_start()");
         try {
             try {
-                $app->make(AttemptWorker::class)->dispatch(Fixture::scope(), UnknownResultTest::attemptRef(), 'refused', new DateTimeImmutable('+1 second'));
+                $app->make(AttemptWorker::class)->dispatch(Fixture::scope(), UnknownResultTest::attemptRef(), 'refused', new DateTimeImmutable('+1 minute'));
                 self::fail('Failed attempt CAS committed a permit');
             } catch (ProblemException $e) {
                 self::assertSame(ProblemCode::RecoveryRequired, $e->problem);
