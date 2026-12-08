@@ -35,7 +35,7 @@ LOG_FILE="$(mktemp)"
 trap 'rm -f "$LOG_FILE"' EXIT
 
 set +e
-vendor/bin/pest packages/core/tests/P10/BillingRecoveryDrillTest.php --filter="/${FILTER}/" --colors=never >"$LOG_FILE" 2>&1
+vendor/bin/pest packages/core/tests/Qualification/BillingRecoveryDrillTest.php --filter="/${FILTER}/" --colors=never >"$LOG_FILE" 2>&1
 EXIT_CODE=$?
 set -e
 

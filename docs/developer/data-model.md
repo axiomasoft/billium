@@ -153,8 +153,18 @@ Ledger регистрирует пять ключей `billium.snapshot_sources`
 | `300001` — потоки, метрики и неизменяемые нормализованные факты | `billium_usage_stream`, `billium_usage_metric`, `billium_usage_fact` |
 | `300002` — финальность, политики агрегации, головы источников, снимки агрегатов, участники и события | `billium_usage_source_finality_contract`, `billium_usage_aggregation_policy`, `billium_usage_source_head`, `billium_usage_source_completeness`, `billium_usage_aggregate_series_head`, `billium_usage_aggregate_snapshot`, `billium_usage_aggregate_member`, `billium_usage_aggregate_distinct_member`, `billium_usage_aggregate_reproducibility_event`, `billium_usage_aggregate_event` |
 
-Идентичность факта — `(seller, source, factId, revision)`; коррекция — та же идентичность с большей ревизией.
-Финальность агрегата — watermark ≥ конца окна и полнота всех обязательных источников.
+Первичный ключ записи факта включает `seller_ref`, `environment`, `source`, `fact_id` и `revision`.
+Цепочка начинается с ревизии 1. Коррекция ссылается на предыдущую ревизию и её digest, увеличивает номер
+ревизии на единицу и сохраняет метрику, атрибуцию, интервал и группировку. [Проверки цепочки](../../packages/core/modules/usage/tests/Feature/UsageAdmissionTest.php)
+Для финальности каждый обязательный источник должен полностью покрывать окно, а его watermark должен достигнуть
+конца окна плюс grace из контракта финальности.
+
+Для удаления идентификаторов участников distinct-агрегата предусмотрена функция
+`billium_usage_erase_distinct_members(seller, environment, snapshot_ids)`. Она ограничена 1000 элементами массива за вызов,
+обнуляет идентификаторы участников в указанной области и записывает для снимков событие воспроизводимости `erased`;
+снимок агрегата и его количество при этом сохраняются. Обычная рабочая роль не может вызвать эту функцию. После удаления повторная
+проверка воспроизводимости соответствующего агрегата отклоняется. Удаление исходных фактов согласуется отдельно с
+владельцем политики хранения и приватности. [Проверка удаления и воспроизводимости](../../packages/core/modules/usage/tests/Feature/AggregationFreezeTest.php)
 
 ## Rating
 

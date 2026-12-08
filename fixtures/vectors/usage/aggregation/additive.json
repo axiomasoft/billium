@@ -1,6 +1,6 @@
 {
   "id": "usage/aggregation/additive",
-  "description": "P4.3 algorithm input executed by usage Pest tests; conformance verifies canonical fixture integrity, not the aggregation algorithm.",
+  "description": "algorithm input executed by usage Pest tests; conformance verifies canonical fixture integrity, not the aggregation algorithm.",
   "spec_refs": [
     "D13",
     "D19",

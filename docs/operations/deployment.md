@@ -52,20 +52,22 @@ Billium сам выставляет лимиты на уровне транза�
 | Настройка | Где | Значение |
 |:--- |:--- |:--- |
 | `statement_timeout`, `idle_in_transaction_session_timeout` | каждая корневая операция (`DatabaseOperationRunner`) | `billium.runner.root_deadline_ms`, по умолчанию 30 с |
-| `lock_timeout` | захват ключа идемпотентности (`DatabaseIdempotencyStore`) | `billium.idempotency.lock_timeout_ms`, по умолчанию 5 с |
-| `lock_timeout` | закрытие финансовой сессии (`DatabaseInstallation`) | `billium.financial_session.seal_lock_timeout_ms`, по умолчанию 5 с |
+| `lock_timeout` | захват ключа идемпотентности (`DatabaseIdempotencyStore`) | `billium.idempotency.lock_timeout_ms`, по умолчанию 5 с; после захвата транзакции возвращается прежнее значение |
+| `lock_timeout` | закрытие финансовой сессии (`DatabaseInstallation`) | `billium.financial_session.seal_lock_timeout_ms`, по умолчанию 5 с; после блокировки сессии возвращается прежнее значение |
 | `lock_timeout`, `statement_timeout` | миграции существующих таблиц | `SET LOCAL` в каждой миграции |
 
 Корневая операция, упавшая из-за конфликта сериализации (`40001`), взаимной блокировки (`40P01`) или изменившегося
 плана блокировок, откатывается и повторяется целиком — до `billium.runner.max_attempts` попыток (по умолчанию 3).
+Перед повтором после `40001` и `40P01` исполнитель делает паузу 5–25 мс, умноженную на номер попытки, чтобы столкнувшиеся
+транзакции не начали заново одновременно; пауза идёт после отката и не держит блокировок.
 
 ## Гарантии рабочего режима
 
 1. **Нет сессионных advisory-блокировок.** Команды feed сериализуются через таблицу
    `billium_feed_command_lease` (монотонный `lease_epoch`, токен `lease_token`), поэтому всё работает за PgBouncer в
    режиме transaction pooling.
-2. **Онлайн-DDL.** Миграции существующих таблиц ставят `SET LOCAL lock_timeout`, добавляют ограничения в два шага
-   (`ADD CONSTRAINT... NOT VALID`, затем `VALIDATE CONSTRAINT` отдельной миграцией) и создают индексы на больших
+2. **Онлайн-DDL.** Новые миграции существующих таблиц обязаны ставить `SET LOCAL lock_timeout`, добавлять ограничения в два шага
+   (`ADD CONSTRAINT... NOT VALID`, затем `VALIDATE CONSTRAINT` отдельной миграцией) и создавать индексы на больших
    таблицах через `OnlineDdl::createIndexConcurrently()` вне транзакции. Подробнее —
    [миграции](../developer/migrations.md).
 3. **Необязательная изоляция продавцов через RLS.** Billium не поставляет RLS-политик, но каждая корневая операция,

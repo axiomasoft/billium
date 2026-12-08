@@ -1,6 +1,6 @@
 {
     "id": "rating/pipeline/graduated-verified-unit",
-    "description": "P4.7 retained-input quote: 100 calls at the graduated first tier; test-only price and no-tax declaration.",
+    "description": "retained-input quote: 100 calls at the graduated first tier; test-only price and no-tax declaration.",
     "spec_refs": [
         "D19",
         "D56",

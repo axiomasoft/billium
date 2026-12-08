@@ -34,6 +34,7 @@ use Billium\Platform\Data\Installation\FinancialSessionView;
 use Billium\Platform\Data\Installation\ModuleTransitionRequest;
 use Billium\Platform\Data\Installation\PlatformReceipt;
 use Billium\Platform\Exceptions\TransitionRefused;
+use Billium\Platform\Internal\Database\TransactionLockTimeout;
 use Closure;
 use DateTimeImmutable;
 use Illuminate\Database\Connection;
@@ -170,9 +171,9 @@ final readonly class DatabaseInstallation implements Installation, ModuleStateRe
         try {
             return $this->sessionOperation('seal', $transitionRef, [$epoch], function (TransactionContext $context, Connection $db) use ($transitionRef, $epoch): FinancialSessionView {
                 // Waits for every admitted root holding the row FOR SHARE, but never longer than the configured bound.
-                $db->statement("SET LOCAL lock_timeout = '{$this->sealLockTimeoutMs}ms'");
+                $previousLockTimeout = TransactionLockTimeout::bound($db, $this->sealLockTimeoutMs);
                 $current = $this->lockCurrentSession($context, $db);
-                $db->statement('SET LOCAL lock_timeout = 0');
+                TransactionLockTimeout::restore($db, $previousLockTimeout);
                 $current = $this->expectSession($current, $epoch, ['active', 'sealing']);
                 $this->authorize($context, 'seal', $transitionRef, [$epoch], $current);
                 $this->transitionSession($db, $context, $epoch, 'sealed', $transitionRef);

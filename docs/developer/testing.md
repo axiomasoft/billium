@@ -40,7 +40,7 @@ PACKMAN_TEST_DESTRUCTIVE_OPT_IN=1 vendor/bin/pest packages/core/modules/ledger/t
 | `…/tests/Schema`, `packages/core/tests/Schema` | Схема после миграций: таблицы, ограничения, права рабочей роли. |
 | `…/tests/Drill`, `packages/core/tests/Drill` | Учения: восстановление, клон, обновление со смешанными версиями. |
 | `packages/core/tests/Arch`, `packages/*/tests/Arch` | Архитектурные правила (см. ниже). |
-| [Проверки конфигураций и восстановления](../../packages/core/tests/P10) | Проверка состава пакетов, сохранения данных после сбоя, изоляции и планов запросов. |
+| [Проверки конфигураций и восстановления](../../packages/core/tests/Qualification) | Проверка состава пакетов, сохранения данных после сбоя, изоляции и планов запросов. |
 | `tests/minimal-host` | Минимальные хост-приложения для smoke-установки. |
 
 ## Архитектурные тесты

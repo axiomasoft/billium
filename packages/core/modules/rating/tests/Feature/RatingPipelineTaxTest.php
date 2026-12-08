@@ -8,12 +8,16 @@ use Billium\Contracts\Contracts\Codec;
 use Billium\Contracts\Data\Envelopes\PrepareObligation;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
+use Billium\Core\Tests\Support\FixtureArguments;
 use Billium\Rating\Contracts\PinnedRatingInputs;
 use Billium\Rating\Contracts\PriceVersionStore;
 use Billium\Rating\Contracts\RatingBooking;
 use Billium\Rating\Contracts\RatingQueries;
+use Billium\Rating\Data\Pricing\CommitmentTerms;
+use Billium\Rating\Data\Pricing\PriceVersion;
 use Billium\Rating\Data\Rating\FrozenRatingInputs;
 use Billium\Rating\Data\Rating\PreparedRating;
+use Billium\Rating\Internal\Canonical\CanonicalJson;
 use Billium\Rating\Tests\RatingTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -95,5 +99,28 @@ final class RatingPipelineTaxTest extends RatingTestCase
         self::assertSame($line->grossMinor, bcadd($line->netMinor, $line->taxMinor, 0));
         self::assertStringContainsString('0.03', $line->intermediatesJson);
         self::assertSame(1, $this->value('SELECT residual_minor FROM billium_rating_rated_line'));
+    }
+
+    public function test_commitment_tax_survives_booking_and_replay(): void
+    {
+        $fields = [...get_object_vars($this->price(version: 2, fixed: '0.006')), 'termsDigest' => 'draft',
+            'commitment' => new CommitmentTerms(sellerRef: 'seller-a', billingAccountRef: 'original-account',
+                componentRef: 'component-1', currency: 'USD', periodRef: 'october-2026', minimumMinor: 0,
+                maximumMinor: 100, consumedByAlreadyBilled: true, appliesAt: 'period_final')];
+        $fields['termsDigest'] = CanonicalJson::termsDigest(FixtureArguments::construct(class: PriceVersion::class, arguments: $fields));
+        $this->application()->make(PriceVersionStore::class)->publish(
+            price: FixtureArguments::construct(class: PriceVersion::class, arguments: $fields),
+            commandKey: 'fractional-commitment',
+        );
+        $this->tax->rate = '0.5';
+        $prepared = $this->prepared(priceVersion: 2);
+        self::assertSame(['1', '1', '2'], [$prepared->draft->netMinor, $prepared->draft->taxMinor, $prepared->draft->grossMinor]);
+
+        $receipt = $this->book($prepared);
+        self::assertSame('2', $receipt->grossMinor);
+        self::assertSame(2, $this->value('SELECT amount_due_minor FROM billium_obligation'));
+        $this->tax->rate = '0.8';
+        $replay = $this->application()->make(RatingQueries::class)->replay($receipt->basisRef);
+        self::assertSame($prepared->draft->ratedDigest, $replay->ratedDigest);
     }
 }

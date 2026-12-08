@@ -35,6 +35,10 @@ final class DatabaseOperationRunner implements OperationRunner
     /** SQLSTATEs whose whole database work may be repeated: serialization failure and deadlock. */
     private const array RETRYABLE = ['40001', '40P01'];
 
+    private const int MIN_RETRY_DELAY_US = 5_000;
+
+    private const int MAX_RETRY_DELAY_US = 25_000;
+
     /** The live attempt; the only context assertCurrent() accepts. */
     private ?Operation $current = null;
 
@@ -163,6 +167,8 @@ final class DatabaseOperationRunner implements OperationRunner
                 $this->current = null;
                 $this->rollBackAll();
                 if ($attempt < $this->maxAttempts && self::retryable($failure)) {
+                    self::backOff($failure, $attempt);
+
                     continue;
                 }
 
@@ -234,6 +240,18 @@ final class DatabaseOperationRunner implements OperationRunner
     {
         if ($this->connection->transactionLevel() > 0) {
             $this->connection->rollBack(0);
+        }
+    }
+
+    /**
+     * Serialization failures and deadlocks retried at once tend to collide again with the same contender; a short
+     * jittered pause (5-25 ms, times the attempt) spreads them. A changed lock plan is deterministic and retries at once.
+     * No transaction is open here, so the pause holds no lock and does not count against the next root deadline.
+     */
+    private static function backOff(Throwable $failure, int $attempt): void
+    {
+        if (! $failure instanceof LockPlanChanged) {
+            usleep(random_int(self::MIN_RETRY_DELAY_US, self::MAX_RETRY_DELAY_US) * $attempt);
         }
     }
 

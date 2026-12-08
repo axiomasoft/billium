@@ -39,16 +39,6 @@ runs:
         fi
         git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$PACKMAN_REF" "$url" packman
 
-    - name: Install stable PHP 8.6
-      if: inputs.php-version == '8.6'
-      shell: bash
-      run: |
-        # setup-php 2.40.0 predates the PHP 8.6 stable release.
-        sudo add-apt-repository -y ppa:ondrej/php
-        sudo apt-get install -y --no-install-recommends \
-          php8.6-{cli,dev,bcmath,curl,gmp,intl,mbstring,pgsql,sqlite3,xml,zip}
-        php8.6 -r 'exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 6 && PHP_EXTRA_VERSION === "" ? 0 : 1);'
-
     - name: Set up PHP
       if: inputs.php-version != ''
       uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
@@ -58,6 +48,12 @@ runs:
         ini-values: memory_limit=1G
         coverage: none
         tools: composer:2.11.3
+
+    - name: Verify stable PHP 8.6
+      if: inputs.php-version == '8.6'
+      shell: bash
+      run: |
+        php -r 'exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 6 && PHP_EXTRA_VERSION === "" ? 0 : 1);'
 
     - name: Build Xdebug for PHP 8.6
       if: inputs.php-version != '' && inputs.coverage == 'true'

@@ -59,7 +59,7 @@
       "owner": "usage/rating/ledger",
       "fixture": "fixtures/commercial-modules/acceptance-replay.json",
       "tests": [
-        "packages/core/tests/Integration/P4AcceptanceReplayTest.php::test_restore_permutation_and_late_revision_converge"
+        "packages/core/tests/Integration/CommercialAcceptanceReplayTest.php::test_restore_permutation_and_late_revision_converge"
       ],
       "expectation": "При увеличении количества со 100 до 150 и затем до 160 суммы с налогом составляют 12000, 16800, 17760 для graduated и 12000, 14400, 15360 для volume. Число записей исходных фактов, оснований и обязательств меняется с 1/1/1 на 3/2/2 и затем 4/3/3.",
       "check": "replay"
@@ -69,8 +69,8 @@
       "owner": "rating",
       "fixture": "fixtures/commercial-modules/acceptance-replay.json",
       "tests": [
-        "packages/core/tests/Integration/P4AcceptanceReplayTest.php::test_fixed_fee_restore_reuses_frozen_price_tax_and_receipt",
-        "packages/core/tests/Integration/P4AcceptanceReplayTest.php::test_restore_permutation_and_late_revision_converge"
+        "packages/core/tests/Integration/CommercialAcceptanceReplayTest.php::test_fixed_fee_restore_reuses_frozen_price_tax_and_receipt",
+        "packages/core/tests/Integration/CommercialAcceptanceReplayTest.php::test_restore_permutation_and_late_revision_converge"
       ],
       "expectation": "Зафиксированная цена 49,00 с налогом 20% даёт 5880 минимальных единиц. Для суммируемого потребления действуют ожидания EC-11 за исходный период. Повтор команды после восстановления не дублирует начисление.",
       "check": "replay"
@@ -159,12 +159,12 @@
       "owner": "core/usage/rating/schedule",
       "fixture": "docs/developer/commercial-modules.md",
       "tests": [
-        "packages/core/tests/Integration/P4ModuleCompositionTest.php",
-        "packages/core/tests/Integration/Usage/P4ModuleCompositionTest.php",
-        "packages/core/tests/Unit/Modules/P4ModuleCompositionTest.php",
-        "packages/core/tests/Integration/P4AnnualBookingTest.php",
-        "packages/core/tests/Integration/P4EmbeddedAllocationTest.php",
-        "packages/core/tests/Integration/P4HistoricalMetricRatingTest.php"
+        "packages/core/tests/Integration/CommercialModuleCompositionTest.php",
+        "packages/core/tests/Integration/Usage/CommercialModuleCompositionTest.php",
+        "packages/core/tests/Unit/Modules/CommercialModuleCompositionTest.php",
+        "packages/core/tests/Integration/CommercialAnnualBookingTest.php",
+        "packages/core/tests/Integration/CommercialEmbeddedAllocationTest.php",
+        "packages/core/tests/Integration/CommercialHistoricalMetricRatingTest.php"
       ],
       "expectation": "Проверяются варианты распределения полномочий между модулями, фиксированная цена без модулей usage и ledger, запись в ledger без рендеринга документов и выбор расширения по точной версии с отказом для неподдерживаемой версии.",
       "check": "composition"
@@ -174,7 +174,7 @@
       "owner": "usage",
       "fixture": "fixtures/vectors/usage/contracts/fact.json",
       "tests": [
-        "packages/core/tests/Integration/P4AcceptanceReplayTest.php::test_replayed_source_with_changed_payload_refuses_without_money"
+        "packages/core/tests/Integration/CommercialAcceptanceReplayTest.php::test_replayed_source_with_changed_payload_refuses_without_money"
       ],
       "expectation": "Повтор факта с той же идентичностью и другим содержимым возвращает billium.idempotency.conflict. Число исходных фактов, рассчитанных оснований и обязательств сохраняется.",
       "check": "replay"
@@ -191,7 +191,7 @@
       ],
       "tests": [
         "packages/core/modules/rating/tests/Feature/RatingPipelineUnknownPolicyTest.php::test_explicit_approved_zero_has_a_reason_and_no_obligation",
-        "packages/contracts/tests/Unit/P4ContractsTest.php"
+        "packages/contracts/tests/Unit/CommercialContractsTest.php"
       ],
       "fixtures": [
         "fixtures/vectors/rating/contracts/nocharge.json",
@@ -208,7 +208,7 @@
       "tests": [
         "packages/core/modules/rating/tests/Feature/CorrectionIntegrationSmokeTest.php::test_partial_cancel_accepts_retained_approved_quantity_snapshot",
         "packages/core/modules/rating/tests/Unit/ProrationCalculatorTest.php::test_unsupported_amendment_combinations_are_refused",
-        "packages/contracts/tests/Unit/P4ContractsTest.php"
+        "packages/contracts/tests/Unit/CommercialContractsTest.php"
       ],
       "fixtures": [
         "fixtures/vectors/usage/contracts/quantity.json",
@@ -223,7 +223,7 @@
         "rating-tiers"
       ],
       "tests": [
-        "packages/contracts/tests/Unit/P4ContractsTest.php",
+        "packages/contracts/tests/Unit/CommercialContractsTest.php",
         "packages/core/modules/rating/tests/Unit/ProrationCalculatorTest.php::test_unsupported_amendment_combinations_are_refused"
       ],
       "fixtures": [
@@ -238,9 +238,9 @@
         "usage-finality"
       ],
       "tests": [
-        "packages/contracts/tests/Unit/P4ContractsTest.php",
+        "packages/contracts/tests/Unit/CommercialContractsTest.php",
         "packages/core/modules/rating/tests/Feature/RatingPipelineUnknownPolicyTest.php::test_incomplete_source_and_erased_aggregate_hold_instead_of_zero",
-        "packages/core/tests/Unit/Modules/P4AcceptanceManifestTest.php::test_advance_fixed_and_approved_quantity_are_explicit_codec_inputs"
+        "packages/core/tests/Unit/Modules/CommercialAcceptanceManifestTest.php::test_advance_fixed_and_approved_quantity_are_explicit_codec_inputs"
       ],
       "fixtures": [
         "fixtures/vectors/rating/contracts/prepaid-usage-is-not-final.json",
@@ -255,7 +255,7 @@
         "rating-tiers"
       ],
       "tests": [
-        "packages/contracts/tests/Unit/P4ContractsTest.php"
+        "packages/contracts/tests/Unit/CommercialContractsTest.php"
       ],
       "fixtures": [
         "fixtures/vectors/rating/contracts/unknown-strategy.json"
@@ -320,10 +320,10 @@
       ],
       "tests": [
         "packages/core/tests/Unit/Modules/RoleRegistrationTest.php",
-        "packages/core/tests/Integration/P4ModuleCompositionTest.php",
-        "packages/core/tests/Integration/Usage/P4ModuleCompositionTest.php",
+        "packages/core/tests/Integration/CommercialModuleCompositionTest.php",
+        "packages/core/tests/Integration/Usage/CommercialModuleCompositionTest.php",
         "packages/core/modules/usage/tests/Feature/UsagePolicyVersionTest.php",
-        "packages/core/tests/Integration/P4HistoricalMetricRatingTest.php"
+        "packages/core/tests/Integration/CommercialHistoricalMetricRatingTest.php"
       ],
       "fixtures": [
         "docs/developer/commercial-modules.md",

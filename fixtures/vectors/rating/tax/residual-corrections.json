@@ -1,6 +1,6 @@
 {
   "id": "rating/tax/residual-corrections",
-  "description": "P4.4 test-only exact algorithm example; amounts and rate are explicit test inputs.",
+  "description": "test-only exact algorithm example; amounts and rate are explicit test inputs.",
   "spec_refs": [
     "D19",
     "D56"

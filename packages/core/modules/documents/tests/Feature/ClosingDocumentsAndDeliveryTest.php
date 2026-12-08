@@ -7,7 +7,7 @@ namespace Billium\Documents\Tests\Feature;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Database\BilliumSchema;
-use Billium\Core\Tests\P6\Support\DocumentsTestCase;
+use Billium\Core\Tests\Documents\Support\DocumentsTestCase;
 use Billium\Documents\Contracts\TrackableDocumentDelivery;
 use Billium\Documents\Data\CreateDocumentDraft;
 use Billium\Documents\Data\DocumentDeliveryTransition;

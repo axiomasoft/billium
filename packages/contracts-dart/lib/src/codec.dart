@@ -8,7 +8,7 @@ import 'generated/problem_codes.g.dart';
 import 'generated/spec_data.g.dart' as spec_data;
 import 'jcs.dart';
 import 'money.dart';
-import 'p4_wire.dart';
+import 'commercial_wire.dart';
 import 'problem.dart';
 import 'problem_exception.dart';
 import 'schema_validator.dart';
@@ -29,7 +29,7 @@ final class Codec {
   final List<String>? supportedSchemas;
   final String specRevision;
 
-  /// Returns the P4 usage/rating units supported by [specRevision].
+  /// Returns the usage/rating units supported by [specRevision].
   List<String> supportedUnits() {
     final defs =
         schemasForRevision(
@@ -93,7 +93,7 @@ final class Codec {
       );
     }
     if (p4Schemas.contains(schema)) {
-      validateP4Wire(raw, specRevision: specRevision);
+      validateCommercialWire(raw, specRevision: specRevision);
       for (final child in raw.values) {
         if (child is Map && child.containsKey('schema')) {
           decode(canonicalizeValue(child));

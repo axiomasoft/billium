@@ -1,19 +1,39 @@
 {
   "zones": [
     {
+      "id": "lint-guards",
+      "paths": ["scripts/lint/**", "tests/zones.json"],
+      "layers": ["lint"]
+    },
+    {
+      "id": "dart-lint-guard",
+      "paths": ["scripts/lint/no-double.py"],
+      "layers": ["dart"]
+    },
+    {
       "id": "spec",
       "paths": ["specs/**", "scripts/spec/**"],
-      "layers": ["lint", "derived", "conformance"]
+      "layers": ["lint", "derived", "php", "dart", "conformance"]
     },
     {
       "id": "fixtures",
       "paths": ["fixtures/**"],
-      "layers": ["lint", "derived", "conformance"]
+      "layers": ["lint", "derived", "php", "dart", "conformance"]
+    },
+    {
+      "id": "bridge-lint-tests",
+      "paths": ["conformance/consumers/bridge/tests/**", "conformance/consumers/bridge/check-report.py", "conformance/runner/**", "conformance/oracles/jcs/**"],
+      "layers": ["lint"]
     },
     {
       "id": "conformance",
       "paths": ["conformance/**", "scripts/test/server-http.sh"],
       "layers": ["conformance"]
+    },
+    {
+      "id": "conformance-php",
+      "paths": ["conformance/*.php"],
+      "layers": ["php"]
     },
     {
       "id": "php-contracts",
@@ -22,8 +42,18 @@
     },
     {
       "id": "php-core",
-      "paths": ["packages/core/**", "packages/core/modules/**", "packages/core/database/**", "packages/core/config/**", "scripts/db/**", "scripts/lint/test-discovery.py", "scripts/lint/tests/**", "composer.json", "composer.lock", "packman.json", "phpstan.neon", "pint.json", "rector.php", "phpunit.xml", "tests/**"],
+      "paths": ["packages/core/**", "packages/testkit/**", "conformance/import/**", "conformance/consumers/bridge/**", "scripts/db/**", "scripts/lint/test-discovery.py", "scripts/lint/tests/**", "composer.json", "composer.lock", "packman.json", "phpstan.neon", "pint.json", "rector.php", "phpunit.xml", "tests/**"],
       "layers": ["php", "conformance"]
+    },
+    {
+      "id": "collection-runbook",
+      "paths": ["docs/operations/collection.md"],
+      "layers": ["php"]
+    },
+    {
+      "id": "composer-setup",
+      "paths": ["composer.json", "composer.lock", "packages/*/composer.json"],
+      "layers": ["lint", "derived", "php", "dart", "conformance"]
     },
     {
       "id": "php-server",
@@ -39,6 +69,21 @@
       "id": "php-derived",
       "paths": ["packages/*/src/**", "packages/core/modules/*/src/**", "packman.json"],
       "layers": ["derived"]
+    },
+    {
+      "id": "derived-inputs-and-outputs",
+      "paths": ["packages/contracts/resources/spec/**", "packages/contracts-dart/lib/**", "packages/core/database/migrations/**", "packages/core/config/billium.php", "packages/core/resources/modules.json", "docs/contracts/problem-codes.md", "docs/contracts/server-api-v1.md", "conformance/oracles/jcs/**", "conformance/runner/**"],
+      "layers": ["derived"]
+    },
+    {
+      "id": "lint-product-inputs",
+      "paths": [
+        "packages/core/modules/**", "packages/core/*.php", "packages/core/resources/modules.json",
+        "docs/contracts/billium-contracts-v1.md", "docs/contracts/problem-codes.md",
+        "docs/developer/modules.md", "docs/developer/data-model.md",
+        "conformance/import/**", "conformance/reports/**"
+      ],
+      "layers": ["lint"]
     },
     {
       "id": "p9-integration",

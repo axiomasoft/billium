@@ -8,7 +8,7 @@ use Billium\Contracts\Data\Currency;
 use Billium\Contracts\Data\Money;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
-use Billium\Core\Tests\P6\Support\DocumentsTestCase;
+use Billium\Core\Tests\Documents\Support\DocumentsTestCase;
 use Billium\Documents\Data\AttachTaxSnapshot;
 use Billium\Documents\Data\CreateDocumentDraft;
 use Billium\Documents\Data\DocumentLineBasis;
