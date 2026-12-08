@@ -182,7 +182,7 @@ final class CollectionDispatchGuardTest extends ExecutionTestCase
         $owner->exec("CREATE TRIGGER billium_test_refuse BEFORE UPDATE ON billium_execution_attempt FOR EACH ROW WHEN (OLD.state='admitted' AND NEW.state='dispatching') EXECUTE FUNCTION billium_test_refuse_start()");
         try {
             try {
-                $app->make(AttemptWorker::class)->dispatch(Fixture::scope(), UnknownResultTest::attemptRef(), 'refused', new DateTimeImmutable('+1 minute'));
+                $app->make(AttemptWorker::class)->dispatch(Fixture::scope(), UnknownResultTest::attemptRef(), 'refused', new DateTimeImmutable('+8 seconds'));
                 self::fail('Failed attempt CAS committed a permit');
             } catch (ProblemException $e) {
                 self::assertSame(ProblemCode::RecoveryRequired, $e->problem);
@@ -201,7 +201,11 @@ final class CollectionDispatchGuardTest extends ExecutionTestCase
             SQL));
         $owner->exec("CREATE TRIGGER billium_test_retry BEFORE UPDATE ON billium_execution_attempt FOR EACH ROW WHEN (OLD.state='admitted' AND NEW.state='dispatching') EXECUTE FUNCTION billium_test_retry_start()");
         try {
-            usleep(1_100_000);
+            self::assertNotNull($this->owner()->selectOne(
+                "SELECT pg_sleep(greatest(0, extract(epoch FROM (lease_expires_at - clock_timestamp())))::double precision)
+                 FROM billium_execution_dispatch_work WHERE attempt_ref = ? AND state = 'leased'",
+                [UnknownResultTest::attemptRef()],
+            ));
             $app->make(AttemptWorker::class)->dispatch(Fixture::scope(), UnknownResultTest::attemptRef(), 'retry', new DateTimeImmutable('+20 seconds'))->orThrow();
             self::assertSame(2, self::integer(self::pdoValue($owner, 'SELECT last_value FROM billium_test_dispatch_retry')));
             self::assertSame(1, UnknownResultTest::events($this->path, 'provider.call'));
