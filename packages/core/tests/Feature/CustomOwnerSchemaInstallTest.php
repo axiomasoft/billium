@@ -96,6 +96,7 @@ final class CustomOwnerSchemaInstallTest extends TestCase
         $this->app->instance(FinancialSessionAdmission::class, $tokens = new FixedSessionAdmission);
         $installation = $this->app->make(Installation::class);
         $installation->init('inst-test');
+        SimulatedFinancialAuthorityEvidence::reset();
         $authority = SimulatedFinancialAuthorityEvidence::install($this->app);
         $authority->issueTransition('open', 'open-1', ['owner-1', 1, 1, 1, 'evidence:open-1']);
         $installation->openSession('open-1', 'owner-1', 1, 1, 1, 'evidence:open-1');
