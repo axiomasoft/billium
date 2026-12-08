@@ -12,6 +12,8 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Execution\Contracts\ExecutionStore;
@@ -96,7 +98,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
         $record = null;
         $this->runner->run($spec, function (TransactionContext $ctx) use ($config, $scope, &$record): FiscalReceipt {
             $db = $this->connection($ctx);
-            $latestVersion = $db->table('billium_fiscal_policy')
+            $latestVersion = $db->table(BilliumSchema::qualify('billium_fiscal_policy'))
                 ->where('installation_ref', $scope->installationRef)
                 ->where('seller_ref', $scope->sellerRef)
                 ->where('environment', $scope->environment)
@@ -121,7 +123,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
                 'metadata' => $config->metadata,
             ]);
 
-            $id = FiscalJson::integer($db->table('billium_fiscal_policy')->insertGetId([
+            $id = FiscalJson::integer($db->table(BilliumSchema::qualify('billium_fiscal_policy'))->insertGetId([
                 'installation_ref' => $scope->installationRef,
                 'seller_ref' => $scope->sellerRef,
                 'environment' => $scope->environment,
@@ -138,7 +140,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
                 'created_at' => FiscalJson::formatDbTimestamp(new DateTimeImmutable),
             ]));
 
-            $row = $db->table('billium_fiscal_policy')->where('id', $id)->first();
+            $row = $db->table(BilliumSchema::qualify('billium_fiscal_policy'))->where('id', $id)->first();
             if ($row === null) {
                 throw new LogicException('Inserted fiscal policy row disappeared');
             }
@@ -157,15 +159,18 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
     public function activePolicy(ExecutionScope $scope, string $executionProfile, FiscalOperationKind $operationKind): ?FiscalPolicyRecord
     {
         $this->assertScope($scope);
-        $row = $this->connection()->table('billium_fiscal_policy')
-            ->where('installation_ref', $scope->installationRef)
-            ->where('seller_ref', $scope->sellerRef)
-            ->where('environment', $scope->environment)
-            ->where('execution_profile', $executionProfile)
-            ->where('operation_kind', $operationKind->value)
-            ->orderByDesc('policy_version')
-            ->orderByDesc('id')
-            ->first();
+        $row = $this->readInScope(
+            $scope,
+            static fn (Connection $db) => $db->table(BilliumSchema::qualify('billium_fiscal_policy'))
+                ->where('installation_ref', $scope->installationRef)
+                ->where('seller_ref', $scope->sellerRef)
+                ->where('environment', $scope->environment)
+                ->where('execution_profile', $executionProfile)
+                ->where('operation_kind', $operationKind->value)
+                ->orderByDesc('policy_version')
+                ->orderByDesc('id')
+                ->first(),
+        );
 
         return $row === null ? null : FiscalStorage::hydratePolicy($scope, $row);
     }
@@ -245,7 +250,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
         ): FiscalReceipt {
             $db = $this->connection($ctx);
             $now = FiscalJson::formatDbTimestamp(new DateTimeImmutable);
-            $inserted = $db->table('billium_fiscal_intent')->insertOrIgnore([
+            $inserted = $db->table(BilliumSchema::qualify('billium_fiscal_intent'))->insertOrIgnore([
                 'installation_ref' => $scope->installationRef,
                 'seller_ref' => $scope->sellerRef,
                 'environment' => $scope->environment,
@@ -280,7 +285,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
                 'updated_at' => $now,
             ]);
 
-            $row = $db->table('billium_fiscal_intent')
+            $row = $db->table(BilliumSchema::qualify('billium_fiscal_intent'))
                 ->where('installation_ref', $scope->installationRef)
                 ->where('seller_ref', $scope->sellerRef)
                 ->where('environment', $scope->environment)
@@ -386,7 +391,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
         );
         $this->runner->run($tx1Spec, function (TransactionContext $ctx) use ($scope, $intentRef, $now, &$transitioned, &$submitted): FiscalReceipt {
             $db = $this->connection($ctx);
-            $affected = $db->table('billium_fiscal_intent')
+            $affected = $db->table(BilliumSchema::qualify('billium_fiscal_intent'))
                 ->where('installation_ref', $scope->installationRef)
                 ->where('seller_ref', $scope->sellerRef)
                 ->where('environment', $scope->environment)
@@ -398,7 +403,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
                     'updated_at' => FiscalJson::formatDbTimestamp($now),
                 ]);
 
-            $fresh = $db->table('billium_fiscal_intent')
+            $fresh = $db->table(BilliumSchema::qualify('billium_fiscal_intent'))
                 ->where('installation_ref', $scope->installationRef)
                 ->where('seller_ref', $scope->sellerRef)
                 ->where('environment', $scope->environment)
@@ -558,7 +563,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
                 }
                 // Exact bounded seller-scoped keyset query backed by billium_fiscal_intent_due_lookup (seller_ref, state, next_lookup_at, id).
                 $rows = $db->select(
-                    'SELECT id FROM public.billium_fiscal_intent '
+                    'SELECT id FROM '.BilliumSchema::current().'.billium_fiscal_intent '
                     .'WHERE seller_ref = ? AND state = ? AND next_lookup_at <= ? AND id > ? '
                     .'AND installation_ref = ? AND environment = ? '
                     .'AND (lease_expires_at IS NULL OR lease_expires_at <= ?) '
@@ -585,7 +590,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
             if ($candidateIds !== []) {
                 $placeholders = implode(', ', array_fill(0, count($candidateIds), '?'));
                 $leasedRows = $db->select(
-                    'UPDATE public.billium_fiscal_intent '
+                    'UPDATE '.BilliumSchema::current().'.billium_fiscal_intent '
                     .'SET lease_owner = ?, lease_expires_at = ?, updated_at = ? '
                     ."WHERE id IN ({$placeholders}) AND state IN ('unknown', 'submitted') "
                     .'AND (lease_expires_at IS NULL OR lease_expires_at <= ?) '
@@ -601,7 +606,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
                 }
 
                 if ($wonIds !== []) {
-                    $fetched = $db->table('billium_fiscal_intent')
+                    $fetched = $db->table(BilliumSchema::qualify('billium_fiscal_intent'))
                         ->whereIn('id', $wonIds)
                         ->orderBy('next_lookup_at')
                         ->orderBy('id')
@@ -663,7 +668,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
         $record = null;
         $this->runner->run($spec, function (TransactionContext $ctx) use ($scope, $parent, $request, $correctionKind, &$record): FiscalReceipt {
             $db = $this->connection($ctx);
-            $existingRows = $db->table('billium_fiscal_intent')
+            $existingRows = $db->table(BilliumSchema::qualify('billium_fiscal_intent'))
                 ->where('installation_ref', $scope->installationRef)
                 ->where('seller_ref', $scope->sellerRef)
                 ->where('environment', $scope->environment)
@@ -723,7 +728,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
             $payloadDigest = FiscalJson::digest($payloadSnapshot);
             $now = FiscalJson::formatDbTimestamp(new DateTimeImmutable);
 
-            $id = FiscalJson::integer($db->table('billium_fiscal_intent')->insertGetId([
+            $id = FiscalJson::integer($db->table(BilliumSchema::qualify('billium_fiscal_intent'))->insertGetId([
                 'installation_ref' => $scope->installationRef,
                 'seller_ref' => $scope->sellerRef,
                 'environment' => $scope->environment,
@@ -758,7 +763,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
                 'updated_at' => $now,
             ]));
 
-            $fresh = $db->table('billium_fiscal_intent')->where('id', $id)->first();
+            $fresh = $db->table(BilliumSchema::qualify('billium_fiscal_intent'))->where('id', $id)->first();
             if ($fresh === null) {
                 throw new LogicException('Inserted fiscal correction intent disappeared');
             }
@@ -821,13 +826,13 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
         $updated = null;
         $this->runner->run($spec, function (TransactionContext $ctx) use ($scope, $intent, $envelope, $driverResult, &$updated): FiscalReceipt {
             $db = $this->connection($ctx);
-            $row = $db->table('billium_fiscal_intent')->where('id', $intent->id)->first();
+            $row = $db->table(BilliumSchema::qualify('billium_fiscal_intent'))->where('id', $intent->id)->first();
             if ($row === null) {
                 throw new LogicException('Fiscal intent disappeared during callback ingestion');
             }
             $current = FiscalStorage::hydrateIntent($scope, $row);
 
-            $alreadySeenEvent = $db->table('billium_fiscal_evidence')
+            $alreadySeenEvent = $db->table(BilliumSchema::qualify('billium_fiscal_evidence'))
                 ->where('installation_ref', $scope->installationRef)
                 ->where('seller_ref', $scope->sellerRef)
                 ->where('environment', $scope->environment)
@@ -874,7 +879,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
                 ? FiscalJson::formatDbTimestamp($envelope->receivedAt->modify('+60 seconds'))
                 : null;
 
-            $affected = $db->table('billium_fiscal_intent')
+            $affected = $db->table(BilliumSchema::qualify('billium_fiscal_intent'))
                 ->where('id', $current->id)
                 ->where('state', $current->state->value)
                 ->update([
@@ -901,7 +906,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
                 recordedAt: $envelope->receivedAt,
             );
 
-            $fresh = $db->table('billium_fiscal_intent')->where('id', $current->id)->first();
+            $fresh = $db->table(BilliumSchema::qualify('billium_fiscal_intent'))->where('id', $current->id)->first();
             if ($fresh === null) {
                 throw new LogicException('Updated fiscal intent disappeared after callback');
             }
@@ -970,7 +975,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
         $record = null;
         $this->runner->run($spec, function (TransactionContext $ctx) use ($scope, $input, $projectionRef, $sourcePayload, $sourceDigest, &$record): FiscalReceipt {
             $db = $this->connection($ctx);
-            $inserted = $db->table('billium_fiscal_projection')->insertOrIgnore([
+            $inserted = $db->table(BilliumSchema::qualify('billium_fiscal_projection'))->insertOrIgnore([
                 'installation_ref' => $scope->installationRef,
                 'seller_ref' => $scope->sellerRef,
                 'environment' => $scope->environment,
@@ -994,7 +999,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
                 'recorded_at' => FiscalJson::formatDbTimestamp(new DateTimeImmutable),
             ]);
 
-            $row = $db->table('billium_fiscal_projection')
+            $row = $db->table(BilliumSchema::qualify('billium_fiscal_projection'))
                 ->where('installation_ref', $scope->installationRef)
                 ->where('seller_ref', $scope->sellerRef)
                 ->where('environment', $scope->environment)
@@ -1097,12 +1102,15 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
     public function findIntent(ExecutionScope $scope, string $intentRef): ?FiscalIntentRecord
     {
         $this->assertScope($scope);
-        $row = $this->connection()->table('billium_fiscal_intent')
-            ->where('installation_ref', $scope->installationRef)
-            ->where('seller_ref', $scope->sellerRef)
-            ->where('environment', $scope->environment)
-            ->where('intent_ref', $intentRef)
-            ->first();
+        $row = $this->readInScope(
+            $scope,
+            static fn (Connection $db) => $db->table(BilliumSchema::qualify('billium_fiscal_intent'))
+                ->where('installation_ref', $scope->installationRef)
+                ->where('seller_ref', $scope->sellerRef)
+                ->where('environment', $scope->environment)
+                ->where('intent_ref', $intentRef)
+                ->first(),
+        );
 
         return $row === null ? null : FiscalStorage::hydrateIntent($scope, $row);
     }
@@ -1110,12 +1118,15 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
     public function findIntentByExternalId(ExecutionScope $scope, string $externalId): ?FiscalIntentRecord
     {
         $this->assertScope($scope);
-        $row = $this->connection()->table('billium_fiscal_intent')
-            ->where('installation_ref', $scope->installationRef)
-            ->where('seller_ref', $scope->sellerRef)
-            ->where('environment', $scope->environment)
-            ->where('external_id', $externalId)
-            ->first();
+        $row = $this->readInScope(
+            $scope,
+            static fn (Connection $db) => $db->table(BilliumSchema::qualify('billium_fiscal_intent'))
+                ->where('installation_ref', $scope->installationRef)
+                ->where('seller_ref', $scope->sellerRef)
+                ->where('environment', $scope->environment)
+                ->where('external_id', $externalId)
+                ->first(),
+        );
 
         return $row === null ? null : FiscalStorage::hydrateIntent($scope, $row);
     }
@@ -1124,13 +1135,16 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
     public function intentsForRoot(ExecutionScope $scope, string $rootOperationRef): array
     {
         $this->assertScope($scope);
-        $rows = $this->connection()->table('billium_fiscal_intent')
-            ->where('installation_ref', $scope->installationRef)
-            ->where('seller_ref', $scope->sellerRef)
-            ->where('environment', $scope->environment)
-            ->where('root_operation_ref', $rootOperationRef)
-            ->orderBy('id')
-            ->get();
+        $rows = $this->readInScope(
+            $scope,
+            static fn (Connection $db) => $db->table(BilliumSchema::qualify('billium_fiscal_intent'))
+                ->where('installation_ref', $scope->installationRef)
+                ->where('seller_ref', $scope->sellerRef)
+                ->where('environment', $scope->environment)
+                ->where('root_operation_ref', $rootOperationRef)
+                ->orderBy('id')
+                ->get(),
+        );
 
         $records = [];
         foreach ($rows as $row) {
@@ -1144,13 +1158,16 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
     public function evidenceForIntent(ExecutionScope $scope, string $intentRef): array
     {
         $this->assertScope($scope);
-        $rows = $this->connection()->table('billium_fiscal_evidence')
-            ->where('installation_ref', $scope->installationRef)
-            ->where('seller_ref', $scope->sellerRef)
-            ->where('environment', $scope->environment)
-            ->where('fiscal_intent_ref', $intentRef)
-            ->orderBy('id')
-            ->get();
+        $rows = $this->readInScope(
+            $scope,
+            static fn (Connection $db) => $db->table(BilliumSchema::qualify('billium_fiscal_evidence'))
+                ->where('installation_ref', $scope->installationRef)
+                ->where('seller_ref', $scope->sellerRef)
+                ->where('environment', $scope->environment)
+                ->where('fiscal_intent_ref', $intentRef)
+                ->orderBy('id')
+                ->get(),
+        );
 
         $records = [];
         foreach ($rows as $row) {
@@ -1164,13 +1181,16 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
     public function projectionsForRoot(ExecutionScope $scope, string $rootOperationRef): array
     {
         $this->assertScope($scope);
-        $rows = $this->connection()->table('billium_fiscal_projection')
-            ->where('installation_ref', $scope->installationRef)
-            ->where('seller_ref', $scope->sellerRef)
-            ->where('environment', $scope->environment)
-            ->where('root_operation_ref', $rootOperationRef)
-            ->orderBy('id')
-            ->get();
+        $rows = $this->readInScope(
+            $scope,
+            static fn (Connection $db) => $db->table(BilliumSchema::qualify('billium_fiscal_projection'))
+                ->where('installation_ref', $scope->installationRef)
+                ->where('seller_ref', $scope->sellerRef)
+                ->where('environment', $scope->environment)
+                ->where('root_operation_ref', $rootOperationRef)
+                ->orderBy('id')
+                ->get(),
+        );
 
         $records = [];
         foreach ($rows as $row) {
@@ -1213,7 +1233,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
             &$updated,
         ): FiscalReceipt {
             $db = $this->connection($ctx);
-            $row = $db->table('billium_fiscal_intent')->where('id', $intent->id)->first();
+            $row = $db->table(BilliumSchema::qualify('billium_fiscal_intent'))->where('id', $intent->id)->first();
             if ($row === null) {
                 throw new LogicException('Fiscal intent disappeared while recording driver outcome');
             }
@@ -1260,7 +1280,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
                 $nextLookupAt = FiscalJson::formatDbTimestamp($now->modify('+'.$backoffSeconds.' seconds'));
             }
 
-            $affected = $db->table('billium_fiscal_intent')
+            $affected = $db->table(BilliumSchema::qualify('billium_fiscal_intent'))
                 ->where('id', $current->id)
                 ->where('state', $current->state->value)
                 ->update([
@@ -1288,7 +1308,7 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
                 recordedAt: $now,
             );
 
-            $fresh = $db->table('billium_fiscal_intent')->where('id', $current->id)->first();
+            $fresh = $db->table(BilliumSchema::qualify('billium_fiscal_intent'))->where('id', $current->id)->first();
             if ($fresh === null) {
                 throw new LogicException('Updated fiscal intent disappeared');
             }
@@ -1397,6 +1417,29 @@ final readonly class DatabaseFiscalOrchestrator implements FiscalOrchestrator
         $session = $this->installation->currentSession($scope->installationRef);
 
         return $session?->state === 'recovery' ? FinancialMode::Recovery : FinancialMode::Active;
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(Connection): T  $read
+     * @return T
+     */
+    private function readInScope(ExecutionScope $scope, Closure $read): mixed
+    {
+        $db = $this->connection();
+        $settings = ['billium.intent_owner_namespace' => $scope->intentOwnerNamespace];
+        if ($db->transactionLevel() > 0) {
+            RlsSessionContext::applyForValues($db, $scope->installationRef, $scope->sellerRef, $scope->environment, $settings);
+
+            return $read($db);
+        }
+
+        return $db->transaction(static function () use ($db, $scope, $settings, $read): mixed {
+            RlsSessionContext::applyForValues($db, $scope->installationRef, $scope->sellerRef, $scope->environment, $settings);
+
+            return $read($db);
+        });
     }
 
     private function connection(?TransactionContext $ctx = null): Connection

@@ -11,6 +11,7 @@ use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\OperationSpec;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Documents\Contracts\DocumentProfileRegistry;
@@ -21,9 +22,11 @@ use Billium\Documents\Enums\DocumentType;
 use Billium\Documents\Enums\SeriesPeriodPolicy;
 use Billium\Documents\Internal\Canonical\CanonicalJson;
 use Billium\Documents\Internal\DocumentReceipt;
+use Billium\Documents\Internal\Support\DocumentRls;
 use Billium\Documents\Internal\Support\RowCast;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Packman\Attributes\Internal;
 use stdClass;
@@ -90,7 +93,7 @@ final readonly class DatabaseDocumentProfileRegistry implements DocumentProfileR
                     'version' => $command->version,
                 ];
                 $now = new DateTimeImmutable('now', new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z');
-                $db->table('billium_document_profile')->insertOrIgnore([
+                $db->table(BilliumSchema::qualify('billium_document_profile'))->insertOrIgnore([
                     ...$scopeWhere,
                     'jurisdiction_ref' => $command->jurisdictionRef,
                     'supported_types' => CanonicalJson::encode($supportedValues),
@@ -104,7 +107,7 @@ final readonly class DatabaseDocumentProfileRegistry implements DocumentProfileR
                     'profile_digest' => $digest,
                     'created_at' => $now,
                 ]);
-                $row = $db->table('billium_document_profile')->where($scopeWhere)->first();
+                $row = $db->table(BilliumSchema::qualify('billium_document_profile'))->where($scopeWhere)->first();
                 if ($row === null || RowCast::str($row->profile_digest, 'profile_digest') !== $digest) {
                     throw new ProblemException(ProblemCode::ValidationInvalid, 'billium.documents.profile_conflict');
                 }
@@ -142,14 +145,18 @@ final readonly class DatabaseDocumentProfileRegistry implements DocumentProfileR
     {
         $caller = $this->callers->current();
         RowCast::assertScope($caller, $scope);
-        $db = $this->databases->connection($this->options->connection);
 
-        $row = $db->table('billium_document_profile')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('profile_ref', $profileRef)
-            ->where('version', $version)
-            ->first();
+        $row = DocumentRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static fn (Connection $db): ?stdClass => $db->table(BilliumSchema::qualify('billium_document_profile'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('profile_ref', $profileRef)
+                ->where('version', $version)
+                ->first(),
+        );
 
         return $row === null ? null : self::hydrate($row);
     }

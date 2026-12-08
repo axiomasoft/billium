@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Schedule\Tests\Feature;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Support\Concurrency\ConcurrencyStand;
 use Billium\Schedule\Data\Commands\MaterializeNext;
 use Billium\Schedule\Tests\OccurrenceTestCase;
@@ -70,12 +71,12 @@ final class OccurrenceRevisionConcurrencyTest extends OccurrenceTestCase
     public function test_sigkill_at_period_boundary_rolls_back_and_restart_materializes_once(): void
     {
         $this->createSchedule();
-        $this->owner()->unprepared(<<<'SQL'
-            CREATE FUNCTION public.billium_test_occurrence_sleep() RETURNS trigger LANGUAGE plpgsql AS $$
+        $this->owner()->unprepared(BilliumSchema::sql(<<<'SQL'
+            CREATE FUNCTION {schema}.billium_test_occurrence_sleep() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN PERFORM pg_sleep(30); RETURN NEW; END $$;
-            CREATE TRIGGER billium_test_occurrence_sleep AFTER INSERT ON public.billium_schedule_billing_occurrence
-              FOR EACH ROW EXECUTE FUNCTION public.billium_test_occurrence_sleep();
-            SQL);
+            CREATE TRIGGER billium_test_occurrence_sleep AFTER INSERT ON {schema}.billium_schedule_billing_occurrence
+              FOR EACH ROW EXECUTE FUNCTION {schema}.billium_test_occurrence_sleep();
+            SQL));
         $root = dirname(__DIR__, 6);
         $process = proc_open([PHP_BINARY, $root.'/packages/core/modules/schedule/tests/Support/occurrence-crash-worker.php'],
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $root);
@@ -84,10 +85,10 @@ final class OccurrenceRevisionConcurrencyTest extends OccurrenceTestCase
         try {
             $deadline = microtime(true) + 15;
             do {
-                $pid = $this->value(<<<'SQL'
+                $pid = $this->value(BilliumSchema::sql(<<<'SQL'
                     SELECT pid FROM pg_stat_activity WHERE usename='billium_runtime' AND wait_event='PgSleep'
-                      AND query LIKE '%INSERT INTO public.billium_schedule_billing_occurrence%'
-                    SQL);
+                      AND query LIKE '%INSERT INTO {schema}.billium_schedule_billing_occurrence%'
+                    SQL));
                 if ($pid !== null) {
                     break;
                 }
@@ -106,7 +107,7 @@ final class OccurrenceRevisionConcurrencyTest extends OccurrenceTestCase
                 fclose($pipe);
             }
             proc_close($process);
-            $this->owner()->unprepared('DROP TRIGGER billium_test_occurrence_sleep ON public.billium_schedule_billing_occurrence; DROP FUNCTION public.billium_test_occurrence_sleep()');
+            $this->owner()->unprepared('DROP TRIGGER billium_test_occurrence_sleep ON '.BilliumSchema::current().'.billium_schedule_billing_occurrence; DROP FUNCTION '.BilliumSchema::current().'.billium_test_occurrence_sleep()');
         }
         self::assertSame(0, $this->rows('billium_schedule_billing_occurrence'));
         self::assertSame(0, $this->value('SELECT cursor_ordinal FROM billium_schedule_billing_schedule'));

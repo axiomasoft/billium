@@ -9,6 +9,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Platform\Contracts\Outbox\Outbox;
 use Billium\Platform\Data\EventContracts\PublicEventDestinations;
@@ -45,7 +46,7 @@ final readonly class OutboxRecorder implements Outbox
         }
         $db = $this->databases->connection($context->connectionName());
         $revision = $registered?->contract->contractRevision ?? 'events-2026-10-v1';
-        $contract = $db->selectOne('SELECT * FROM public.billium_event_contract WHERE contract_revision = ? AND envelope_schema = ? AND event_type = ?',
+        $contract = $db->selectOne('SELECT * FROM '.BilliumSchema::current().'.billium_event_contract WHERE contract_revision = ? AND envelope_schema = ? AND event_type = ?',
             [$revision, $event->schemaVersion, $event->type]);
         if ($contract === null) {
             throw new LogicException('module.event_contract_conflict: public event is not registered');
@@ -93,24 +94,24 @@ final readonly class OutboxRecorder implements Outbox
         $feedScope = EventRows::scope($db, $context);
         $scope = $feedScope->key();
         $conflictClause = $registered === null ? '' : ' ON CONFLICT DO NOTHING';
-        $row = $db->selectOne(<<<SQL
-            INSERT INTO public.billium_outbox_event
+        $row = $db->selectOne(BilliumSchema::sql(<<<SQL
+            INSERT INTO {schema}.billium_outbox_event
                 (event_id, seller_ref, environment, type, schema_version, aggregate_ref, aggregate_revision, occurred_at, digest, payload,contract_revision,owner_module_id,source_scope)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb,?,?,?)
             {$conflictClause} RETURNING id
-            SQL, [
+            SQL), [
             $event->eventId, $caller->sellerRef, $caller->environment, $event->type, $event->schemaVersion, $event->aggregateRef,
             $event->aggregateRevision, $event->occurredAt->format('Y-m-d\TH:i:s.uP'), $digest, $payload,
             $revision, $contract->ownerModuleId, $scope,
         ]);
         if ($row === null) {
-            $existing = $db->selectOne('SELECT * FROM public.billium_outbox_event WHERE event_id = ?', [$event->eventId]);
+            $existing = $db->selectOne('SELECT * FROM '.BilliumSchema::current().'.billium_outbox_event WHERE event_id = ?', [$event->eventId]);
             if ($existing === null || ! EventRows::sameScope(Rows::field($existing, 'source_scope'), $feedScope) || Rows::field($existing, 'owner_module_id') !== $contract->ownerModuleId
                 || $this->codec->canonicalize(EventRows::envelope($existing)) !== $this->codec->canonicalize($wire)) {
                 throw new ProblemException(ProblemCode::IdempotencyConflict, 'Public event identity/revision has different immutable content');
             }
             $stored = array_map(static fn (mixed $delivery): string => Rows::string(Rows::field($delivery, 'destination_ref')),
-                $db->select('SELECT destination_ref FROM public.billium_outbox_delivery WHERE event_id = ? ORDER BY destination_ref', [$event->eventId]));
+                $db->select('SELECT destination_ref FROM '.BilliumSchema::current().'.billium_outbox_delivery WHERE event_id = ? ORDER BY destination_ref', [$event->eventId]));
             $destinations = array_values(array_unique($destinations));
             sort($destinations, SORT_STRING);
             if ($stored !== $destinations) {

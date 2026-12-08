@@ -10,6 +10,7 @@ use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runner\LockScope;
 use Billium\Documents\Contracts\DocumentsNumberingParticipant;
@@ -47,7 +48,7 @@ final readonly class DatabaseDocumentsNumberingParticipant implements DocumentsN
             scope: LockScope::Seller,
         ));
 
-        $series = $db->table('billium_document_series')
+        $series = $db->table(BilliumSchema::qualify('billium_document_series'))
             ->where('id', $command->seriesId)
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
@@ -72,7 +73,7 @@ final readonly class DatabaseDocumentsNumberingParticipant implements DocumentsN
         $legalNumber = self::formatLegalNumber($prefix, $periodKey, $sequenceNumber, $padding);
         $now = new DateTimeImmutable('now', new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z');
 
-        $db->table('billium_document_series')
+        $db->table(BilliumSchema::qualify('billium_document_series'))
             ->where('id', $command->seriesId)
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
@@ -81,7 +82,7 @@ final readonly class DatabaseDocumentsNumberingParticipant implements DocumentsN
                 'updated_at' => $now,
             ]);
 
-        $legalId = $db->table('billium_document_legal')->insertGetId([
+        $legalId = $db->table(BilliumSchema::qualify('billium_document_legal'))->insertGetId([
             'legal_document_ref' => $command->legalDocumentRef,
             'seller_ref' => $caller->sellerRef,
             'environment' => $caller->environment,
@@ -116,7 +117,7 @@ final readonly class DatabaseDocumentsNumberingParticipant implements DocumentsN
             'issued_at' => $now,
         ]);
 
-        $db->table('billium_document_number_journal')->insert([
+        $db->table(BilliumSchema::qualify('billium_document_number_journal'))->insert([
             'seller_ref' => $caller->sellerRef,
             'environment' => $caller->environment,
             'series_ref' => $seriesRef,

@@ -9,6 +9,8 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Execution\Contracts\ExecutionStore;
 use Billium\Execution\Data\ExecutionScope;
 use Billium\Execution\Data\OperationRecord;
@@ -43,8 +45,11 @@ final readonly class ExecutionReads
             throw new LogicException('Execution queries require an independent read-only root');
         }
 
-        return $db->transaction(static function () use ($db, $read): mixed {
+        $caller = $this->callers->current();
+
+        return $db->transaction(static function () use ($db, $read, $caller): mixed {
             $db->statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+            RlsSessionContext::apply($db, $caller);
 
             return $read($db);
         });
@@ -86,7 +91,7 @@ final readonly class ExecutionReads
 
     public static function table(Connection $db, string $name, ExecutionScope $scope): Builder
     {
-        return $db->table('billium_execution_'.$name)->where([
+        return $db->table(BilliumSchema::qualify('billium_execution_'.$name))->where([
             'installation_ref' => $scope->installationRef,
             'seller_ref' => $scope->sellerRef,
             'environment' => $scope->environment,

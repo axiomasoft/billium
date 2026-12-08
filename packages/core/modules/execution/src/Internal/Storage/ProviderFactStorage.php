@@ -6,6 +6,7 @@ namespace Billium\Execution\Internal\Storage;
 
 use Billium\Contracts\Data\Money;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Data\AttemptRecord;
 use Billium\Execution\Data\CapacitySnapshot;
 use Billium\Execution\Data\ExecutionScope;
@@ -81,20 +82,24 @@ final readonly class ProviderFactStorage
 
     public function providerOperationId(ExecutionScope $scope, string $attemptRef): ?string
     {
-        $attempt = $this->tables->query('attempt', $scope)->where('attempt_ref', $attemptRef);
+        return $this->tables->withScope($scope, function () use ($scope, $attemptRef): ?string {
+            $attempt = $this->tables->query('attempt', $scope)->where('attempt_ref', $attemptRef);
 
-        return ExecutionRows::nullableText($this->tables->query('provider_identity', $scope)->whereIn('attempt_ref', $attempt->select('attempt_ref'))->value('provider_operation_id'));
+            return ExecutionRows::nullableText($this->tables->query('provider_identity', $scope)->whereIn('attempt_ref', $attempt->select('attempt_ref'))->value('provider_operation_id'));
+        });
     }
 
     public function operationByProviderId(ExecutionScope $scope, string $providerId, string $merchantAccountRef, string $providerNamespace, string $providerOperationId): ?OperationRecord
     {
-        $row = $this->tables->query('provider_identity', $scope)->whereRaw('public.billium_execution_provider_identity_key(environment,provider_id,merchant_account_ref,provider_namespace,provider_operation_id) = public.billium_execution_provider_identity_key(?,?,?,?,?)',
-            [$scope->environment, $providerId, $merchantAccountRef, $providerNamespace, $providerOperationId])
-            ->where('provider_id', $providerId)->where('merchant_account_ref', $merchantAccountRef)
-            ->where('provider_namespace', $providerNamespace)->where('provider_operation_id', $providerOperationId)->first();
-        $attempt = $row === null ? null : $this->tables->attempt($scope, ExecutionRows::text($row->attempt_ref));
+        return $this->tables->withScope($scope, function () use ($scope, $providerId, $merchantAccountRef, $providerNamespace, $providerOperationId): ?OperationRecord {
+            $row = $this->tables->query('provider_identity', $scope)->whereRaw(BilliumSchema::raw('{schema}.billium_execution_provider_identity_key(environment,provider_id,merchant_account_ref,provider_namespace,provider_operation_id) = {schema}.billium_execution_provider_identity_key(?,?,?,?,?)'),
+                [$scope->environment, $providerId, $merchantAccountRef, $providerNamespace, $providerOperationId])
+                ->where('provider_id', $providerId)->where('merchant_account_ref', $merchantAccountRef)
+                ->where('provider_namespace', $providerNamespace)->where('provider_operation_id', $providerOperationId)->first();
+            $attempt = $row === null ? null : $this->tables->attempt($scope, ExecutionRows::text($row->attempt_ref));
 
-        return $attempt === null ? null : $this->tables->operation($scope, $attempt->operationRef);
+            return $attempt === null ? null : $this->tables->operation($scope, $attempt->operationRef);
+        });
     }
 
     public function bindProviderOperationId(TransactionContext $context, AttemptRecord $attempt, ProviderFact $fact): bool
@@ -111,7 +116,7 @@ final readonly class ProviderFactStorage
             return $byAttempt->where($identity)->exists();
         }
 
-        return ! $this->tables->database($context)->table('billium_execution_provider_identity')->whereRaw('public.billium_execution_provider_identity_key(environment,provider_id,merchant_account_ref,provider_namespace,provider_operation_id) = public.billium_execution_provider_identity_key(?,?,?,?,?)',
+        return ! $this->tables->database($context)->table(BilliumSchema::qualify('billium_execution_provider_identity'))->whereRaw(BilliumSchema::raw('{schema}.billium_execution_provider_identity_key(environment,provider_id,merchant_account_ref,provider_namespace,provider_operation_id) = {schema}.billium_execution_provider_identity_key(?,?,?,?,?)'),
             [$scope->environment, $identity['provider_id'], $identity['merchant_account_ref'], $identity['provider_namespace'], $identity['provider_operation_id']])->exists();
     }
 
@@ -190,7 +195,7 @@ final readonly class ProviderFactStorage
             'provider_identity_scope' => $providerFact->providerIdentityScope, 'fact_identity' => $providerFact->factIdentity, 'evidence_mode' => $providerFact->mode->value,
             'material_digest' => $providerFact->materialDigest, 'normalized_snapshot' => $providerFact->snapshot, 'evidence_refs' => $providerFact->evidenceRefs];
         $legacy = $this->hasUnqualifiedHistory($transactionContext, $operation, $providerFact);
-        $result = $legacy ? null : $db->selectOne('SELECT public.billium_execution_accept_provider_fact(?::jsonb, ?::jsonb) AS inserted',
+        $result = $legacy ? null : $db->selectOne('SELECT '.BilliumSchema::current().'.billium_execution_accept_provider_fact(?::jsonb, ?::jsonb) AS inserted',
             [ExecutionCodec::encode($row), $identity === null ? null : ExecutionCodec::encode($identity)]);
         if ($result instanceof stdClass && $result->inserted === true) {
             return true;
@@ -198,7 +203,7 @@ final readonly class ProviderFactStorage
         $winner = $this->factByIdentity($transactionContext, $providerFact->providerIdentityScope, $providerFact->factIdentity);
         if ($legacy || $winner === null || $winner->operationRef !== $operation->operationRef || $winner->materialDigest !== $providerFact->materialDigest
             || $winner->mode !== $providerFact->mode || $winner->snapshot->providerOperationId !== $providerFact->snapshot->providerOperationId) {
-            $db->table('billium_execution_discrepancy')->insertOrIgnore($this->tables->callerScope($transactionContext) + ['discrepancy_ref' => 'fact-conflict:'.hash('sha256', ExecutionCodec::encode($providerFact)),
+            $db->table(BilliumSchema::qualify('billium_execution_discrepancy'))->insertOrIgnore($this->tables->callerScope($transactionContext) + ['discrepancy_ref' => 'fact-conflict:'.hash('sha256', ExecutionCodec::encode($providerFact)),
                 'root_operation_ref' => $operation->rootOperationRef, 'operation_ref' => $operation->operationRef, 'kind' => 'provider_fact_identity_conflict',
                 'evidence_refs' => ExecutionCodec::encode($providerFact->evidenceRefs), 'observed' => ExecutionCodec::encode($providerFact->snapshot),
                 'last_consistent_applied' => ExecutionCodec::encode($this->capacities->capacity($transactionContext, $operation->rootOperationRef)),
@@ -212,13 +217,13 @@ final readonly class ProviderFactStorage
     {
         $merchant = $this->merchants->merchantRevision($operation->binding->scope, $operation->binding->merchantRevisionRef, $context);
         $namespace = $this->merchants->capability($operation->binding->scope, $merchant->capabilitySnapshotRef, $context)->details->lookupNamespace;
-        $history = $this->tables->database($context)->selectOne(<<<'SQL'
+        $history = $this->tables->database($context)->selectOne(BilliumSchema::sql(<<<'SQL'
             SELECT EXISTS (
-                SELECT 1 FROM billium_execution_provider_fact f
-                JOIN billium_execution_operation o USING (installation_ref,seller_ref,environment,operation_ref)
-                JOIN billium_execution_merchant_revision m ON m.installation_ref=o.installation_ref AND m.seller_ref=o.seller_ref
+                SELECT 1 FROM {schema}.billium_execution_provider_fact f
+                JOIN {schema}.billium_execution_operation o USING (installation_ref,seller_ref,environment,operation_ref)
+                JOIN {schema}.billium_execution_merchant_revision m ON m.installation_ref=o.installation_ref AND m.seller_ref=o.seller_ref
                     AND m.environment=o.environment AND m.revision_ref=o.merchant_revision_ref
-                JOIN billium_execution_capability_snapshot c ON c.installation_ref=m.installation_ref AND c.seller_ref=m.seller_ref
+                JOIN {schema}.billium_execution_capability_snapshot c ON c.installation_ref=m.installation_ref AND c.seller_ref=m.seller_ref
                     AND c.environment=m.environment AND c.snapshot_ref=m.capability_snapshot_ref
                 WHERE (f.normalized_snapshot->>'bindingDigest' IS NULL OR f.normalized_snapshot->>'providerReference' IS NULL OR
                     (f.normalized_snapshot->>'operationAmount' IS NULL AND f.normalized_snapshot->>'normalizedStatus' NOT IN ('pending','unknown')))
@@ -226,7 +231,7 @@ final readonly class ProviderFactStorage
                     AND o.kind=? AND (f.fact_identity=? OR f.normalized_snapshot->>'stableEffectId'=?
                         OR (f.operation_ref=? AND f.normalized_snapshot->>'providerRevision' IS NOT DISTINCT FROM ?))
             ) AS present
-            SQL, [$operation->binding->scope->environment, $merchant->providerId, $merchant->merchantAccountRef, $namespace, $operation->kind->value,
+            SQL), [$operation->binding->scope->environment, $merchant->providerId, $merchant->merchantAccountRef, $namespace, $operation->kind->value,
             $fact->factIdentity, $fact->snapshot->stableEffectId, $operation->operationRef, $fact->snapshot->providerRevision]);
 
         return $history instanceof stdClass && $history->present === true;
@@ -337,7 +342,7 @@ final readonly class ProviderFactStorage
         if (! $this->custody->finishProviderWork($context, $claim, 'processed', $certificate->certificateRef, null, null)) {
             ExecutionTables::refuse('Verified absence processing lease changed');
         }
-        $this->tables->database($context)->table('billium_execution_certified_absence')->insert($this->tables->callerScope($context) + ['attempt_ref' => $attempt->attemptRef,
+        $this->tables->database($context)->table(BilliumSchema::qualify('billium_execution_certified_absence'))->insert($this->tables->callerScope($context) + ['attempt_ref' => $attempt->attemptRef,
             'evidence_ref' => $claim->evidenceRef, 'certificate_ref' => $certificate->certificateRef, 'certificate_digest' => ExecutionCodec::digest($certificate)]);
         $reservation = $this->capacities->reservationForOperation($context, $operation->operationRef);
         $capacity = $this->capacities->capacity($context, $operation->rootOperationRef);
@@ -475,7 +480,7 @@ final readonly class ProviderFactStorage
         if (! $materialChange->capacity->financialHold || $materialChange->discrepancyRef !== $ref || $accepted === null || ExecutionCodec::differs($accepted->snapshot, $materialChange->observed)) {
             ExecutionTables::refuse('Accepted material discrepancy requires the original qualified fact');
         }
-        $this->tables->database($transactionContext)->table('billium_execution_discrepancy')->insertOrIgnore($this->tables->callerScope($transactionContext) + ['discrepancy_ref' => $ref, 'root_operation_ref' => $materialChange->before->rootOperationRef, 'operation_ref' => $materialChange->before->operationRef, 'kind' => 'provider_material_conflict', 'evidence_refs' => ExecutionCodec::encode($materialChange->observed->evidenceRefs), 'observed' => ExecutionCodec::encode($materialChange->observed), 'last_consistent_applied' => ExecutionCodec::encode($materialChange->capacity), 'exposure' => $this->exposure($materialChange)]);
+        $this->tables->database($transactionContext)->table(BilliumSchema::qualify('billium_execution_discrepancy'))->insertOrIgnore($this->tables->callerScope($transactionContext) + ['discrepancy_ref' => $ref, 'root_operation_ref' => $materialChange->before->rootOperationRef, 'operation_ref' => $materialChange->before->operationRef, 'kind' => 'provider_material_conflict', 'evidence_refs' => ExecutionCodec::encode($materialChange->observed->evidenceRefs), 'observed' => ExecutionCodec::encode($materialChange->observed), 'last_consistent_applied' => ExecutionCodec::encode($materialChange->capacity), 'exposure' => $this->exposure($materialChange)]);
     }
 
     public function recordQuarantineHold(TransactionContext $context, ProviderWorkClaim $claim, MaterialSnapshot $conflict, string $discrepancyRef, string $reason): ?OperationRecord
@@ -500,7 +505,7 @@ final readonly class ProviderFactStorage
         $evidence = ExecutionCodec::encode($conflict->evidenceRefs);
         $db = $this->tables->database($context);
         $scope = $this->tables->callerScope($context);
-        $db->table('billium_execution_discrepancy')->insertOrIgnore($scope + ['discrepancy_ref' => $discrepancyRef, 'root_operation_ref' => $root->operationRef,
+        $db->table(BilliumSchema::qualify('billium_execution_discrepancy'))->insertOrIgnore($scope + ['discrepancy_ref' => $discrepancyRef, 'root_operation_ref' => $root->operationRef,
             'operation_ref' => $subject->operationRef, 'kind' => 'provider_material_conflict', 'evidence_refs' => $evidence, 'observed' => ExecutionCodec::encode($conflict),
             'last_consistent_applied' => ExecutionCodec::encode($current), 'exposure' => $exposure]);
         // Existing discrepancy rows may predate local hold publications. Deduplicate against the actual financial revision.

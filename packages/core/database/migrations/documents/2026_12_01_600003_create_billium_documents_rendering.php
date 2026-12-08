@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -13,13 +14,13 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
-            CREATE TABLE public.billium_document_render_request (
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
+            CREATE TABLE __SCHEMA__.billium_document_render_request (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
                 render_request_ref text NOT NULL,
-                legal_document_id bigint NOT NULL REFERENCES public.billium_document_legal(id),
+                legal_document_id bigint NOT NULL REFERENCES __SCHEMA__.billium_document_legal(id),
                 legal_document_ref text NOT NULL,
                 document_revision integer NOT NULL CHECK (document_revision >= 1),
                 approved_snapshot_digest text NOT NULL,
@@ -55,13 +56,13 @@ return new class extends PackmanMigration
                 )
             );
 
-            CREATE TABLE public.billium_document_render_blob (
+            CREATE TABLE __SCHEMA__.billium_document_render_blob (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
                 upload_key text NOT NULL,
                 blob_ref text NOT NULL,
-                render_request_id bigint NULL REFERENCES public.billium_document_render_request(id),
+                render_request_id bigint NULL REFERENCES __SCHEMA__.billium_document_render_request(id),
                 output_digest text NOT NULL,
                 content_type text NOT NULL,
                 byte_size bigint NOT NULL CHECK (byte_size >= 0),
@@ -75,7 +76,7 @@ return new class extends PackmanMigration
                     CHECK (status IN ('uploaded', 'attached', 'orphaned', 'deleting', 'deleted'))
             );
 
-            CREATE OR REPLACE FUNCTION public.billium_documents_render_request_guard()
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_documents_render_request_guard()
             RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN
@@ -102,13 +103,13 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_documents_render_request_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_documents_render_request_guard() FROM PUBLIC;
 
             CREATE TRIGGER billium_document_render_request_guard_trg
-                BEFORE UPDATE OR DELETE ON public.billium_document_render_request
-                FOR EACH ROW EXECUTE FUNCTION public.billium_documents_render_request_guard();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_document_render_request
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_documents_render_request_guard();
 
-            CREATE OR REPLACE FUNCTION public.billium_documents_render_blob_guard()
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_documents_render_blob_guard()
             RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN
@@ -133,21 +134,21 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_documents_render_blob_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_documents_render_blob_guard() FROM PUBLIC;
 
             CREATE TRIGGER billium_document_render_blob_guard_trg
-                BEFORE UPDATE OR DELETE ON public.billium_document_render_blob
-                FOR EACH ROW EXECUTE FUNCTION public.billium_documents_render_blob_guard();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_document_render_blob
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_documents_render_blob_guard();
 
             -- cleanupOrphanBlobs reads the seller's orphaned and half-deleted blobs in id order. Attached and deleted blobs
             -- are retained, so without this partial index every sweep walked all render blobs of the seller.
             CREATE INDEX billium_document_render_blob_cleanup_idx
-                ON public.billium_document_render_blob (seller_ref, environment, id)
+                ON __SCHEMA__.billium_document_render_blob (seller_ref, environment, id)
                 WHERE status IN ('orphaned', 'deleting');
-            SQL);
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'public.billium_document_render_request');
-        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'public.billium_document_render_blob');
+        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_document_render_request');
+        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_document_render_blob');
     }
 
     public function down(): never

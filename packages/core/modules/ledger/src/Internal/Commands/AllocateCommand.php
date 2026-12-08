@@ -8,6 +8,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
 use Billium\Ledger\Data\Allocations\Allocate;
 use Billium\Ledger\Data\Runtime\LedgerReceipt;
@@ -59,12 +60,12 @@ final readonly class AllocateCommand
         $connection = $this->databases->connection($context->connectionName());
         $read = function () use ($connection, $caller, $command): array {
             // Selectors are scoped by the authenticated seller: another seller's rows are invisible.
-            $obligation = $connection->table('billium_obligation')->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
+            $obligation = $connection->table(BilliumSchema::qualify('billium_obligation'))->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
                 ->where('obligation_ref', $command->obligationRef)->first(['id', 'billed_invoice_id']);
             $source = $command->paymentRef !== null
-                ? PaymentSource::resolve($connection->table('billium_payment')->where('installation_ref', $caller->installationRef)
+                ? PaymentSource::resolve($connection->table(BilliumSchema::qualify('billium_payment'))->where('installation_ref', $caller->installationRef)
                     ->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment), $command->paymentRef)
-                : $connection->table('billium_customer_credit')->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
+                : $connection->table(BilliumSchema::qualify('billium_customer_credit'))->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
                     ->where('credit_ref', $command->customerCreditRef)->first(['id']);
             if ($obligation === null || $source === null) {
                 throw new ProblemException(ProblemCode::ReferenceUnknown, 'unknown obligation or funds source');
@@ -90,7 +91,7 @@ final readonly class AllocateCommand
             null, $command->cause, self::POLICY, 'allocation:'.$command->allocationRef, self::digest($command),
         ], 'ledger.allocation', $plan->invoices);
         if (! $receipt->replayed) {
-            $revision = $connection->table('billium_obligation')->where('id', $before['obligation'])->value('revision');
+            $revision = $connection->table(BilliumSchema::qualify('billium_obligation'))->where('id', $before['obligation'])->value('revision');
             $invoice = $before['invoice'] === null ? null : ($invoices[$before['invoice']] ?? null);
             $this->writer->event($context, 'allocation.applied.v1', $command->obligationRef, AllocationReceiptWriter::int($revision), [
                 'receipt_ref' => 'allocation:'.$command->allocationRef,

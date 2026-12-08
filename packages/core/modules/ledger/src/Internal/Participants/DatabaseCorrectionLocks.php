@@ -9,6 +9,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\LockRequest;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
 use Billium\Ledger\Contracts\CorrectionLocks;
@@ -26,7 +27,7 @@ final readonly class DatabaseCorrectionLocks implements CorrectionLocks
         $this->runner->assertCurrent(context: $context, moduleId: 'ledger');
         $caller = $context->caller();
         $db = $this->databases->connection($context->connectionName());
-        $read = static fn () => $db->table('billium_obligation')->where('seller_ref', $caller->sellerRef)
+        $read = static fn () => $db->table(BilliumSchema::qualify('billium_obligation'))->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)->where('installation_ref', $caller->installationRef)
             ->where('billing_account_ref', $accountRef)->where('obligation_ref', $obligationRef)->first(['id', 'billed_invoice_id']);
         $before = $read() ?? throw new ProblemException(ProblemCode::ReferenceUnknown, 'Unknown correction obligation');

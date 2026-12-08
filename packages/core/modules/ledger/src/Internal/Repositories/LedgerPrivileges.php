@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Ledger\Internal\Repositories;
 
+use Billium\Core\Database\BilliumSchema;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 use Packman\Attributes\Internal;
@@ -12,22 +13,23 @@ use Packman\Attributes\Internal;
 #[Internal]
 final readonly class LedgerPrivileges
 {
-    public function __construct(private string $runtimeConnection) {}
+    public function __construct(private string $runtimeConnection, private ?string $schema = null) {}
 
     public function preflight(): void
     {
         $runtimeRole = $this->role();
+        $schema = $this->targetSchema();
         $row = DB::selectOne(<<<'SQL'
             SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = ?) AS present,
                 current_user = ? AS same,
                 EXISTS (SELECT FROM pg_roles WHERE pg_has_role(?,oid,'MEMBER') AND
                     (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls OR rolname='pg_write_all_data')) AS privileged,
-                EXISTS (SELECT FROM pg_namespace WHERE nspname='public' AND pg_has_role(?,nspowner,'MEMBER')) AS schema_owner,
+                EXISTS (SELECT FROM pg_namespace WHERE nspname = ? AND pg_has_role(?,nspowner,'MEMBER')) AS schema_owner,
                 (EXISTS (SELECT FROM pg_roles WHERE rolname=current_user AND pg_has_role(?,oid,'MEMBER'))
                  OR EXISTS (SELECT FROM pg_database WHERE datname=current_database() AND pg_has_role(?,datdba,'MEMBER'))
-                 OR EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace AND pg_has_role(?,relowner,'MEMBER'))) AS owner_member,
-                has_schema_privilege(?, 'public', 'CREATE') AS can_create
-            SQL, array_fill(0, 8, $runtimeRole));
+                 OR EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ? AND pg_has_role(?,c.relowner,'MEMBER'))) AS owner_member,
+                has_schema_privilege(?, ?, 'CREATE') AS can_create
+            SQL, [$runtimeRole, $runtimeRole, $runtimeRole, $schema, $runtimeRole, $runtimeRole, $runtimeRole, $schema, $runtimeRole, $runtimeRole, $schema]);
         $data = is_object($row) ? get_object_vars($row) : [];
         if (($data['present'] ?? false) !== true || ($data['same'] ?? true) === true || ($data['privileged'] ?? true) === true
             || ($data['schema_owner'] ?? true) === true || ($data['owner_member'] ?? true) === true || ($data['can_create'] ?? true) === true) {
@@ -63,19 +65,21 @@ final readonly class LedgerPrivileges
     {
         $this->preflight();
         $runtimeRole = $this->role();
+        $schema = $this->targetSchema();
+        $quotedSchema = BilliumSchema::quoteIdentifier($schema);
         $role = '"'.str_replace('"', '""', $runtimeRole).'"';
         $pdo = DB::connection()->getPdo();
         foreach (self::TABLES as $table) {
-            $pdo->exec('REVOKE ALL ON TABLE public.billium_'.$table.' FROM PUBLIC, '.$role);
-            $pdo->exec('GRANT SELECT ON TABLE public.billium_'.$table.' TO '.$role);
+            $pdo->exec('REVOKE ALL ON TABLE '.$quotedSchema.'.billium_'.$table.' FROM PUBLIC, '.$role);
+            $pdo->exec('GRANT SELECT ON TABLE '.$quotedSchema.'.billium_'.$table.' TO '.$role);
         }
         // REVOKE cannot remove privileges inherited from other roles. Check table and column capabilities.
         $writable = DB::select(<<<'SQL'
             SELECT t AS name FROM unnest(?::text[]) AS t
-            WHERE has_table_privilege(?, ('public.billium_' || t)::regclass, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
-               OR has_any_column_privilege(?, ('public.billium_' || t)::regclass, 'INSERT,UPDATE,REFERENCES')
+            WHERE has_table_privilege(?, format('%I.%I', ?::text, 'billium_' || t)::regclass, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               OR has_any_column_privilege(?, format('%I.%I', ?::text, 'billium_' || t)::regclass, 'INSERT,UPDATE,REFERENCES')
             ORDER BY t
-            SQL, [self::textArray(self::TABLES), $runtimeRole, $runtimeRole]);
+            SQL, [self::textArray(self::TABLES), $runtimeRole, $schema, $runtimeRole, $schema]);
         foreach ($writable as $row) {
             throw new LogicException('Runtime has effective write privileges on protected ledger table billium_'.self::text($row, 'name'));
         }
@@ -96,11 +100,14 @@ final readonly class LedgerPrivileges
     private function signatures(array $names, string $missing, bool $ownedByCurrentUser): array
     {
         $rows = DB::select(<<<'SQL'
-            SELECT p.proname AS name, p.oid::regprocedure::text AS signature FROM pg_proc p
-            WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY(?::text[])
+            SELECT p.proname AS name,
+                format('%I.%I(%s)', n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)) AS signature
+            FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = ? AND p.proname = ANY(?::text[])
               AND (NOT ?::boolean OR p.proowner = (SELECT oid FROM pg_roles WHERE rolname = current_user))
             ORDER BY p.oid
-            SQL, [self::textArray($names), $ownedByCurrentUser ? 'true' : 'false']);
+            SQL, [$this->targetSchema(), self::textArray($names), $ownedByCurrentUser ? 'true' : 'false']);
         $found = [];
         foreach ($rows as $row) {
             $found[self::text($row, 'name')] ??= self::text($row, 'signature');
@@ -120,6 +127,11 @@ final readonly class LedgerPrivileges
         $value = is_object($row) ? (get_object_vars($row)[$column] ?? null) : null;
 
         return is_string($value) ? $value : throw new LogicException('Unexpected catalog row');
+    }
+
+    private function targetSchema(): string
+    {
+        return BilliumSchema::assertValid($this->schema ?? BilliumSchema::current());
     }
 
     private function role(): string

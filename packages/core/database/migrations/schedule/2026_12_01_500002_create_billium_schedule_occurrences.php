@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -13,10 +14,10 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
             CREATE EXTENSION IF NOT EXISTS btree_gist;
 
-            CREATE TABLE public.billium_schedule_billing_schedule (
+            CREATE TABLE __SCHEMA__.billium_schedule_billing_schedule (
              id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
              seller_ref text NOT NULL, environment text NOT NULL CHECK (environment IN ('test','live')),
              schedule_ref text NOT NULL CHECK (length(schedule_ref) BETWEEN 1 AND 200),
@@ -34,10 +35,10 @@ return new class extends PackmanMigration
              CHECK ((claim_token IS NULL) = (claim_expires_at IS NULL))
             );
 
-            CREATE INDEX billium_schedule_due_idx ON public.billium_schedule_billing_schedule(seller_ref,state,next_occurrence_at,id) WHERE runnable;
+            CREATE INDEX billium_schedule_due_idx ON __SCHEMA__.billium_schedule_billing_schedule(seller_ref,state,next_occurrence_at,id) WHERE runnable;
 
-            CREATE TABLE public.billium_schedule_billing_schedule_revision (
-             schedule_id bigint NOT NULL REFERENCES public.billium_schedule_billing_schedule(id),
+            CREATE TABLE __SCHEMA__.billium_schedule_billing_schedule_revision (
+             schedule_id bigint NOT NULL REFERENCES __SCHEMA__.billium_schedule_billing_schedule(id),
              revision integer NOT NULL CHECK (revision>=1),
              terms_digest text NOT NULL, inputs_digest text NOT NULL,
              terms jsonb NOT NULL CHECK (jsonb_typeof(terms)='object' AND octet_length(terms::text)<=32768),
@@ -45,10 +46,10 @@ return new class extends PackmanMigration
              PRIMARY KEY(schedule_id,revision)
             );
 
-            CREATE TRIGGER billium_schedule_billing_revision_immutable BEFORE UPDATE OR DELETE ON public.billium_schedule_billing_schedule_revision
-             FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_schedule_billing_revision_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_schedule_billing_schedule_revision
+             FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_schedule_billing_occurrence (
+            CREATE TABLE __SCHEMA__.billium_schedule_billing_occurrence (
              id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
              seller_ref text NOT NULL, environment text NOT NULL,
              occurrence_ref text NOT NULL CHECK (occurrence_ref ~ '^occ_[0-9a-f]{48}$'),
@@ -67,9 +68,9 @@ return new class extends PackmanMigration
              row_version bigint NOT NULL DEFAULT 1 CHECK (row_version>=1),
              UNIQUE(seller_ref,environment,occurrence_ref,incarnation),
              FOREIGN KEY(schedule_id,seller_ref,environment,component_ref)
-              REFERENCES public.billium_schedule_billing_schedule(id,seller_ref,environment,component_ref),
+              REFERENCES __SCHEMA__.billium_schedule_billing_schedule(id,seller_ref,environment,component_ref),
              FOREIGN KEY(schedule_id,created_revision)
-              REFERENCES public.billium_schedule_billing_schedule_revision(schedule_id,revision) DEFERRABLE INITIALLY DEFERRED,
+              REFERENCES __SCHEMA__.billium_schedule_billing_schedule_revision(schedule_id,revision) DEFERRABLE INITIALLY DEFERRED,
              CHECK ((purpose='proration')=(parent_occurrence_ref IS NOT NULL)),
              CHECK ((state='superseded')=(superseded_by_occurrence_ref IS NOT NULL)),
              CHECK (state NOT IN ('rated','obligated') OR rated_basis_ref IS NOT NULL),
@@ -79,19 +80,19 @@ return new class extends PackmanMigration
             );
 
             CREATE UNIQUE INDEX billium_schedule_occurrence_active_ref_uq
-             ON public.billium_schedule_billing_occurrence(seller_ref,environment,occurrence_ref)
+             ON __SCHEMA__.billium_schedule_billing_occurrence(seller_ref,environment,occurrence_ref)
              WHERE state IN ('planned','rated','obligated');
 
-            CREATE INDEX billium_schedule_occurrence_schedule_idx ON public.billium_schedule_billing_occurrence(schedule_id,period_start);
+            CREATE INDEX billium_schedule_occurrence_schedule_idx ON __SCHEMA__.billium_schedule_billing_occurrence(schedule_id,period_start);
 
-            CREATE OR REPLACE FUNCTION public.billium_schedule_occurrence_guard() RETURNS trigger LANGUAGE plpgsql AS $$
-            DECLARE p public.billium_schedule_billing_occurrence%ROWTYPE; h public.billium_schedule_billing_schedule%ROWTYPE;
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_schedule_occurrence_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+            DECLARE p __SCHEMA__.billium_schedule_billing_occurrence%ROWTYPE; h __SCHEMA__.billium_schedule_billing_schedule%ROWTYPE;
             BEGIN
              IF TG_OP='DELETE' THEN
               RAISE EXCEPTION 'billium.occurrence.transition_forbidden: DELETE' USING ERRCODE='55000';
              END IF;
              IF TG_OP='INSERT' THEN
-              SELECT * INTO h FROM public.billium_schedule_billing_schedule WHERE id=NEW.schedule_id;
+              SELECT * INTO h FROM __SCHEMA__.billium_schedule_billing_schedule WHERE id=NEW.schedule_id;
               IF NOT FOUND OR h.state<>'active' OR h.cancel_generation<>NEW.cancel_generation OR NEW.created_revision<1 OR NEW.created_revision>h.current_revision
                 OR (NEW.purpose<>'proration' AND NEW.purpose<>h.purpose) THEN
                RAISE EXCEPTION 'billium.schedule.not_runnable' USING ERRCODE='23514';
@@ -100,7 +101,7 @@ return new class extends PackmanMigration
                RAISE EXCEPTION 'billium.occurrence.transition_forbidden: initial state' USING ERRCODE='23514';
               END IF;
               IF NEW.purpose='proration' THEN
-               SELECT * INTO p FROM public.billium_schedule_billing_occurrence
+               SELECT * INTO p FROM __SCHEMA__.billium_schedule_billing_occurrence
                 WHERE seller_ref=NEW.seller_ref AND environment=NEW.environment AND occurrence_ref=NEW.parent_occurrence_ref
                 ORDER BY incarnation DESC LIMIT 1;
                IF NOT FOUND OR p.component_ref<>NEW.component_ref OR p.purpose<>'recurring_charge'
@@ -128,10 +129,10 @@ return new class extends PackmanMigration
              RETURN NEW;
             END $$;
 
-            CREATE TRIGGER billium_schedule_occurrence_guard BEFORE INSERT OR UPDATE OR DELETE ON public.billium_schedule_billing_occurrence
-             FOR EACH ROW EXECUTE FUNCTION public.billium_schedule_occurrence_guard();
+            CREATE TRIGGER billium_schedule_occurrence_guard BEFORE INSERT OR UPDATE OR DELETE ON __SCHEMA__.billium_schedule_billing_occurrence
+             FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_schedule_occurrence_guard();
 
-            CREATE TABLE public.billium_schedule_occurrence_amendment (
+            CREATE TABLE __SCHEMA__.billium_schedule_occurrence_amendment (
              id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
              seller_ref text NOT NULL, environment text NOT NULL, occurrence_ref text NOT NULL,
              schedule_revision integer NOT NULL CHECK (schedule_revision>=1),
@@ -139,15 +140,15 @@ return new class extends PackmanMigration
              detail jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(detail)='object' AND octet_length(detail::text)<=32768)
             );
 
-            CREATE TRIGGER billium_schedule_amendment_immutable BEFORE UPDATE OR DELETE ON public.billium_schedule_occurrence_amendment
-             FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_schedule_amendment_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_schedule_occurrence_amendment
+             FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
             -- An occurrence read asks whether its applicable revision was confirmed. Without this index the append-only
             -- amendment log has only its primary key, and every read scans the amendments of every seller and occurrence.
             CREATE INDEX billium_schedule_occurrence_amendment_lookup
-                ON public.billium_schedule_occurrence_amendment (seller_ref, environment, occurrence_ref, schedule_revision);
+                ON __SCHEMA__.billium_schedule_occurrence_amendment (seller_ref, environment, occurrence_ref, schedule_revision);
 
-            CREATE TABLE public.billium_schedule_occurrence_outbox (
+            CREATE TABLE __SCHEMA__.billium_schedule_occurrence_outbox (
              id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
              seller_ref text NOT NULL, environment text NOT NULL,
              event_kind text NOT NULL CHECK (event_kind IN ('schedule.occurrence.ensured.v1','schedule.occurrence.amendment_required.v1',
@@ -155,17 +156,17 @@ return new class extends PackmanMigration
              body jsonb NOT NULL CHECK (jsonb_typeof(body)='object' AND octet_length(body::text)<=32768)
             );
 
-            CREATE TRIGGER billium_schedule_occurrence_outbox_immutable BEFORE UPDATE OR DELETE ON public.billium_schedule_occurrence_outbox
-             FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
-            SQL);
+            CREATE TRIGGER billium_schedule_occurrence_outbox_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_schedule_occurrence_outbox
+             FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_schedule_billing_schedule');
-        RuntimeGrants::grant('UPDATE (current_revision, state, cancel_generation, cursor_ordinal, next_occurrence_at, runnable, claim_token, claim_expires_at, attempts, retry_at, row_version)', 'public.billium_schedule_billing_schedule');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_schedule_billing_schedule_revision');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_schedule_billing_occurrence');
-        RuntimeGrants::grant('UPDATE (state, superseded_by_occurrence_ref, rated_basis_ref, row_version)', 'public.billium_schedule_billing_occurrence');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_schedule_occurrence_amendment');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_schedule_occurrence_outbox');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_schedule_billing_schedule');
+        RuntimeGrants::grant('UPDATE (current_revision, state, cancel_generation, cursor_ordinal, next_occurrence_at, runnable, claim_token, claim_expires_at, attempts, retry_at, row_version)', 'billium_schedule_billing_schedule');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_schedule_billing_schedule_revision');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_schedule_billing_occurrence');
+        RuntimeGrants::grant('UPDATE (state, superseded_by_occurrence_ref, rated_basis_ref, row_version)', 'billium_schedule_billing_occurrence');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_schedule_occurrence_amendment');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_schedule_occurrence_outbox');
     }
 
     public function down(): never

@@ -13,6 +13,8 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\AuthenticatedObservationContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Ledger\Contracts\QualifiedObservationApplier;
 use Billium\Ledger\Data\Allocations\AllocationReceipt;
 use Billium\Ledger\Data\Views\LedgerView;
@@ -133,8 +135,20 @@ final readonly class ObservationIntake implements QualifiedObservationApplier
     private function receipt(string $ref, bool $replayed): AllocationReceipt
     {
         $caller = $this->callers->current();
-        $row = $this->roots->connection()->table('billium_allocation_receipt')->where('seller_ref', $caller->sellerRef)
+        $db = $this->roots->connection();
+        $query = static fn (): ?object => $db->table(BilliumSchema::qualify('billium_allocation_receipt'))->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)->where('receipt_ref', $ref)->first(['kind', 'body']);
+        $row = $db->transactionLevel() > 0
+            ? (static function () use ($db, $caller, $query): ?object {
+                RlsSessionContext::apply($db, $caller);
+
+                return $query();
+            })()
+            : $db->transaction(static function () use ($db, $caller, $query): ?object {
+                RlsSessionContext::apply($db, $caller);
+
+                return $query();
+            });
         if ($row === null || ! is_string($row->kind) || ! is_string($row->body)) {
             throw new ProblemException(ProblemCode::ObservationParked, 'the observation has no business receipt yet');
         }

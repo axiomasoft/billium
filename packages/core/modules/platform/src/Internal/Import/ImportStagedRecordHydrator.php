@@ -8,6 +8,8 @@ use Billium\Contracts\Contracts\Codec;
 use Billium\Contracts\Data\Currency;
 use Billium\Contracts\Data\Money;
 use Billium\Core\Configuration\BilliumOptions;
+use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Contracts\Import\ImportIdentityStore;
 use Billium\Platform\Contracts\Import\ImportMonetaryPort;
 use Billium\Platform\Data\Import\ImportApplyOptions;
@@ -40,6 +42,7 @@ final readonly class ImportStagedRecordHydrator
 {
     /**
      * @param  Closure(): ImportMonetaryPort  $monetaryPort
+     * @param  (Closure(): CallerContext)|null  $callers
      */
     public function __construct(
         private DatabaseManager $databases,
@@ -48,6 +51,7 @@ final readonly class ImportStagedRecordHydrator
         private ImportObservationEnvelopeBuilder $envelopeBuilder,
         private Closure $monetaryPort,
         private Codec $codec,
+        private ?Closure $callers = null,
     ) {}
 
     public function connection(): Connection
@@ -55,9 +59,26 @@ final readonly class ImportStagedRecordHydrator
         return $this->databases->connection($this->options->connection);
     }
 
+    /**
+     * @template T
+     *
+     * @param  Closure(Connection): T  $operation
+     * @return T
+     */
+    private function runForCaller(Closure $operation): mixed
+    {
+        if ($this->callers === null) {
+            return $operation($this->connection());
+        }
+
+        return ImportRls::forCaller($this->databases, $this->options->connection, ($this->callers)()->current(), $operation);
+    }
+
     public function countRemainingWork(int $batchPk, ImportApplyOptions $options): int
     {
-        $rows = self::objectRows($this->connection()->select('SELECT * FROM public.billium_import_record WHERE batch_pk = ? ORDER BY id ASC', [$batchPk]));
+        $rows = self::objectRows($this->runForCaller(
+            static fn (Connection $db): array => $db->select('SELECT * FROM '.BilliumSchema::current().'.billium_import_record WHERE batch_pk = ? ORDER BY id ASC', [$batchPk]),
+        ));
         $remaining = 0;
         foreach ($rows as $row) {
             $valStatus = self::strField($row, 'validation_status');
@@ -190,9 +211,11 @@ final readonly class ImportStagedRecordHydrator
 
     public function findBatchRecordReceipt(int $batchPk, int $recordPk, ImportReceiptStatus $status): ?string
     {
-        $row = $this->connection()->selectOne(
-            'SELECT receipt_ref FROM public.billium_import_receipt WHERE batch_pk = ? AND record_pk = ? AND status = ? LIMIT 1',
-            [$batchPk, $recordPk, $status->value],
+        $row = $this->runForCaller(
+            static fn (Connection $db): mixed => $db->selectOne(
+                'SELECT receipt_ref FROM '.BilliumSchema::current().'.billium_import_receipt WHERE batch_pk = ? AND record_pk = ? AND status = ? LIMIT 1',
+                [$batchPk, $recordPk, $status->value],
+            ),
         );
 
         return is_object($row) ? self::strField($row, 'receipt_ref') : null;
@@ -200,17 +223,21 @@ final readonly class ImportStagedRecordHydrator
 
     public function markStagedRecordAlreadyApplied(int $recordPk, string $sourceFactRef): void
     {
-        $this->connection()->update(
-            "UPDATE public.billium_import_record SET validation_status = 'already_applied', source_fact_ref = ? WHERE id = ?",
-            [$sourceFactRef, $recordPk],
+        $this->runForCaller(
+            static fn (Connection $db): int => $db->update(
+                'UPDATE '.BilliumSchema::current().".billium_import_record SET validation_status = 'already_applied', source_fact_ref = ? WHERE id = ?",
+                [$sourceFactRef, $recordPk],
+            ),
         );
     }
 
     public function markStagedRecordConflict(int $recordPk): void
     {
-        $this->connection()->update(
-            "UPDATE public.billium_import_record SET validation_status = 'conflict' WHERE id = ?",
-            [$recordPk],
+        $this->runForCaller(
+            static fn (Connection $db): int => $db->update(
+                'UPDATE '.BilliumSchema::current().".billium_import_record SET validation_status = 'conflict' WHERE id = ?",
+                [$recordPk],
+            ),
         );
     }
 
@@ -252,9 +279,17 @@ final readonly class ImportStagedRecordHydrator
             }
         }
 
-        $batchRow = $this->connection()->selectOne(
-            'SELECT batch_id, source_export_revision, export_cutoff, manifest_digest FROM public.billium_import_batch WHERE id = ?',
-            [self::intField($row, 'batch_pk')],
+        $batchPk = self::intField($row, 'batch_pk');
+        $batchRow = ImportRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            self::strField($row, 'installation_ref'),
+            self::strField($row, 'seller_ref'),
+            self::strField($row, 'environment'),
+            static fn (Connection $db): mixed => $db->selectOne(
+                'SELECT batch_id, source_export_revision, export_cutoff, manifest_digest FROM '.BilliumSchema::current().'.billium_import_batch WHERE id = ?',
+                [$batchPk],
+            ),
         ) ?? throw new LogicException('Staged record batch row missing');
 
         return new ImportRecordInput(

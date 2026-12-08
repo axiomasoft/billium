@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Execution\Tests\Feature;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\ExecutionTestCase;
 use Billium\Execution\Contracts\CallbackCustody;
 use Billium\Execution\Contracts\EvidenceReducer;
@@ -144,7 +145,7 @@ final class ProviderFactIdentityTest extends ExecutionTestCase
             self::assertSame('root-a', $app->make(ExecutionStore::class)->operationByProviderId($scope, 'simulated-provider', 'account-a', $ns, $assigned)?->operationRef);
             $params = [$scope->installationRef, $scope->sellerRef, $scope->environment];
             $cases = [
-                ['billium_execution_assigned_operation', 'SELECT * FROM billium_execution_provider_identity WHERE installation_ref=? AND seller_ref=? AND environment=? AND public.billium_execution_provider_identity_key(environment,provider_id,merchant_account_ref,provider_namespace,provider_operation_id)=public.billium_execution_provider_identity_key(?,?,?,?,?) AND provider_id=? AND merchant_account_ref=? AND provider_namespace=? AND provider_operation_id=? LIMIT 1', [...$params, 'test', 'simulated-provider', 'account-a', $ns, $assigned, 'simulated-provider', 'account-a', $ns, $assigned]],
+                ['billium_execution_assigned_operation', 'SELECT * FROM billium_execution_provider_identity WHERE installation_ref=? AND seller_ref=? AND environment=? AND '.BilliumSchema::current().'.billium_execution_provider_identity_key(environment,provider_id,merchant_account_ref,provider_namespace,provider_operation_id)='.BilliumSchema::current().'.billium_execution_provider_identity_key(?,?,?,?,?) AND provider_id=? AND merchant_account_ref=? AND provider_namespace=? AND provider_operation_id=? LIMIT 1', [...$params, 'test', 'simulated-provider', 'account-a', $ns, $assigned, 'simulated-provider', 'account-a', $ns, $assigned]],
                 ['billium_execution_provider_evidence_lookup', "SELECT * FROM billium_execution_provider_evidence WHERE installation_ref=? AND seller_ref=? AND environment=? AND provider_id=? AND merchant_account_ref=? AND provider_event_id=? AND signature_verdict NOT IN ('unverified','quarantined_conflict') ORDER BY id LIMIT 1", [...$params, 'simulated-provider', 'account-a', $event->providerEventId]],
             ];
             foreach ($cases as [$index,$sql,$bindings]) {

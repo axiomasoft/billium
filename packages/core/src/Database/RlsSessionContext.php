@@ -10,8 +10,9 @@ use LogicException;
 use Packman\Attributes\Api;
 
 /**
- * Transaction-local (SET LOCAL) PostgreSQL session context for optional seller-scoped RLS (ADR-08).
- * Uses `billium.*` GUCs only (no tenant_id). Billium ships no policies; a host may define them on these GUCs.
+ * Transaction-local (SET LOCAL) PostgreSQL session context for fail-closed seller-scoped RLS (ADR-08).
+ * Uses `billium.*` GUCs only (no tenant_id). All runtime tables enforce these GUCs via `ENABLE ROW LEVEL SECURITY`
+ * without `FORCE`.
  */
 #[Api(since: '1.0')]
 final readonly class RlsSessionContext

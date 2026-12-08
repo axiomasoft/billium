@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Schedule\Tests\Feature;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Schedule\Contracts\ScheduleQueries;
 use Billium\Schedule\Data\Commands\CancelSchedule;
 use Billium\Schedule\Data\Commands\MaterializeNext;
@@ -154,20 +155,20 @@ final class OccurrenceSchedulerTest extends OccurrenceTestCase
     {
         $this->createSchedule();
         $events = $this->rows('billium_schedule_occurrence_outbox');
-        $this->owner()->unprepared(<<<'SQL'
-            CREATE FUNCTION public.billium_test_occurrence_crash() RETURNS trigger LANGUAGE plpgsql AS $$
+        $this->owner()->unprepared(BilliumSchema::sql(<<<'SQL'
+            CREATE FUNCTION {schema}.billium_test_occurrence_crash() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN RAISE EXCEPTION 'period boundary crash'; END $$;
-            CREATE TRIGGER billium_test_occurrence_crash BEFORE UPDATE ON public.billium_schedule_billing_schedule
+            CREATE TRIGGER billium_test_occurrence_crash BEFORE UPDATE ON {schema}.billium_schedule_billing_schedule
               FOR EACH ROW WHEN (NEW.cursor_ordinal<>OLD.cursor_ordinal)
-              EXECUTE FUNCTION public.billium_test_occurrence_crash();
-            SQL);
+              EXECUTE FUNCTION {schema}.billium_test_occurrence_crash();
+            SQL));
         try {
             $this->occurrences()->materializeNext($this->materialize());
             self::fail('Fault did not fire');
         } catch (QueryException $e) {
             self::assertStringContainsString('period boundary crash', $e->getMessage());
         } finally {
-            $this->owner()->unprepared('DROP TRIGGER billium_test_occurrence_crash ON public.billium_schedule_billing_schedule; DROP FUNCTION public.billium_test_occurrence_crash()');
+            $this->owner()->unprepared('DROP TRIGGER billium_test_occurrence_crash ON '.BilliumSchema::current().'.billium_schedule_billing_schedule; DROP FUNCTION '.BilliumSchema::current().'.billium_test_occurrence_crash()');
         }
         self::assertSame(0, $this->rows('billium_schedule_billing_occurrence'));
         self::assertSame(0, $this->value('SELECT cursor_ordinal FROM billium_schedule_billing_schedule'));

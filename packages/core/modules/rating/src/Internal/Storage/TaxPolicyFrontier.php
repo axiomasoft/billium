@@ -11,6 +11,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runtime\FinancialMode;
@@ -37,7 +38,9 @@ final readonly class TaxPolicyFrontier implements TaxCorrectionPolicyFrontier
     /** @return array{version: int, digest: string} */
     public function head(TaxCorrectionPolicySnapshot $policy, ?TransactionContext $context = null): array
     {
-        $row = $this->store->query(table: 'source_frontier', context: $context)->where('frontier_key', self::key($policy->policyRef))->first();
+        $row = $this->store->read($context, fn (): ?object => $this->store->query(table: 'source_frontier', context: $context)
+            ->where('frontier_key', self::key($policy->policyRef))
+            ->first());
 
         return ['version' => $row === null ? 0 : RatingRows::integer($row->row_version),
             'digest' => $row === null ? '' : RatingRows::text($row->head_digest)];
@@ -56,7 +59,7 @@ final readonly class TaxPolicyFrontier implements TaxCorrectionPolicyFrontier
             body: function (TransactionContext $context) use ($caller, $policy, $digest): PricePublishedReceipt {
                 $this->runner->assertCurrent(context: $context, moduleId: 'rating');
                 $key = self::key($policy->policyRef);
-                $this->store->database($context)->table('billium_rating_source_frontier')->insertOrIgnore([
+                $this->store->database($context)->table(BilliumSchema::qualify('billium_rating_source_frontier'))->insertOrIgnore([
                     'seller_ref' => $caller->sellerRef, 'environment' => $caller->environment, 'frontier_key' => $key]);
                 $context->lock(new LockRequest(rank: LockRank::RatingFrontier, table: 'billium_rating_source_frontier', keys: [$key], keyColumn: 'frontier_key'));
                 $head = $this->head(policy: $policy, context: $context);

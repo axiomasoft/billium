@@ -8,6 +8,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Modules\ModuleTransitionEvidence;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleLifecycleState;
 use Billium\Core\Exceptions\Modules\ModuleAdmissionRefused;
 use Billium\Core\Tests\ExecutionTestCase;
@@ -177,7 +178,7 @@ final class CollectionDispatchGuardTest extends ExecutionTestCase
         $app = $this->application();
         $app->make(RootPaymentCommands::class)->admit(Fixture::scope(), Fixture::wire())->orThrow();
         $owner = TestEnvironment::pdo(owner: true);
-        $owner->exec("CREATE FUNCTION public.billium_test_refuse_start() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'");
+        $owner->exec('CREATE FUNCTION '.BilliumSchema::current().".billium_test_refuse_start() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'");
         $owner->exec("CREATE TRIGGER billium_test_refuse BEFORE UPDATE ON billium_execution_attempt FOR EACH ROW WHEN (OLD.state='admitted' AND NEW.state='dispatching') EXECUTE FUNCTION billium_test_refuse_start()");
         try {
             try {
@@ -191,13 +192,13 @@ final class CollectionDispatchGuardTest extends ExecutionTestCase
             self::assertSame(0, UnknownResultTest::events($this->path, 'provider.call'));
         } finally {
             $owner->exec('DROP TRIGGER billium_test_refuse ON billium_execution_attempt');
-            $owner->exec('DROP FUNCTION public.billium_test_refuse_start()');
+            $owner->exec('DROP FUNCTION '.BilliumSchema::current().'.billium_test_refuse_start()');
         }
         $owner->exec('CREATE SEQUENCE billium_test_dispatch_retry');
-        $owner->exec(<<<'SQL'
-            CREATE FUNCTION public.billium_test_retry_start() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
-            BEGIN IF nextval('public.billium_test_dispatch_retry')=1 THEN RAISE EXCEPTION 'simulated serialization loss' USING ERRCODE='40001'; END IF; RETURN NEW; END $$
-            SQL);
+        $owner->exec(BilliumSchema::sql(<<<'SQL'
+            CREATE FUNCTION {schema}.billium_test_retry_start() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+            BEGIN IF nextval('{schema}.billium_test_dispatch_retry')=1 THEN RAISE EXCEPTION 'simulated serialization loss' USING ERRCODE='40001'; END IF; RETURN NEW; END $$
+            SQL));
         $owner->exec("CREATE TRIGGER billium_test_retry BEFORE UPDATE ON billium_execution_attempt FOR EACH ROW WHEN (OLD.state='admitted' AND NEW.state='dispatching') EXECUTE FUNCTION billium_test_retry_start()");
         try {
             usleep(1_100_000);
@@ -207,8 +208,8 @@ final class CollectionDispatchGuardTest extends ExecutionTestCase
             self::assertSame(1, $this->rows('billium_execution_attempt', 'collection_dispatch_permit_ref IS NOT NULL'));
         } finally {
             $owner->exec('DROP TRIGGER billium_test_retry ON billium_execution_attempt');
-            $owner->exec('DROP FUNCTION public.billium_test_retry_start()');
-            $owner->exec('DROP SEQUENCE public.billium_test_dispatch_retry');
+            $owner->exec('DROP FUNCTION '.BilliumSchema::current().'.billium_test_retry_start()');
+            $owner->exec('DROP SEQUENCE '.BilliumSchema::current().'.billium_test_dispatch_retry');
         }
     }
 

@@ -13,6 +13,7 @@ use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\StoredOutcome;
 use Billium\Core\Data\Runtime\UnresolvedDisposition;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runtime\FinancialMode;
@@ -72,7 +73,7 @@ final readonly class ReconciliationJournal
         }
         $db = $this->db($ctx);
         $this->lockNamespace($ctx, $window->scope);
-        $q = $db->table('billium_execution_reconciliation_run')->where($window->scopeFields())->where('run_ref', $window->ref);
+        $q = $db->table(BilliumSchema::qualify('billium_execution_reconciliation_run'))->where($window->scopeFields())->where('run_ref', $window->ref);
         $row = $q->first();
         if ($row === null) {
             $bind = $window->bindingFields();
@@ -81,9 +82,9 @@ final readonly class ReconciliationJournal
                 null, null, null, null, 'running', [], new DateTimeImmutable, null);
             $this->store->appendReconciliationRun($ctx, $run);
             $row = $q->first() ?? throw new LogicException('Missing inserted run');
-            $db->table('billium_execution_recon_binding')->insert($bind + ['run_id' => $row->id, 'through_at' => ExecutionRows::stamp($window->through)]);
+            $db->table(BilliumSchema::qualify('billium_execution_recon_binding'))->insert($bind + ['run_id' => $row->id, 'through_at' => ExecutionRows::stamp($window->through)]);
         }
-        $bound = $db->table('billium_execution_recon_binding')->where('run_id', $row->id)->where($window->bindingFields())->first();
+        $bound = $db->table(BilliumSchema::qualify('billium_execution_recon_binding'))->where('run_id', $row->id)->where($window->bindingFields())->first();
         if ($bound === null || ! is_string($bound->through_at) || ! is_string($row->recovery_horizon)
             || new DateTimeImmutable($bound->through_at)->format('U.u') !== $window->through->format('U.u') || new DateTimeImmutable($row->recovery_horizon)->format('U.u') !== $window->from->format('U.u')
             || $row->merchant_account_ref !== $window->merchant->merchantAccountRef) {
@@ -98,7 +99,7 @@ final readonly class ReconciliationJournal
         if ($window->attempt !== null) {
             return;
         }
-        $prior = $db->table('billium_execution_recon_binding as b')->join('billium_execution_reconciliation_run as r', 'r.id', '=', 'b.run_id')
+        $prior = $db->table(BilliumSchema::qualify('billium_execution_recon_binding').' as b')->join(BilliumSchema::qualify('billium_execution_reconciliation_run').' as r', 'r.id', '=', 'b.run_id')
             ->where($window->scopeFields())->where($window->bindingFields())->where('r.state', 'complete')->max('through_at');
         if (is_string($prior) && ($window->from >= new DateTimeImmutable($prior) || $window->through < new DateTimeImmutable($prior))) {
             throw new ProblemException(ProblemCode::RecoveryRequired, 'Inventory must overlap the prior covered horizon');
@@ -107,7 +108,7 @@ final readonly class ReconciliationJournal
 
     public function lockNamespace(TransactionContext $ctx, ExecutionScope $scope): void
     {
-        $id = $this->db($ctx)->table('billium_execution_namespace')->where(['installation_ref' => $scope->installationRef,
+        $id = $this->db($ctx)->table(BilliumSchema::qualify('billium_execution_namespace'))->where(['installation_ref' => $scope->installationRef,
             'seller_ref' => $scope->sellerRef, 'environment' => $scope->environment, 'intent_owner_namespace' => $scope->intentOwnerNamespace])->value('id');
         if ((! is_int($id) && ! is_string($id)) || $ctx->lock(new LockRequest(LockRank::IntentNamespace, 'billium_execution_namespace', [(int) $id])) !== [(int) $id]) {
             throw new ProblemException(ProblemCode::RecoveryRequired, 'Recovery needs the retained original namespace');
@@ -149,8 +150,8 @@ final readonly class ReconciliationJournal
         if ($state === 'complete') {
             $db = $this->db($ctx);
             $this->overlap($db, $w);
-            $pages = $db->table('billium_execution_recon_page')->where('run_id', $row->id);
-            $missing = $db->table('billium_execution_recon_page as p')->leftJoin('billium_execution_recon_item as i', function (JoinClause $join): void {
+            $pages = $db->table(BilliumSchema::qualify('billium_execution_recon_page'))->where('run_id', $row->id);
+            $missing = $db->table(BilliumSchema::qualify('billium_execution_recon_page').' as p')->leftJoin(BilliumSchema::qualify('billium_execution_recon_item').' as i', function (JoinClause $join): void {
                 $join->on('i.run_id', '=', 'p.run_id')->on('i.page_no', '=', 'p.page_no');
             })->selectRaw('1')->where('p.run_id', $row->id)->groupBy('p.id', 'p.item_count')
                 ->havingRaw('COUNT(i.id) <> p.item_count OR COALESCE(MAX(i.item_no) + 1, 0) <> p.item_count')->exists();
@@ -161,18 +162,18 @@ final readonly class ReconciliationJournal
             $hash = hash_init('sha256');
             hash_update($hash, ExecutionCodec::encode(['schema' => 'billium.execution.comparison-manifest.v1', 'scope' => $w->scope,
                 'binding' => $w->bindingFields(), 'from' => $w->from, 'through' => $w->through, 'inventoryDigest' => $digest])."\n");
-            $lines = $db->table('billium_execution_recon_item')->where('run_id', $row->id)->orderBy('page_no')->orderBy('item_no')
+            $lines = $db->table(BilliumSchema::qualify('billium_execution_recon_item'))->where('run_id', $row->id)->orderBy('page_no')->orderBy('item_no')
                 ->select('page_no', 'item_no', 'fact_ref', 'evidence_ref', 'source_digest', 'comparison_basis', 'observed', 'disposition', 'review_ref');
             foreach ($lines->cursor() as $line) {
                 hash_update($hash, ExecutionCodec::encode($line)."\n");
             }
             $manifest = 'sha256:'.hash_final($hash);
-            $reviews = $db->table('billium_execution_recon_review as r')->where($w->scopeFields())
+            $reviews = $db->table(BilliumSchema::qualify('billium_execution_recon_review').' as r')->where($w->scopeFields())
                 ->where(['owner_namespace' => $w->scope->intentOwnerNamespace, 'source_authority' => $w->source,
                     'revision_ref' => $w->merchant->revisionRef, 'merchant_account_ref' => $w->merchant->merchantAccountRef,
                     'currency' => $w->currency, 'status' => 'open'])
                 ->whereNotExists(static function (Builder $query): void {
-                    $query->selectRaw('1')->from('billium_execution_recon_review as later')->whereColumn('later.id', '>', 'r.id');
+                    $query->selectRaw('1')->from(BilliumSchema::qualify('billium_execution_recon_review').' as later')->whereColumn('later.id', '>', 'r.id');
                     foreach (['installation_ref', 'seller_ref', 'environment', 'owner_namespace', 'source_authority', 'case_ref'] as $key) {
                         $query->whereColumn('later.'.$key, 'r.'.$key);
                     }

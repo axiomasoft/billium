@@ -15,6 +15,7 @@ use Billium\Collection\Internal\Canonical\CanonicalJson;
 use Billium\Collection\Internal\CollectionReceipt;
 use Billium\Collection\Internal\Queries\DatabaseCollectionInterventionQueries;
 use Billium\Collection\Internal\Queries\DatabaseDunningQueries;
+use Billium\Collection\Internal\Support\CollectionRls;
 use Billium\Collection\Internal\Support\PanCvvGuard;
 use Billium\Collection\Internal\Support\RowCast;
 use Billium\Contracts\Enums\ProblemCode;
@@ -26,6 +27,7 @@ use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runner\LockScope;
@@ -33,6 +35,7 @@ use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use LogicException;
 use Override;
@@ -142,7 +145,7 @@ final readonly class DatabaseCollectionManualInterventionService implements Coll
 
                 $db = $this->databases->connection($context->connectionName());
 
-                $caseRow = $db->table('billium_collection_dunning_case')
+                $caseRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('seller_ref', $txCaller->sellerRef)
                     ->where('environment', $txCaller->environment)
                     ->where('case_ref', $command->caseRef)
@@ -164,7 +167,7 @@ final readonly class DatabaseCollectionManualInterventionService implements Coll
                     throw new LockPlanChanged('Dunning case vanished before manual intervention lock');
                 }
 
-                $existing = $db->table('billium_collection_manual_intervention')
+                $existing = $db->table(BilliumSchema::qualify('billium_collection_manual_intervention'))
                     ->where('seller_ref', $txCaller->sellerRef)
                     ->where('environment', $txCaller->environment)
                     ->where('intervention_ref', $command->interventionRef)
@@ -184,7 +187,7 @@ final readonly class DatabaseCollectionManualInterventionService implements Coll
                     ]);
                 }
 
-                $caseRow = $db->table('billium_collection_dunning_case')
+                $caseRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('id', $caseId)
                     ->first() ?? throw new LockPlanChanged('Dunning case missing after lock');
                 $case = DatabaseDunningQueries::hydrateCase($caseRow);
@@ -204,7 +207,7 @@ final readonly class DatabaseCollectionManualInterventionService implements Coll
                     );
                 }
 
-                $stepRows = $db->table('billium_collection_step')
+                $stepRows = $db->table(BilliumSchema::qualify('billium_collection_step'))
                     ->where('dunning_case_id', $caseId)
                     ->orderBy('step_no')
                     ->get();
@@ -222,7 +225,7 @@ final readonly class DatabaseCollectionManualInterventionService implements Coll
                     }
                     if (in_array($step->status, [CollectionStepStatus::Authorized, CollectionStepStatus::Dispatched], true)) {
                         $hasInFlightAuthorizedOrDispatched = true;
-                        if ($db->table('billium_collection_dispatch_permit')->where('step_id', $step->id)->exists()) {
+                        if ($db->table(BilliumSchema::qualify('billium_collection_dispatch_permit'))->where('step_id', $step->id)->exists()) {
                             $hasCommittedDispatchPermit = true;
                         }
                     }
@@ -330,7 +333,7 @@ final readonly class DatabaseCollectionManualInterventionService implements Coll
                         break;
                 }
 
-                $updated = $db->table('billium_collection_dunning_case')
+                $updated = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('id', $caseId)
                     ->where('case_revision', $case->caseRevision)
                     ->update($caseUpdate);
@@ -388,8 +391,8 @@ final readonly class DatabaseCollectionManualInterventionService implements Coll
                 );
 
                 $inserted = $db->selectOne(
-                    <<<'SQL'
-                    INSERT INTO public.billium_collection_manual_intervention (
+                    BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_collection_manual_intervention (
                         seller_ref, environment, intervention_ref,
                         dunning_case_id, case_ref, step_id, step_ref,
                         action, actor_ref, privilege_ref, reason,
@@ -409,7 +412,7 @@ final readonly class DatabaseCollectionManualInterventionService implements Coll
                         ?, ?
                     )
                     RETURNING id
-                    SQL,
+                    SQL),
                     [
                         $txCaller->sellerRef,
                         $txCaller->environment,
@@ -448,12 +451,12 @@ final readonly class DatabaseCollectionManualInterventionService implements Coll
         )->orThrow();
 
         $interventionId = RowCast::integer($outcome->body['interventionId'] ?? null, 'interventionId');
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_manual_intervention')
+        $row = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_manual_intervention'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('id', $interventionId)
-            ->first() ?? throw new LogicException('Manual intervention receipt missing after commit');
+            ->first()) ?? throw new LogicException('Manual intervention receipt missing after commit');
 
         return DatabaseCollectionInterventionQueries::hydrateManualIntervention($row);
     }

@@ -8,6 +8,8 @@ use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Usage\Data\AggregateSnapshot;
 use Billium\Usage\Data\AggregationPolicy;
@@ -27,6 +29,7 @@ use Billium\Usage\Internal\Canonical\CanonicalJson;
 use Billium\Usage\Internal\Errors\UsageProblems;
 use Billium\Usage\Internal\Math\Decimal;
 use Billium\Usage\Internal\Reducers\GaugeReducer;
+use Closure;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Packman\Attributes\Internal;
@@ -43,6 +46,29 @@ final readonly class AggregateStore
     public function database(?string $connectionName = null): Connection
     {
         return $this->databases->connection($connectionName ?? $this->options->connection);
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(Connection): T  $read
+     * @return T
+     */
+    public function read(Closure $read): mixed
+    {
+        $db = $this->database();
+        $caller = $this->callers->current();
+        if ($db->transactionLevel() > 0) {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read($db);
+        }
+
+        return $db->transaction(static function () use ($db, $caller, $read): mixed {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read($db);
+        });
     }
 
     public function authorize(WindowSelector $window): void
@@ -64,7 +90,7 @@ final readonly class AggregateStore
     public function policy(Connection $db, WindowSelector $window): AggregationPolicy
     {
         $this->authorize($window);
-        $row = $db->table('billium_usage_aggregation_policy')->where([
+        $row = $db->table(BilliumSchema::qualify('billium_usage_aggregation_policy'))->where([
             'seller_ref' => $window->sellerRef, 'environment' => $window->environment,
             'metric_ref' => $window->metricRef, 'metric_version' => $window->metricVersion,
         ])->first() ?? throw UsageProblems::policyUnknown('metric');
@@ -90,7 +116,7 @@ final readonly class AggregateStore
 
     public function contract(Connection $db, WindowSelector $window, AggregationPolicy $policy): SourceFinalityContract
     {
-        $row = $db->table('billium_usage_source_finality_contract')->where([
+        $row = $db->table(BilliumSchema::qualify('billium_usage_source_finality_contract'))->where([
             'seller_ref' => $window->sellerRef, 'environment' => $window->environment,
             'contract_ref' => $policy->finalityContractRef, 'version' => $policy->finalityContractVersion,
         ])->first() ?? throw UsageProblems::policyUnknown('finality contract');
@@ -120,7 +146,7 @@ final readonly class AggregateStore
             watermarkMicros: AggregationRows::integer($row->watermark_micros),
             repairOrReplayRef: $row->repair_or_replay_ref === null ? null : AggregationRows::text($row->repair_or_replay_ref),
             evidenceDigest: AggregationRows::text($row->evidence_digest),
-        ), $db->table('billium_usage_source_completeness')->where([
+        ), $db->table(BilliumSchema::qualify('billium_usage_source_completeness'))->where([
             'seller_ref' => $window->sellerRef, 'environment' => $window->environment,
         ])->whereIn('source_ref', $sources)->where('range_start_micros', '<', $window->endMicros)
             ->where('range_end_micros', '>', $window->startMicros)->get()->all()));
@@ -138,7 +164,7 @@ final readonly class AggregateStore
     {
         $db = $this->database($context->connectionName());
         $db->statement(
-            query: 'INSERT INTO public.billium_usage_aggregate_series_head
+            query: 'INSERT INTO '.BilliumSchema::current().'.billium_usage_aggregate_series_head
                 (seller_ref,environment,metric_ref,metric_version,group_hash,series_key,window_start_micros,window_end_micros)
                 VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
             bindings: [$window->sellerRef, $window->environment, $window->metricRef, $window->metricVersion,
@@ -151,14 +177,14 @@ final readonly class AggregateStore
 
     public function head(Connection $db, WindowSelector $window): ?stdClass
     {
-        return $db->table('billium_usage_aggregate_series_head')->where([
+        return $db->table(BilliumSchema::qualify('billium_usage_aggregate_series_head'))->where([
             'seller_ref' => $window->sellerRef, 'environment' => $window->environment, 'series_key' => $window->seriesKey(),
         ])->first();
     }
 
     public function snapshot(Connection $db, string $ref): ?stdClass
     {
-        return $db->table('billium_usage_aggregate_snapshot')->where($this->scope())->where('snapshot_ref', $ref)->first();
+        return $db->table(BilliumSchema::qualify('billium_usage_aggregate_snapshot'))->where($this->scope())->where('snapshot_ref', $ref)->first();
     }
 
     public function headSnapshot(Connection $db, stdClass $head): ?stdClass
@@ -167,12 +193,12 @@ final readonly class AggregateStore
             return null;
         }
 
-        return $db->table('billium_usage_aggregate_snapshot')->where($this->scope())->where('snapshot_digest', $head->head_digest)->first();
+        return $db->table(BilliumSchema::qualify('billium_usage_aggregate_snapshot'))->where($this->scope())->where('snapshot_digest', $head->head_digest)->first();
     }
 
     public function reproducibility(Connection $db, stdClass $snapshot): Reproducibility
     {
-        $rows = $db->table('billium_usage_aggregate_reproducibility_event')->where('snapshot_id', $snapshot->id)->pluck('reproducibility')->all();
+        $rows = $db->table(BilliumSchema::qualify('billium_usage_aggregate_reproducibility_event'))->where('snapshot_id', $snapshot->id)->pluck('reproducibility')->all();
         if (in_array('erased', $rows, true)) {
             return Reproducibility::Erased;
         }
@@ -196,7 +222,7 @@ final readonly class AggregateStore
         $members = array_map(static fn (stdClass $row): array => [
             'factId' => AggregationRows::text($row->fact_id), 'factRevision' => AggregationRows::integer($row->fact_revision),
             'factDigest' => AggregationRows::text($row->fact_digest),
-        ], $db->table('billium_usage_aggregate_member')->where('snapshot_id', $snapshot->id)->get()->all());
+        ], $db->table(BilliumSchema::qualify('billium_usage_aggregate_member'))->where('snapshot_id', $snapshot->id)->get()->all());
         usort($members, static fn (array $a, array $b): int => strcmp($a['factId'], $b['factId']));
 
         return $members;
@@ -204,7 +230,7 @@ final readonly class AggregateStore
 
     public function hasMember(Connection $db, stdClass $snapshot, string $factId, int $factRevision): bool
     {
-        return $db->table('billium_usage_aggregate_member')->where([
+        return $db->table(BilliumSchema::qualify('billium_usage_aggregate_member'))->where([
             'snapshot_id' => $snapshot->id, 'fact_id' => $factId, 'fact_revision' => $factRevision,
         ])->exists();
     }
@@ -249,10 +275,10 @@ final readonly class AggregateStore
         if (is_string($stored) && $stored !== '') {
             return $stored;
         }
-        $verified = $db->selectOne(<<<'SQL'
+        $verified = $db->selectOne(BilliumSchema::sql(<<<'SQL'
             SELECT m.unit
-            FROM public.billium_usage_aggregation_policy p
-            JOIN public.billium_usage_metric m
+            FROM {schema}.billium_usage_aggregation_policy p
+            JOIN {schema}.billium_usage_metric m
               ON m.seller_ref     = p.seller_ref
              AND m.environment    = p.environment
              AND m.metric_ref     = p.metric_ref
@@ -262,7 +288,7 @@ final readonly class AggregateStore
               AND p.metric_ref     = ?
               AND p.metric_version = ?
               AND p.metric_definition_digest = m.digest
-            SQL, [$row->seller_ref, $row->environment, $row->metric_ref, $row->metric_version]);
+            SQL), [$row->seller_ref, $row->environment, $row->metric_ref, $row->metric_version]);
 
         return is_object($verified) && is_string($verified->unit ?? null) && $verified->unit !== ''
             ? $verified->unit
@@ -295,7 +321,7 @@ final readonly class AggregateStore
             );
             $reduction = ['carried' => $selection['carried'], 'declaredZero' => $selection['declaredZero']];
         }
-        $id = $db->table('billium_usage_aggregate_snapshot')->insertGetId([
+        $id = $db->table(BilliumSchema::qualify('billium_usage_aggregate_snapshot'))->insertGetId([
             'snapshot_ref' => $snapshot->snapshotRef, 'snapshot_digest' => $snapshot->snapshotDigest,
             'seller_ref' => $window->sellerRef, 'environment' => $window->environment, 'metric_ref' => $window->metricRef,
             'metric_version' => $window->metricVersion, 'metric_unit' => $unit ?? $snapshot->unit,
@@ -329,12 +355,12 @@ final readonly class AggregateStore
         // Membership grows with the window; one multi-row statement per chunk replaces a round trip per fact and member.
         // Every fact row precedes the distinct rows that reference it.
         foreach (array_chunk($members, self::INSERT_CHUNK) as $chunk) {
-            $db->table('billium_usage_aggregate_member')->insert($chunk);
+            $db->table(BilliumSchema::qualify('billium_usage_aggregate_member'))->insert($chunk);
         }
         foreach (array_chunk($distinct, self::INSERT_CHUNK) as $chunk) {
-            $db->table('billium_usage_aggregate_distinct_member')->insert($chunk);
+            $db->table(BilliumSchema::qualify('billium_usage_aggregate_distinct_member'))->insert($chunk);
         }
-        $changed = $db->table('billium_usage_aggregate_series_head')->where([
+        $changed = $db->table(BilliumSchema::qualify('billium_usage_aggregate_series_head'))->where([
             'seller_ref' => $window->sellerRef, 'environment' => $window->environment, 'series_key' => $window->seriesKey(),
             'row_version' => $head->row_version,
         ])->update(['head_digest' => $snapshot->snapshotDigest, 'head_revision' => $snapshot->snapshotRevision, 'row_version' => AggregationRows::integer($head->row_version) + 1]);
@@ -342,7 +368,7 @@ final readonly class AggregateStore
             throw UsageProblems::error('snapshot_superseded');
         }
         // Internal module-owned notification, never inserted into the frozen public event feed.
-        $db->table('billium_usage_aggregate_event')->insert([
+        $db->table(BilliumSchema::qualify('billium_usage_aggregate_event'))->insert([
             'snapshot_id' => $id, 'seller_ref' => $window->sellerRef, 'environment' => $window->environment,
             'event_type' => 'usage.aggregate.frozen.v1',
             'payload' => CanonicalJson::encode([

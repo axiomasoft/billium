@@ -14,6 +14,7 @@ use Billium\Core\Contracts\Runtime\FinancialSessionAdmission;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\ExecutionTestCase;
@@ -230,9 +231,9 @@ final class MerchantActionGateTest extends ExecutionTestCase
         $this->runner()->run($spec, static function (TransactionContext $ctx) use ($gate, $scope, $valid, $app): PlatformReceipt {
             $gate->lock($ctx, $scope, 'merchant-a', 'new', $valid);
             $db = $app->make(DatabaseManager::class)->connection($ctx->connectionName());
-            self::assertFalse($db->scalar("SELECT has_any_column_privilege(current_user, 'public.billium_execution_merchant_revision', 'UPDATE')"));
+            self::assertFalse($db->scalar("SELECT has_any_column_privilege(current_user, '".BilliumSchema::current().".billium_execution_merchant_revision', 'UPDATE')"));
             $id = $db->table('billium_execution_merchant_revision')->value('id');
-            $lock = 'SELECT count(*) FROM public.billium_lock_execution_merchant_revision(ARRAY[?::bigint], ?, ?, true)';
+            $lock = 'SELECT count(*) FROM '.BilliumSchema::current().'.billium_lock_execution_merchant_revision(ARRAY[?::bigint], ?, ?, true)';
             self::assertSame(0, $db->scalar($lock, [$id, 'seller-b', $scope->environment]));
             self::assertSame(0, $db->scalar($lock, [$id, $scope->sellerRef, 'different']));
             $db->selectOne("SELECT set_config('billium.merchant_gate_installation', 'other-installation', true)");

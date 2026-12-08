@@ -9,6 +9,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\Receipt;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
 use Billium\Ledger\Contracts\LedgerParticipants;
 use Billium\Ledger\Contracts\LockedInvoiceSnapshotParticipant;
@@ -78,7 +79,7 @@ final readonly class DatabaseLedgerParticipants implements LedgerParticipants, L
         }
 
         $db = $this->databases->connection($context->connectionName());
-        $invoice = $db->table('billium_invoice')
+        $invoice = $db->table(BilliumSchema::qualify('billium_invoice'))
             ->where('installation_ref', $caller->installationRef)
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
@@ -90,8 +91,8 @@ final readonly class DatabaseLedgerParticipants implements LedgerParticipants, L
             throw new ProblemException(ProblemCode::ReferenceUnknown, 'unknown invoice');
         }
 
-        $lineRows = $db->table('billium_invoice_line as l')
-            ->join('billium_obligation as o', static function (JoinClause $join): void {
+        $lineRows = $db->table(BilliumSchema::qualify('billium_invoice_line').' as l')
+            ->join(BilliumSchema::qualify('billium_obligation').' as o', static function (JoinClause $join): void {
                 $join->on('o.id', '=', 'l.obligation_id')
                     ->on('o.installation_ref', '=', 'l.installation_ref')
                     ->on('o.seller_ref', '=', 'l.seller_ref')
@@ -155,7 +156,7 @@ final readonly class DatabaseLedgerParticipants implements LedgerParticipants, L
             throw new ProblemException(ProblemCode::OperationNotCancellable, 'the collection step may have an external effect');
         }
         $connection = $this->databases->connection($context->connectionName());
-        $query = $connection->table('billium_settlement_intent')->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
+        $query = $connection->table(BilliumSchema::qualify('billium_settlement_intent'))->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment)
             ->where('business_intent_ref', $command->settlementIntentRef);
         $intent = $query->value('id');
         if (! is_int($intent)) {

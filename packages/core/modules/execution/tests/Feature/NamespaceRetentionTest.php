@@ -11,6 +11,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\ExecutionTestCase;
@@ -93,7 +94,7 @@ final class NamespaceRetentionTest extends ExecutionTestCase
         $owner = TestEnvironment::pdo(owner: true);
         $key = random_int(1, 2147483647);
         $owner->exec('SELECT pg_advisory_lock('.$key.')');
-        $owner->exec("CREATE FUNCTION public.billium_test_pause_admission() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_advisory_xact_lock(".$key."); RETURN NEW; END'");
+        $owner->exec('CREATE FUNCTION '.BilliumSchema::current().".billium_test_pause_admission() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_advisory_xact_lock(".$key."); RETURN NEW; END'");
         $owner->exec('CREATE TRIGGER billium_test_pause BEFORE INSERT ON billium_execution_dispatch_work FOR EACH ROW EXECUTE FUNCTION billium_test_pause_admission()');
         $child = UnknownResultTest::start($this->path, 'after-txa');
         try {
@@ -111,7 +112,7 @@ final class NamespaceRetentionTest extends ExecutionTestCase
         } finally {
             $owner->exec('SELECT pg_advisory_unlock('.$key.')');
             $owner->exec('DROP TRIGGER billium_test_pause ON billium_execution_dispatch_work');
-            $owner->exec('DROP FUNCTION public.billium_test_pause_admission()');
+            $owner->exec('DROP FUNCTION '.BilliumSchema::current().'.billium_test_pause_admission()');
         }
         foreach (['business_binding', 'capacity', 'operation', 'attempt', 'dispatch_work'] as $table) {
             self::assertSame(0, $this->rows('billium_execution_'.$table));

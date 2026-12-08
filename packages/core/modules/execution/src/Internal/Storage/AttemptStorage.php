@@ -8,6 +8,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\FinancialSessionAdmission;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Data\AttemptRecord;
 use Billium\Execution\Data\DispatchDecision;
 use Billium\Execution\Data\OperationRecord;
@@ -38,7 +39,7 @@ final readonly class AttemptStorage
         }
         $merchant = $this->merchants->merchantRevision($s, $operationRecord->binding->merchantRevisionRef, $transactionContext);
         $digest = AuthorityClaims::immutableDriverRequestDigest($operationRecord->binding, $operationRecord->operationRef, $attemptRef, $providerReference, $operationRecord->kind, $operationRecord->requested);
-        $id = $this->tables->database($transactionContext)->table('billium_execution_attempt')->insertGetId(ExecutionTables::scope($s) + ['attempt_ref' => $attemptRef, 'operation_ref' => $operationRecord->operationRef, 'provider_reference' => $providerReference, 'provider_id' => $merchant->providerId, 'merchant_account_ref' => $merchant->merchantAccountRef, 'request_digest' => $digest]);
+        $id = $this->tables->database($transactionContext)->table(BilliumSchema::qualify('billium_execution_attempt'))->insertGetId(ExecutionTables::scope($s) + ['attempt_ref' => $attemptRef, 'operation_ref' => $operationRecord->operationRef, 'provider_reference' => $providerReference, 'provider_id' => $merchant->providerId, 'merchant_account_ref' => $merchant->merchantAccountRef, 'request_digest' => $digest]);
 
         return new AttemptRecord($id, $attemptRef, $operationRecord->operationRef, $providerReference, AttemptState::Admitted, 0, null, null, null, null, null, $digest, null, null, null);
     }
@@ -48,7 +49,7 @@ final readonly class AttemptStorage
         $this->tables->financial($transactionContext);
         $attempt = $this->tables->callerQuery('attempt', $transactionContext)->where('attempt_ref', $attemptRecord->attemptRef)->where('operation_ref', $attemptRecord->operationRef)->first() ?? throw new LogicException('Attempt absent');
         $this->tables->admittedOperation($transactionContext, ExecutionRows::text($attempt->operation_ref));
-        $this->tables->database($transactionContext)->table('billium_execution_dispatch_work')->insert($this->tables->callerScope($transactionContext) + ['work_ref' => $workRef, 'operation_ref' => $attemptRecord->operationRef, 'attempt_ref' => $attemptRecord->attemptRef, 'handler_version' => $handlerVersion]);
+        $this->tables->database($transactionContext)->table(BilliumSchema::qualify('billium_execution_dispatch_work'))->insert($this->tables->callerScope($transactionContext) + ['work_ref' => $workRef, 'operation_ref' => $attemptRecord->operationRef, 'attempt_ref' => $attemptRecord->attemptRef, 'handler_version' => $handlerVersion]);
     }
 
     public function claimAttempt(TransactionContext $transactionContext, string $attemptRef, string $leaseOwner, DateTimeImmutable $leaseUntil): AttemptRecord

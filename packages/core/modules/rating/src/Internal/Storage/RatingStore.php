@@ -9,6 +9,8 @@ use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Rating\Data\Rating\BookingReceipt;
 use Billium\Rating\Data\Rating\FrozenRatingInputs;
@@ -18,6 +20,7 @@ use Billium\Rating\Data\Rating\RatedLineDraft;
 use Billium\Rating\Enums\ChargeKind;
 use Billium\Rating\Internal\Canonical\CanonicalJson;
 use Billium\Rating\Internal\Pipeline\RatingComputation;
+use Closure;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\Query\Builder;
@@ -44,29 +47,29 @@ final readonly class RatingStore
     {
         $caller = $context?->caller() ?? $this->callers->current();
 
-        return $this->database($context)->table('billium_rating_'.$table)->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment);
+        return $this->database($context)->table(BilliumSchema::qualify('billium_rating_'.$table))->where('seller_ref', $caller->sellerRef)->where('environment', $caller->environment);
     }
 
     public function basis(string $ref, ?TransactionContext $context = null): ?stdClass
     {
-        return $this->query(table: 'rated_basis', context: $context)->where('basis_ref', $ref)->first();
+        return $this->read($context, fn (): ?stdClass => $this->query(table: 'rated_basis', context: $context)->where('basis_ref', $ref)->first());
     }
 
     public function booking(int $id, ?TransactionContext $context = null): ?stdClass
     {
-        return $this->query(table: 'booking', context: $context)->where('basis_id', $id)->first();
+        return $this->read($context, fn (): ?stdClass => $this->query(table: 'booking', context: $context)->where('basis_id', $id)->first());
     }
 
     public function inputs(stdClass $basis): FrozenRatingInputs
     {
-        $run = $this->query('run')->where('id', $basis->run_id)->first();
+        $run = $this->read(null, fn (): ?stdClass => $this->query('run')->where('id', $basis->run_id)->first());
 
         return FrozenInputsCodec::decode(RatingRows::text($run?->frozen_inputs));
     }
 
     public function draft(stdClass $basis): RatedBasisDraft
     {
-        $lines = $this->database()->table('billium_rating_rated_line')->where('basis_id', $basis->id)->orderBy('line_no')->get();
+        $lines = $this->read(null, fn () => $this->database()->table(BilliumSchema::qualify('billium_rating_rated_line'))->where('basis_id', $basis->id)->orderBy('line_no')->get());
 
         return new RatedBasisDraft(basisRef: RatingRows::text($basis->basis_ref), inputsDigest: RatingRows::text($basis->inputs_digest),
             ratedDigest: RatingRows::text($basis->rated_digest), chargeKind: ChargeKind::from(RatingRows::text($basis->charge_kind)),
@@ -78,7 +81,7 @@ final readonly class RatingStore
     /** @return array{rowVersion: int, headDigest: string, headBasisRef: ?string, correctionRevision: int} */
     public function frontier(string $occurrenceRef, ?TransactionContext $context = null): array
     {
-        $row = $this->query(table: 'source_frontier', context: $context)->where('frontier_key', 'occurrence:'.$occurrenceRef)->first();
+        $row = $this->read($context, fn (): ?stdClass => $this->query(table: 'source_frontier', context: $context)->where('frontier_key', 'occurrence:'.$occurrenceRef)->first());
 
         return ['rowVersion' => $row === null ? 0 : RatingRows::integer($row->row_version),
             'headDigest' => $row === null ? '' : RatingRows::text($row->head_digest),
@@ -90,20 +93,20 @@ final readonly class RatingStore
     public function commitment(string $scope, ?TransactionContext $context = null): array
     {
         $caller = $context?->caller() ?? $this->callers->current();
-        $rows = $this->database($context)->table('billium_rating_rated_line AS l')
-            ->join('billium_rating_rated_basis AS b', 'b.id', '=', 'l.basis_id')
-            ->join('billium_rating_source_frontier AS h', static function (JoinClause $join): void {
+        $rows = $this->read($context, fn () => $this->database($context)->table(BilliumSchema::qualify('billium_rating_rated_line').' AS l')
+            ->join(BilliumSchema::qualify('billium_rating_rated_basis').' AS b', 'b.id', '=', 'l.basis_id')
+            ->join(BilliumSchema::qualify('billium_rating_source_frontier').' AS h', static function (JoinClause $join): void {
                 $join->on('h.seller_ref', '=', 'b.seller_ref')->on('h.environment', '=', 'b.environment')
                     ->on('h.occurrence_ref', '=', 'b.occurrence_ref')->on('h.head_basis_ref', '=', 'b.basis_ref');
             })
-            ->join('billium_rating_rated_basis AS original', static function (JoinClause $join): void {
+            ->join(BilliumSchema::qualify('billium_rating_rated_basis').' AS original', static function (JoinClause $join): void {
                 $join->on('original.seller_ref', '=', 'b.seller_ref')->on('original.environment', '=', 'b.environment')
                     ->on('original.occurrence_ref', '=', 'b.occurrence_ref')->where('original.kind', '=', 'original');
             })
-            ->join('billium_rating_booking AS k', 'k.basis_id', '=', 'original.id')
+            ->join(BilliumSchema::qualify('billium_rating_booking').' AS k', 'k.basis_id', '=', 'original.id')
             ->where('b.seller_ref', $caller->sellerRef)->where('b.environment', $caller->environment)
             ->where('l.commitment_scope_digest', $scope)->where('k.outcome', 'booked')
-            ->orderBy('b.basis_ref')->orderBy('l.line_no')->get(['b.basis_ref', 'l.line_no', 'l.net_minor']);
+            ->orderBy('b.basis_ref')->orderBy('l.line_no')->get(['b.basis_ref', 'l.line_no', 'l.net_minor']));
         $sum = '0';
         $evidence = [];
         foreach ($rows as $row) {
@@ -129,7 +132,7 @@ final readonly class RatingStore
         ksort($keys, SORT_STRING);
         $caller = $context->caller();
         foreach ($keys as $key => $occurrence) {
-            $this->database($context)->table('billium_rating_source_frontier')->insertOrIgnore([
+            $this->database($context)->table(BilliumSchema::qualify('billium_rating_source_frontier'))->insertOrIgnore([
                 'seller_ref' => $caller->sellerRef, 'environment' => $caller->environment,
                 'frontier_key' => $key, 'occurrence_ref' => $occurrence]);
         }
@@ -164,10 +167,10 @@ final readonly class RatingStore
         $draft = $prepared->draft;
         $db = $this->database($context);
         $scope = ['seller_ref' => $in->sellerRef, 'environment' => $in->environment];
-        $run = $db->table('billium_rating_run')->insertGetId([...$scope, 'run_ref' => 'run:'.$draft->basisRef, 'occurrence_ref' => $in->occurrenceRef,
+        $run = $db->table(BilliumSchema::qualify('billium_rating_run'))->insertGetId([...$scope, 'run_ref' => 'run:'.$draft->basisRef, 'occurrence_ref' => $in->occurrenceRef,
             'billing_account_ref' => $in->billingAccountRef, 'inputs_digest' => $draft->inputsDigest, 'agreement_revision' => $in->agreementRevision,
             'period_start_micros' => $in->periodStartMicros, 'period_end_micros' => $in->periodEndMicros, 'frozen_inputs' => CanonicalJson::encode($in)]);
-        $id = $db->table('billium_rating_rated_basis')->insertGetId([...$scope, 'basis_ref' => $draft->basisRef,
+        $id = $db->table(BilliumSchema::qualify('billium_rating_rated_basis'))->insertGetId([...$scope, 'basis_ref' => $draft->basisRef,
             'run_id' => $run, 'occurrence_ref' => $in->occurrenceRef, 'kind' => $correctionRevision === 0 ? 'original' : 'correction',
             'correction_revision' => $correctionRevision === 0 ? null : $correctionRevision, 'predecessor_basis_ref' => $predecessorBasisRef,
             'currency' => $in->currency, 'currency_exponent' => $in->currencyExponent,
@@ -185,7 +188,7 @@ final readonly class RatingStore
             $rows[] = $row;
         }
         if ($rows !== []) {
-            $db->table('billium_rating_rated_line')->insert($rows);
+            $db->table(BilliumSchema::qualify('billium_rating_rated_line'))->insert($rows);
         }
 
         return $id;
@@ -194,7 +197,7 @@ final readonly class RatingStore
     public function insertBooking(TransactionContext $context, int $id, ?string $obligation, string $basis): void
     {
         $caller = $context->caller();
-        $this->database($context)->table('billium_rating_booking')->insert(['seller_ref' => $caller->sellerRef, 'environment' => $caller->environment,
+        $this->database($context)->table(BilliumSchema::qualify('billium_rating_booking'))->insert(['seller_ref' => $caller->sellerRef, 'environment' => $caller->environment,
             'basis_id' => $id, 'outcome' => $obligation === null ? 'no_charge' : 'booked', 'obligation_ref' => $obligation,
             'obligation_basis_ref' => $obligation === null ? null : 'rating:'.$basis]);
     }
@@ -226,7 +229,33 @@ final readonly class RatingStore
     public function event(TransactionContext $context, int $id, string $kind, BookingReceipt $receipt): void
     {
         $caller = $context->caller();
-        $this->database($context)->table('billium_rating_event')->insert(['seller_ref' => $caller->sellerRef, 'environment' => $caller->environment,
+        $this->database($context)->table(BilliumSchema::qualify('billium_rating_event'))->insert(['seller_ref' => $caller->sellerRef, 'environment' => $caller->environment,
             'basis_id' => $id, 'event_type' => $kind, 'payload' => CanonicalJson::encode($receipt->body())]);
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @return T
+     */
+    public function read(?TransactionContext $context, Closure $read): mixed
+    {
+        if ($context !== null) {
+            return $read();
+        }
+        $db = $this->database();
+        $caller = $this->callers->current();
+        if ($db->transactionLevel() > 0) {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read();
+        }
+
+        return $db->transaction(static function () use ($db, $caller, $read): mixed {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read();
+        });
     }
 }

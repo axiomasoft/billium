@@ -6,6 +6,7 @@ namespace Billium\Ledger\Tests\Concurrency;
 
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Support\Concurrency\Scenario;
 use Billium\Core\Tests\TestEnvironment;
 use Billium\Ledger\Tests\Schema\LedgerTestCase;
@@ -21,7 +22,7 @@ final class ReversalRaceScenario implements Scenario
         if (! is_int($allocation)) {
             throw new \LogicException('invalid reversal fixture');
         }
-        $statement = TestEnvironment::pdo()->prepare('SELECT public.billium_reverse_allocation(?,?,?,?,?,?,?,?,?,?)');
+        $statement = TestEnvironment::pdo()->prepare('SELECT '.BilliumSchema::current().'.billium_reverse_allocation(?,?,?,?,?,?,?,?,?,?)');
         try {
             $statement->execute(['inst-test', 'seller-a', 'test', 'account-a', 'RUB', $allocation, 'race-'.$index, 0, 'race', LedgerTestCase::digest()]);
 

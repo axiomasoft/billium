@@ -8,6 +8,8 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Platform\Contracts\Outbox\OutboxDeliveryQueries;
 use Billium\Platform\Data\Feed\FeedScope;
 use Billium\Platform\Data\Outbox\OutboxDeliveryStatus;
@@ -26,7 +28,7 @@ final readonly class DatabaseOutboxDeliveryQueries implements OutboxDeliveryQuer
         SELECT e.event_id, e.type, e.aggregate_ref, e.aggregate_revision, d.id, d.destination_ref,
                d.status, d.available_at, d.claim_until, d.attempts, d.consecutive_failures,
                d.last_error_class, d.park_reason, d.delivered_at
-          FROM public.billium_outbox_delivery d JOIN public.billium_outbox_event e USING (event_id)
+          FROM {schema}.billium_outbox_delivery d JOIN {schema}.billium_outbox_event e USING (event_id)
         SQL;
 
     private const string SCOPE = 'e.seller_ref = ? AND e.environment = ? AND e.source_scope::jsonb = ?::jsonb';
@@ -40,7 +42,7 @@ final readonly class DatabaseOutboxDeliveryQueries implements OutboxDeliveryQuer
     public function due(FeedScope $scope, string $destinationRef, int $limit = 100): array
     {
         self::validate($destinationRef, $limit);
-        $select = self::SELECT;
+        $select = BilliumSchema::sql(self::SELECT, $this->options->schema);
         $selection = self::SCOPE;
 
         return $this->read($scope, static function (Connection $db, array $bindings) use ($select, $selection, $destinationRef, $limit): array {
@@ -65,7 +67,7 @@ final readonly class DatabaseOutboxDeliveryQueries implements OutboxDeliveryQuer
     public function byEvent(FeedScope $scope, string $eventId, int $limit = 100): array
     {
         self::validate($eventId, $limit);
-        $select = self::SELECT;
+        $select = BilliumSchema::sql(self::SELECT, $this->options->schema);
         $selection = self::SCOPE;
 
         return $this->read($scope, static fn (Connection $db, array $bindings): array => array_values(array_map(self::status(...), $db->select(
@@ -89,9 +91,10 @@ final readonly class DatabaseOutboxDeliveryQueries implements OutboxDeliveryQuer
             throw new LogicException('Delivery queries require an independent read-only root');
         }
 
-        return $db->transaction(static function () use ($db, $scope, $read): array {
+        return $db->transaction(static function () use ($db, $caller, $scope, $read): array {
             $db->statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
-            $row = $db->selectOne('SELECT incarnation FROM public.billium_installation_state WHERE installation_ref = ?', [$scope->installationRef]);
+            RlsSessionContext::apply($db, $caller);
+            $row = $db->selectOne('SELECT incarnation FROM '.BilliumSchema::current().'.billium_installation_state WHERE installation_ref = ?', [$scope->installationRef]);
             if ($row === null || (string) Rows::int(Rows::field($row, 'incarnation')) !== $scope->lineage) {
                 throw new ProblemException(ProblemCode::RecoveryRequired, 'Delivery feed lineage differs from current source');
             }

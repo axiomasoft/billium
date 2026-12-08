@@ -9,6 +9,8 @@ use Billium\Contracts\Data\Envelopes\FeedBootstrapRequest;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Tests\TestEnvironment;
 use Billium\Platform\Contracts\Feed\EventFeed;
 use Billium\Platform\Contracts\Idempotency\IdempotencyReceiptQueries;
@@ -31,7 +33,7 @@ final class FeedCommandLeaseConcurrencyTest extends OutboxTestCase
     public function test_runtime_role_grants_and_pin_auth_isolation(): void
     {
         $pdo = TestEnvironment::pdo();
-        self::assertSame('42501', self::sqlState($pdo, 'SELECT * FROM public.billium_feed_bootstrap_pin_auth'));
+        self::assertSame('42501', self::sqlState($pdo, 'SELECT * FROM '.BilliumSchema::current().'.billium_feed_bootstrap_pin_auth'));
         self::assertSame('42501', self::sqlState($pdo, "UPDATE billium_feed_bootstrap_lease SET expires_at = clock_timestamp() + interval '1 day'"));
 
         $selection = $this->application()->make(EventFeed::class)->openFeed(
@@ -47,11 +49,14 @@ final class FeedCommandLeaseConcurrencyTest extends OutboxTestCase
         $leaseDirect = (string) Str::ulid();
         $snapDirect = (string) Str::ulid();
         $secretDirect = bin2hex(random_bytes(32));
-        $db->insert(
-            "INSERT INTO public.billium_feed_bootstrap_lease(lease_ref,subscription_ref,source_scope,selection_digest,floor_tx_id,floor_id,snapshot_ref,expires_at) VALUES (?,?,?,?,pg_current_xact_id()::xid8,0,?,clock_timestamp() + interval '30 seconds')",
-            [$leaseDirect, $selection->subscriptionRef, $selection->scope->key(), $selection->selectionDigest, $snapDirect],
-        );
-        $db->selectOne('SELECT public.billium_feed_register_bootstrap_pin(?, ?, NULL)', [$leaseDirect, hash('sha256', $secretDirect)], false);
+        $db->transaction(static function () use ($db, $selection, $leaseDirect, $snapDirect, $secretDirect): void {
+            RlsSessionContext::applyForValues($db, self::INSTALLATION, 'seller-a', 'test');
+            $db->insert(
+                'INSERT INTO '.BilliumSchema::current().".billium_feed_bootstrap_lease(lease_ref,subscription_ref,source_scope,selection_digest,floor_tx_id,floor_id,snapshot_ref,expires_at) VALUES (?,?,?,?,pg_current_xact_id()::xid8,0,?,clock_timestamp() + interval '30 seconds')",
+                [$leaseDirect, $selection->subscriptionRef, $selection->scope->key(), $selection->selectionDigest, $snapDirect],
+            );
+            $db->selectOne('SELECT '.BilliumSchema::current().'.billium_feed_register_bootstrap_pin(?, ?, NULL)', [$leaseDirect, hash('sha256', $secretDirect)], false);
+        });
 
         // Wrong secret or empty secret returns null
         self::assertNull($reader->extendBootstrapPin($leaseDirect, $selection->subscriptionRef, $snapDirect, '', 60));
@@ -75,15 +80,18 @@ final class FeedCommandLeaseConcurrencyTest extends OutboxTestCase
         $secretWire = bin2hex(random_bytes(32));
         $cmdKey = 'sha256:'.hash('sha256', 'wire-cmd-1');
         $cmdToken = bin2hex(random_bytes(24));
-        $db->insert(
-            "INSERT INTO public.billium_feed_command_lease(lease_key,installation_ref,seller_ref,environment,lease_token,lease_epoch,owner_ref,lease_until) VALUES (?,'inst-1','seller-a','test',?,1,'worker-1',clock_timestamp() + interval '30 seconds')",
-            [$cmdKey, $cmdToken],
-        );
-        $db->insert(
-            "INSERT INTO public.billium_feed_bootstrap_lease(lease_ref,subscription_ref,source_scope,selection_digest,floor_tx_id,floor_id,snapshot_ref,expires_at) VALUES (?,?,?,?,pg_current_xact_id()::xid8,0,?,clock_timestamp() + interval '30 seconds')",
-            [$leaseWire, $selection->subscriptionRef, $selection->scope->key(), $selection->selectionDigest, $snapWire],
-        );
-        $db->selectOne('SELECT public.billium_feed_register_bootstrap_pin(?, ?, ?)', [$leaseWire, hash('sha256', $secretWire), $cmdKey], false);
+        $db->transaction(static function () use ($db, $selection, $cmdKey, $cmdToken, $leaseWire, $snapWire, $secretWire): void {
+            RlsSessionContext::applyForValues($db, self::INSTALLATION, 'seller-a', 'test');
+            $db->insert(
+                'INSERT INTO '.BilliumSchema::current().".billium_feed_command_lease(lease_key,installation_ref,seller_ref,environment,lease_token,lease_epoch,owner_ref,lease_until) VALUES (?,?,'seller-a','test',?,1,'worker-1',clock_timestamp() + interval '30 seconds')",
+                [$cmdKey, self::INSTALLATION, $cmdToken],
+            );
+            $db->insert(
+                'INSERT INTO '.BilliumSchema::current().".billium_feed_bootstrap_lease(lease_ref,subscription_ref,source_scope,selection_digest,floor_tx_id,floor_id,snapshot_ref,expires_at) VALUES (?,?,?,?,pg_current_xact_id()::xid8,0,?,clock_timestamp() + interval '30 seconds')",
+                [$leaseWire, $selection->subscriptionRef, $selection->scope->key(), $selection->selectionDigest, $snapWire],
+            );
+            $db->selectOne('SELECT '.BilliumSchema::current().'.billium_feed_register_bootstrap_pin(?, ?, ?)', [$leaseWire, hash('sha256', $secretWire), $cmdKey], false);
+        });
 
         // Attempting direct-branch renewal (NULL token) on a wire pin returns NULL
         self::assertNull($reader->extendBootstrapPin($leaseWire, $selection->subscriptionRef, $snapWire, $secretWire, 60, null));
@@ -101,69 +109,46 @@ final class FeedCommandLeaseConcurrencyTest extends OutboxTestCase
         $leaseKey = $codec->digest(['lease-test', '1']);
         $tokenA = bin2hex(random_bytes(24));
         $tokenB = bin2hex(random_bytes(24));
+        $acquire = static fn (Connection $conn, string $token, string $ownerRef): mixed => $conn->transaction(static function () use ($conn, $leaseKey, $token, $ownerRef): mixed {
+            RlsSessionContext::applyForValues($conn, 'inst-1', 'seller-a', 'test');
+
+            return $conn->selectOne(BilliumSchema::sql(<<<'SQL'
+                INSERT INTO {schema}.billium_feed_command_lease (
+                    lease_key, installation_ref, seller_ref, environment,
+                    lease_token, lease_epoch, owner_ref, acquired_at, lease_until
+                ) VALUES (?, 'inst-1', 'seller-a', 'test', ?, 1, ?, clock_timestamp(), clock_timestamp() + interval '30 seconds')
+                ON CONFLICT (lease_key) DO UPDATE
+                    SET lease_token = EXCLUDED.lease_token,
+                        lease_epoch = {schema}.billium_feed_command_lease.lease_epoch + 1,
+                        owner_ref = EXCLUDED.owner_ref,
+                        acquired_at = EXCLUDED.acquired_at,
+                        lease_until = EXCLUDED.lease_until
+                    WHERE {schema}.billium_feed_command_lease.lease_token IS NULL
+                       OR {schema}.billium_feed_command_lease.lease_until <= clock_timestamp()
+                RETURNING lease_epoch
+                SQL), [$leaseKey, $token, $ownerRef], false);
+        });
 
         // Worker A acquires epoch 1 on connection A
-        $rowA = $dbA->selectOne(<<<'SQL'
-            INSERT INTO public.billium_feed_command_lease (
-                lease_key, installation_ref, seller_ref, environment,
-                lease_token, lease_epoch, owner_ref, acquired_at, lease_until
-            ) VALUES (?, 'inst-1', 'seller-a', 'test', ?, 1, 'worker-a', clock_timestamp(), clock_timestamp() + interval '30 seconds')
-            ON CONFLICT (lease_key) DO UPDATE
-                SET lease_token = EXCLUDED.lease_token,
-                    lease_epoch = public.billium_feed_command_lease.lease_epoch + 1,
-                    owner_ref = EXCLUDED.owner_ref,
-                    acquired_at = EXCLUDED.acquired_at,
-                    lease_until = EXCLUDED.lease_until
-                WHERE public.billium_feed_command_lease.lease_token IS NULL
-                   OR public.billium_feed_command_lease.lease_until <= clock_timestamp()
-            RETURNING lease_epoch
-            SQL, [$leaseKey, $tokenA], false);
+        $rowA = $acquire($dbA, $tokenA, 'worker-a');
         self::assertNotNull($rowA);
         self::assertSame(1, Rows::int(Rows::field($rowA, 'lease_epoch')));
 
         // Worker B on independent connection B cannot acquire while A is live
-        $rowB = $dbB->selectOne(<<<'SQL'
-            INSERT INTO public.billium_feed_command_lease (
-                lease_key, installation_ref, seller_ref, environment,
-                lease_token, lease_epoch, owner_ref, acquired_at, lease_until
-            ) VALUES (?, 'inst-1', 'seller-a', 'test', ?, 1, 'worker-b', clock_timestamp(), clock_timestamp() + interval '30 seconds')
-            ON CONFLICT (lease_key) DO UPDATE
-                SET lease_token = EXCLUDED.lease_token,
-                    lease_epoch = public.billium_feed_command_lease.lease_epoch + 1,
-                    owner_ref = EXCLUDED.owner_ref,
-                    acquired_at = EXCLUDED.acquired_at,
-                    lease_until = EXCLUDED.lease_until
-                WHERE public.billium_feed_command_lease.lease_token IS NULL
-                   OR public.billium_feed_command_lease.lease_until <= clock_timestamp()
-            RETURNING lease_epoch
-            SQL, [$leaseKey, $tokenB], false);
+        $rowB = $acquire($dbB, $tokenB, 'worker-b');
         self::assertNull($rowB);
 
         // A releases (row stays with lease_token = NULL); B acquires epoch 2
         $resultsA = new FeedCommandResults($dbA, $this->application()->make(IdempotencyStore::class), $this->application()->make(IdempotencyReceiptQueries::class));
-        $resultsA->releaseLease($leaseKey, $tokenA);
+        $resultsA->releaseLease($leaseKey, $tokenA, 'inst-1', 'seller-a', 'test');
 
-        $rowB2 = $dbB->selectOne(<<<'SQL'
-            INSERT INTO public.billium_feed_command_lease (
-                lease_key, installation_ref, seller_ref, environment,
-                lease_token, lease_epoch, owner_ref, acquired_at, lease_until
-            ) VALUES (?, 'inst-1', 'seller-a', 'test', ?, 1, 'worker-b', clock_timestamp(), clock_timestamp() + interval '30 seconds')
-            ON CONFLICT (lease_key) DO UPDATE
-                SET lease_token = EXCLUDED.lease_token,
-                    lease_epoch = public.billium_feed_command_lease.lease_epoch + 1,
-                    owner_ref = EXCLUDED.owner_ref,
-                    acquired_at = EXCLUDED.acquired_at,
-                    lease_until = EXCLUDED.lease_until
-                WHERE public.billium_feed_command_lease.lease_token IS NULL
-                   OR public.billium_feed_command_lease.lease_until <= clock_timestamp()
-            RETURNING lease_epoch
-            SQL, [$leaseKey, $tokenB], false);
+        $rowB2 = $acquire($dbB, $tokenB, 'worker-b');
         self::assertNotNull($rowB2);
         self::assertSame(2, Rows::int(Rows::field($rowB2, 'lease_epoch')));
 
         // Stale A release does NOT clear B's active lease
-        $resultsA->releaseLease($leaseKey, $tokenA);
-        self::assertSame($tokenB, $this->value('SELECT lease_token FROM public.billium_feed_command_lease WHERE lease_key = ?', [$leaseKey]));
+        $resultsA->releaseLease($leaseKey, $tokenA, 'inst-1', 'seller-a', 'test');
+        self::assertSame($tokenB, $this->value('SELECT lease_token FROM '.BilliumSchema::current().'.billium_feed_command_lease WHERE lease_key = ?', [$leaseKey]));
     }
 
     public function test_zombie_worker_a_receives_idempotency_in_flight_without_corrupting_worker_b(): void
@@ -200,8 +185,8 @@ final class FeedCommandLeaseConcurrencyTest extends OutboxTestCase
         $tokenA = bin2hex(random_bytes(24));
 
         // 1. Worker A acquires lease (epoch=1) and its lease expires before final publication
-        self::connection('pgsql')->insert(
-            "INSERT INTO public.billium_feed_command_lease(lease_key,installation_ref,seller_ref,environment,lease_token,lease_epoch,owner_ref,lease_until) VALUES (?, ?, 'seller-a', 'test', ?, 1, 'worker-a', clock_timestamp() - interval '5 seconds')",
+        self::connection('billium_owner')->insert(
+            'INSERT INTO '.BilliumSchema::current().".billium_feed_command_lease(lease_key,installation_ref,seller_ref,environment,lease_token,lease_epoch,owner_ref,lease_until) VALUES (?, ?, 'seller-a', 'test', ?, 1, 'worker-a', clock_timestamp() - interval '5 seconds')",
             [$leaseKey, self::INSTALLATION, $tokenA],
         );
 
@@ -210,12 +195,16 @@ final class FeedCommandLeaseConcurrencyTest extends OutboxTestCase
         $reader = $this->application()->make(EventFeed::class);
         $wireBootstrap = $reader->bootstrapSelectedFeed($request);
         self::assertSame($selection->subscriptionRef, $wireBootstrap->subscriptionRef);
-        self::assertGreaterThanOrEqual(2, Rows::int($this->value('SELECT lease_epoch FROM public.billium_feed_command_lease WHERE lease_key = ?', [$leaseKey])));
+        self::assertGreaterThanOrEqual(2, Rows::int($this->value('SELECT lease_epoch FROM '.BilliumSchema::current().'.billium_feed_command_lease WHERE lease_key = ?', [$leaseKey])));
 
         // 3. Zombie Worker A wakes up and calls verifyLeaseActive -> deterministic IdempotencyInFlight
         $results = $this->application()->make(FeedCommandResults::class);
         try {
-            $results->verifyLeaseActive($leaseKey, $tokenA);
+            $conn = self::connection('pgsql');
+            $conn->transaction(function () use ($conn, $results, $leaseKey, $tokenA): void {
+                RlsSessionContext::applyForValues($conn, self::INSTALLATION, 'seller-a', 'test');
+                $results->verifyLeaseActive($leaseKey, $tokenA);
+            });
             self::fail('Expected IdempotencyInFlight for stale zombie worker A');
         } catch (ProblemException $e) {
             self::assertSame(ProblemCode::IdempotencyInFlight, $e->problem);

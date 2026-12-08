@@ -9,6 +9,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\LockRequest;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
 use Billium\Platform\Contracts\Inbox\AuthenticatedObservationBootstrap;
@@ -64,7 +65,7 @@ final readonly class BootstrapCoordinator
             throw new ProblemException(ProblemCode::AuthDenied, 'Qualified bootstrap requires authenticated manifest');
         }
         $this->partitions->lockNamespace($db, $snapshot->channel, $snapshot->sourceAuthority, $snapshot->sellerRef, $snapshot->environment, $snapshot->partitionRef);
-        $existing = $db->selectOne('SELECT * FROM public.billium_feed_bootstrap_session WHERE bootstrap_ref = ?', [$snapshot->bootstrapRef]);
+        $existing = $db->selectOne('SELECT * FROM '.BilliumSchema::current().'.billium_feed_bootstrap_session WHERE bootstrap_ref = ?', [$snapshot->bootstrapRef]);
         if ($existing !== null) {
             if (Rows::field($existing, 'snapshot_digest') !== $snapshot->snapshotDigest || Rows::field($existing, 'seller_ref') !== $caller->sellerRef
                 || Rows::field($existing, 'environment') !== $caller->environment || Rows::field($existing, 'source_authority') !== $snapshot->sourceAuthority
@@ -101,11 +102,11 @@ final readonly class BootstrapCoordinator
         }
         if ($old === null) {
             // A pre-upgrade retirement must still be recoverable through bootstrap, never through first-delivery creation.
-            $retired = $db->selectOne(<<<'SQL'
-                SELECT * FROM public.billium_feed_partition
+            $retired = $db->selectOne(BilliumSchema::sql(<<<'SQL'
+                SELECT * FROM {schema}.billium_feed_partition
                 WHERE channel=? AND source_authority=? AND seller_ref=? AND environment=? AND partition_ref=? AND state='retired'
                 ORDER BY generation DESC, id DESC LIMIT 1
-                SQL, [$snapshot->channel, $snapshot->sourceAuthority, $snapshot->sellerRef, $snapshot->environment, $snapshot->partitionRef]);
+                SQL), [$snapshot->channel, $snapshot->sourceAuthority, $snapshot->sellerRef, $snapshot->environment, $snapshot->partitionRef]);
             if ($retired !== null) {
                 $old = PartitionRow::from($retired);
                 ObservationScopes::check($context, $snapshot->sourceAuthority, ObservationScopes::binding($db, 'partition_id', $old->id));
@@ -121,13 +122,13 @@ final readonly class BootstrapCoordinator
                 $this->partitions->requireRecovery($db, $old, 'bootstrap_staged'); // hold the tail while staging
             }
         }
-        $session = $db->selectOne(<<<'SQL'
-            INSERT INTO public.billium_feed_bootstrap_session
+        $session = $db->selectOne(BilliumSchema::sql(<<<'SQL'
+            INSERT INTO {schema}.billium_feed_bootstrap_session
                 (bootstrap_ref, channel, source_authority, source_lineage, seller_ref, environment, partition_ref, cursor_sequence,
                  snapshot_digest, item_count, source_retention_lease_ref, status, old_partition_id)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'loading', ?)
             RETURNING id
-            SQL, [
+            SQL), [
             $snapshot->bootstrapRef, $snapshot->channel, $snapshot->sourceAuthority, $snapshot->sourceLineage, $snapshot->sellerRef, $snapshot->environment,
             $snapshot->partitionRef, $snapshot->cursorSequence, $snapshot->snapshotDigest, count($snapshot->items), $snapshot->sourceRetentionLeaseRef, $old?->id,
         ]);
@@ -135,11 +136,11 @@ final readonly class BootstrapCoordinator
         ObservationScopes::link($db, 'bootstrap_session_id', $id, $root, $grant?->proofDigest);
         foreach ($snapshot->items as $item) {
             $db->insert(
-                'INSERT INTO public.billium_feed_bootstrap_item (session_id, operation_ref, revision, material_digest, payload) VALUES (?, ?, ?, ?, ?::jsonb)',
+                'INSERT INTO '.BilliumSchema::current().'.billium_feed_bootstrap_item (session_id, operation_ref, revision, material_digest, payload) VALUES (?, ?, ?, ?, ?::jsonb)',
                 [$id, $item->operationRef, $item->revision, $item->materialDigest, json_encode($item->payload, JSON_THROW_ON_ERROR)],
             );
         }
-        $db->update("UPDATE public.billium_feed_bootstrap_session SET status = 'verified', updated_at = now() WHERE id = ?", [$id]);
+        $db->update('UPDATE '.BilliumSchema::current().".billium_feed_bootstrap_session SET status = 'verified', updated_at = now() WHERE id = ?", [$id]);
 
         return $id;
     }
@@ -162,10 +163,10 @@ final readonly class BootstrapCoordinator
         }
         // One pass over this session's staged items yields both the next item in manifest order and how many remain.
         // Counting forces the session key scan; a bare ORDER BY id LIMIT 1 walks the primary key past every older session.
-        $record = $db->selectOne(<<<'SQL'
-            SELECT *, count(*) OVER () AS staged FROM public.billium_feed_bootstrap_item
+        $record = $db->selectOne(BilliumSchema::sql(<<<'SQL'
+            SELECT *, count(*) OVER () AS staged FROM {schema}.billium_feed_bootstrap_item
             WHERE session_id = ? AND state = 'staged' ORDER BY id LIMIT 1
-            SQL, [$sessionId]);
+            SQL), [$sessionId]);
         $remaining = 0;
         if ($record !== null) {
             $remaining = Rows::int(Rows::field($record, 'staged')) - 1;
@@ -191,16 +192,16 @@ final readonly class BootstrapCoordinator
             if ($outcome->kind === HandlerOutcomeKind::Conflict && $outcome->reference === ProblemCode::AuthDenied->value) {
                 throw new ProblemException(ProblemCode::AuthDenied, 'The bootstrap item is outside the authenticated source scope');
             }
-            $db->update("UPDATE public.billium_feed_bootstrap_session SET status = 'applying', updated_at = now() WHERE id = ? AND status = 'verified'", [$sessionId]);
+            $db->update('UPDATE '.BilliumSchema::current().".billium_feed_bootstrap_session SET status = 'applying', updated_at = now() WHERE id = ? AND status = 'verified'", [$sessionId]);
             [$state, $ref] = match ($outcome->kind) {
                 HandlerOutcomeKind::Applied => ['applied', $outcome->reference],
                 HandlerOutcomeKind::ParkedDependency => ['parked', $outcome->dependencyKind.':'.$outcome->reference],
                 HandlerOutcomeKind::Conflict => ['discrepancy', $outcome->reference],
             };
-            $db->update('UPDATE public.billium_feed_bootstrap_item SET state = ?, result_ref = ?, disposed_at = now() WHERE id = ?', [$state, substr($ref, 0, 200), Rows::field($record, 'id')]);
+            $db->update('UPDATE '.BilliumSchema::current().'.billium_feed_bootstrap_item SET state = ?, result_ref = ?, disposed_at = now() WHERE id = ?', [$state, substr($ref, 0, 200), Rows::field($record, 'id')]);
         }
         if ($remaining === 0) {
-            $db->update("UPDATE public.billium_feed_bootstrap_session SET status = 'ready', updated_at = now() WHERE id = ?", [$sessionId]);
+            $db->update('UPDATE '.BilliumSchema::current().".billium_feed_bootstrap_session SET status = 'ready', updated_at = now() WHERE id = ?", [$sessionId]);
         }
 
         return $remaining;
@@ -237,14 +238,14 @@ final readonly class BootstrapCoordinator
         if ($oldId !== null) {
             $old = $this->partitions->find($db, Rows::int($oldId), $seller, $environment) ?? throw new LockPlanChanged('Old partition is gone');
             $generation = $old->generation + 1;
-            $db->update("UPDATE public.billium_feed_partition SET state = 'retired', updated_at = now() WHERE id = ?", [$old->id]);
+            $db->update('UPDATE '.BilliumSchema::current().".billium_feed_partition SET state = 'retired', updated_at = now() WHERE id = ?", [$old->id]);
         }
         $new = $this->partitions->create($db, $channel, $authority, $lineage, $seller, $environment, $partitionRef, $generation, $cursor)
             ?? throw new LogicException('A live partition appeared during a staged bootstrap');
         ObservationScopes::link($db, 'partition_id', $new->id, $root, $root === null ? null : Rows::string($root->proof_digest));
         $this->attachTail($db, $new, $oldId === null ? null : Rows::int($oldId), $cursor);
         $this->partitions->extendCustody($db, $new);
-        $db->update("UPDATE public.billium_feed_bootstrap_session SET status = 'adopted', new_partition_id = ?, updated_at = now() WHERE id = ?", [$new->id, $sessionId]);
+        $db->update('UPDATE '.BilliumSchema::current().".billium_feed_bootstrap_session SET status = 'adopted', new_partition_id = ?, updated_at = now() WHERE id = ?", [$new->id, $sessionId]);
 
         return $new->id;
     }
@@ -255,7 +256,7 @@ final readonly class BootstrapCoordinator
         $db = $this->partitions->connection($context);
         $session = $this->session($db, $sessionId, $context);
         $counts = [];
-        foreach ($db->select('SELECT state, count(*) AS n FROM public.billium_feed_bootstrap_item WHERE session_id = ? GROUP BY state', [$sessionId]) as $row) {
+        foreach ($db->select('SELECT state, count(*) AS n FROM '.BilliumSchema::current().'.billium_feed_bootstrap_item WHERE session_id = ? GROUP BY state', [$sessionId]) as $row) {
             $counts[Rows::string(Rows::field($row, 'state'))] = Rows::int(Rows::field($row, 'n'));
         }
         $old = Rows::field($session, 'old_partition_id');
@@ -276,34 +277,34 @@ final readonly class BootstrapCoordinator
         $scope[] = $binding?->id;
         $partitionMatch = '(m.partition_id IS NULL'.($oldId === null ? '' : ' OR m.partition_id = '.$oldId).')';
         $ns = 'm.channel = ? AND m.source_authority = ? AND m.seller_ref = ? AND m.environment = ? AND m.partition_ref = ? AND m.source_lineage = ?
-            AND (SELECT scope_id FROM public.billium_feed_observation_scope_link WHERE inbox_id=m.id) IS NOT DISTINCT FROM ?::bigint';
-        $db->update(<<<SQL
-            UPDATE public.billium_inbox_message m SET status = 'quarantined', last_error_class = 'superseded_by_bootstrap', park_kind = NULL, park_ref = NULL
+            AND (SELECT scope_id FROM '.BilliumSchema::current().'.billium_feed_observation_scope_link WHERE inbox_id=m.id) IS NOT DISTINCT FROM ?::bigint';
+        $db->update(BilliumSchema::sql(<<<SQL
+            UPDATE {schema}.billium_inbox_message m SET status = 'quarantined', last_error_class = 'superseded_by_bootstrap', park_kind = NULL, park_ref = NULL
             WHERE {$ns} AND {$partitionMatch} AND m.source_sequence <= ? AND m.status IN ('ready', 'parked_gap', 'parked_dependency', 'held_recovery')
-            SQL, [...$scope, $cursor]);
-        $db->update(<<<SQL
-            UPDATE public.billium_inbox_message m SET partition_id = ?, status = CASE WHEN m.source_sequence = ? THEN 'ready' ELSE 'parked_gap' END
+            SQL), [...$scope, $cursor]);
+        $db->update(BilliumSchema::sql(<<<SQL
+            UPDATE {schema}.billium_inbox_message m SET partition_id = ?, status = CASE WHEN m.source_sequence = ? THEN 'ready' ELSE 'parked_gap' END
             WHERE {$ns} AND {$partitionMatch} AND m.source_sequence > ? AND m.status IN ('ready', 'parked_gap')
-            SQL, [$new->id, $cursor + 1, ...$scope, $cursor]);
+            SQL), [$new->id, $cursor + 1, ...$scope, $cursor]);
         // Held deliveries (kept while the partition was in recovery) take a free slot; a second claimant of a slot stays held.
-        $db->update(<<<SQL
-            UPDATE public.billium_inbox_message m SET partition_id = ?, status = CASE WHEN m.source_sequence = ? THEN 'ready' ELSE 'parked_gap' END
+        $db->update(BilliumSchema::sql(<<<SQL
+            UPDATE {schema}.billium_inbox_message m SET partition_id = ?, status = CASE WHEN m.source_sequence = ? THEN 'ready' ELSE 'parked_gap' END
             WHERE m.id IN (
-                SELECT min(m.id) FROM public.billium_inbox_message m
+                SELECT min(m.id) FROM {schema}.billium_inbox_message m
                 WHERE {$ns} AND {$partitionMatch} AND m.source_sequence > ? AND m.status = 'held_recovery'
                   AND NOT EXISTS (
-                      SELECT 1 FROM public.billium_inbox_message t
+                      SELECT 1 FROM {schema}.billium_inbox_message t
                       WHERE t.channel = m.channel AND t.source_authority = m.source_authority AND t.source_lineage = m.source_lineage
                         AND t.seller_ref = m.seller_ref AND t.environment = m.environment AND t.partition_ref = m.partition_ref
                         AND t.source_sequence = m.source_sequence AND t.status NOT IN ('held_recovery', 'quarantined'))
                 GROUP BY m.source_sequence)
-            SQL, [$new->id, $cursor + 1, ...$scope, $cursor]);
+            SQL), [$new->id, $cursor + 1, ...$scope, $cursor]);
     }
 
     private function session(Connection $db, int $sessionId, TransactionContext $context): mixed
     {
         $caller = $context->caller();
-        $session = $db->selectOne('SELECT * FROM public.billium_feed_bootstrap_session WHERE id = ? AND seller_ref = ? AND environment = ?', [$sessionId, $caller->sellerRef, $caller->environment])
+        $session = $db->selectOne('SELECT * FROM '.BilliumSchema::current().'.billium_feed_bootstrap_session WHERE id = ? AND seller_ref = ? AND environment = ?', [$sessionId, $caller->sellerRef, $caller->environment])
             ?? throw new ProblemException(ProblemCode::ReferenceUnknown, 'Unknown bootstrap session');
         $source = Rows::string(Rows::field($session, 'source_authority'));
         if (! $context->spec()->selectsSource($source) || ! in_array($source, $caller->sourceAuthorities, true)) {

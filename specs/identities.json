@@ -5932,6 +5932,13 @@
     },
     {
       "kind": "config-key",
+      "id": "billium.schema",
+      "status": "new",
+      "since": "2026-12",
+      "source": "packages/core/config/billium.php"
+    },
+    {
+      "kind": "config-key",
       "id": "billium.usage.enabled",
       "status": "new",
       "since": "2026-10",

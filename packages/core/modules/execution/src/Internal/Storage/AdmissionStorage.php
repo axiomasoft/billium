@@ -9,6 +9,7 @@ use Billium\Contracts\Data\Currency;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Execution\Data\AdmissionConflict;
 use Billium\Execution\Data\AdmissionPlan;
@@ -46,11 +47,11 @@ final readonly class AdmissionStorage
         ];
         $row = ExecutionTables::scope($frozenBinding->scope) + $identity + ['semantic_digest' => $frozenBinding->semanticDigest, 'canonicalization_version' => $frozenBinding->canonicalizationVersion, 'operation_ref' => $frozenBinding->rootOperationRef, 'binding' => ExecutionCodec::encode($frozenBinding), 'created_at' => new DateTimeImmutable];
         $db = $this->tables->database($transactionContext);
-        $inserted = $db->table('billium_execution_business_binding')->insertOrIgnore($row);
+        $inserted = $db->table(BilliumSchema::qualify('billium_execution_business_binding'))->insertOrIgnore($row);
         if ($inserted === 1) {
             return null;
         }
-        $existing = $db->table('billium_execution_business_binding')->where('business_identity_digest', ExecutionCodec::businessIdentityDigest($frozenBinding, 'charge'))->where($identity)->first();
+        $existing = $db->table(BilliumSchema::qualify('billium_execution_business_binding'))->where('business_identity_digest', ExecutionCodec::businessIdentityDigest($frozenBinding, 'charge'))->where($identity)->first();
         if ($existing === null || $existing->tombstone_reason !== null || ExecutionRows::text($existing->installation_ref) !== $frozenBinding->scope->installationRef
             || ExecutionRows::text($existing->seller_ref) !== $frozenBinding->scope->sellerRef
             || ExecutionCodec::differs(ExecutionCodec::map(ExecutionRows::text($existing->binding)), $frozenBinding)) {
@@ -89,8 +90,8 @@ final readonly class AdmissionStorage
             'reason_code' => $reasonCode, 'category' => $category,
             'receipt_ref' => PaymentIdentity::reference($scope, $plan->operationRef, 'admission'),
         ];
-        $table = $this->tables->database($context)->table('billium_execution_child_identity');
-        $identity = static fn (): Builder => (clone $table)->whereRaw('business_identity_digest = public.billium_execution_business_identity_digest(?,?,?,?,?)', [
+        $table = $this->tables->database($context)->table(BilliumSchema::qualify('billium_execution_child_identity'));
+        $identity = static fn (): Builder => (clone $table)->whereRaw(BilliumSchema::raw('business_identity_digest = {schema}.billium_execution_business_identity_digest(?,?,?,?,?)'), [
             $scope->intentOwnerNamespace, $scope->environment, $binding->sourceContext, $businessIntentRef, $plan->kind->value,
         ]);
         $existing = $identity()->first();
@@ -122,15 +123,18 @@ final readonly class AdmissionStorage
         if (! in_array($kind, [EffectKind::Capture, EffectKind::VoidAuthorization, EffectKind::Refund], true) || $sourceContext === '' || $businessIntentRef === '') {
             throw new ProblemException(ProblemCode::ValidationInvalid, 'A child kind and complete business identity are required');
         }
-        $caller = $this->tables->caller($context);
-        $source = $context?->spec()->financialScope?->sourceAuthority;
-        $row = $this->tables->query('child_identity', $scope, $context)->where('intent_owner_namespace', $scope->intentOwnerNamespace)
-            ->whereRaw('business_identity_digest = public.billium_execution_business_identity_digest(?,?,?,?,?)', [
-                $scope->intentOwnerNamespace, $scope->environment, $sourceContext, $businessIntentRef, $kind->value,
-            ])->where('source_context', $sourceContext)->where('business_intent_ref', $businessIntentRef)->where('operation_kind', $kind->value)
-            ->whereIn('binding->executionProfile', $source === null ? $caller->sourceAuthorities : [$source])->first();
 
-        return $row === null ? null : $this->tables->operation($scope, ExecutionRows::text($row->operation_ref), $context);
+        return $this->tables->withScope($scope, function () use ($scope, $kind, $sourceContext, $businessIntentRef, $context): ?OperationRecord {
+            $caller = $this->tables->caller($context);
+            $source = $context?->spec()->financialScope?->sourceAuthority;
+            $row = $this->tables->query('child_identity', $scope, $context)->where('intent_owner_namespace', $scope->intentOwnerNamespace)
+                ->whereRaw(BilliumSchema::raw('business_identity_digest = {schema}.billium_execution_business_identity_digest(?,?,?,?,?)'), [
+                    $scope->intentOwnerNamespace, $scope->environment, $sourceContext, $businessIntentRef, $kind->value,
+                ])->where('source_context', $sourceContext)->where('business_intent_ref', $businessIntentRef)->where('operation_kind', $kind->value)
+                ->whereIn('binding->executionProfile', $source === null ? $caller->sourceAuthorities : [$source])->first();
+
+            return $row === null ? null : $this->tables->operation($scope, ExecutionRows::text($row->operation_ref), $context);
+        }, $context);
     }
 
     public function insertOperation(TransactionContext $transactionContext, AdmissionPlan $admissionPlan): OperationRecord
@@ -179,9 +183,9 @@ final readonly class AdmissionStorage
         }
         $now = new DateTimeImmutable;
         $row = ExecutionTables::scope($b->scope) + ['operation_ref' => $admissionPlan->operationRef, 'root_operation_ref' => $b->rootOperationRef, 'kind' => $admissionPlan->kind->value, 'binding' => ExecutionCodec::encode($b), 'binding_digest' => ExecutionCodec::bindingDigest($b), 'source_context' => $b->sourceContext, 'business_intent_ref' => $b->businessIntentRef, 'intent_owner_namespace' => $b->scope->intentOwnerNamespace, 'merchant_revision_ref' => $b->merchantRevisionRef, 'merchant_account_ref' => $b->merchantAccountRef, 'driver_id' => $b->driverId, 'driver_contract_version' => $b->driverContractVersion, 'capability_digest' => $b->capabilityDigest, 'requested_minor' => $admissionPlan->amount->minor, 'currency' => $admissionPlan->amount->currency->code, 'currency_exponent' => $admissionPlan->amount->currency->scale, 'state' => 'admitted', 'revision' => 0, 'economic_digest' => $admissionPlan->semanticDigest, 'collection_authorization_ref' => $b->collectionAuthorizationRef, 'created_at' => $now];
-        $id = $this->tables->database($transactionContext)->table('billium_execution_operation')->insertGetId($row);
+        $id = $this->tables->database($transactionContext)->table(BilliumSchema::qualify('billium_execution_operation'))->insertGetId($row);
         if ($admissionPlan->operationRef === $b->rootOperationRef) {
-            $this->tables->database($transactionContext)->table('billium_execution_capacity')->insert(ExecutionTables::scope($b->scope) + ['root_operation_ref' => $b->rootOperationRef, 'currency' => $admissionPlan->amount->currency->code]);
+            $this->tables->database($transactionContext)->table(BilliumSchema::qualify('billium_execution_capacity'))->insert(ExecutionTables::scope($b->scope) + ['root_operation_ref' => $b->rootOperationRef, 'currency' => $admissionPlan->amount->currency->code]);
         }
 
         return ExecutionRecords::operation($this->tables->query('operation', $b->scope, $transactionContext)->where('id', $id)->first() ?? throw new LogicException('Inserted operation is not visible on current root connection'));
@@ -209,7 +213,7 @@ final readonly class AdmissionStorage
             'command_kind' => $conflict->commandKind, 'command_key_digest' => $conflict->commandKeyDigest, 'semantic_digest' => $conflict->semanticDigest,
             'original_operation_ref' => $conflict->originalOperationRef, 'problem_code' => ProblemCode::IdempotencyConflict->value];
         $ref = 'conflict:'.hash('sha256', (new Codec)->canonicalize(['schema' => 'billium.execution.admission-conflict.v1', ...$material]));
-        $table = $db->table('billium_execution_admission_conflict');
+        $table = $db->table(BilliumSchema::qualify('billium_execution_admission_conflict'));
         if ($table->insertOrIgnore(['audit_ref' => $ref, ...$material]) !== 1 && ! $table->where('audit_ref', $ref)->where($material)->exists()) {
             throw new LogicException('Admission conflict receipt identity collision');
         }

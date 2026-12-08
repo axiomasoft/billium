@@ -10,6 +10,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\Rows;
 use Illuminate\Database\Connection;
 use LogicException;
@@ -42,13 +43,13 @@ final class ObservationScopes
                 || $ctx->spec()->financialScope->sellerRef !== $caller->sellerRef || $ctx->spec()->financialScope->environment !== $caller->environment) {
                 throw new ProblemException(ProblemCode::AuthDenied, 'Observation provenance differs from the admitted tuple');
             }
-            $db->insert(<<<'SQL'
-                INSERT INTO public.billium_feed_observation_root_scope(root_key, channel, installation_ref, seller_ref, environment, source_authority,
+            $db->insert(BilliumSchema::sql(<<<'SQL'
+                INSERT INTO {schema}.billium_feed_observation_root_scope(root_key, channel, installation_ref, seller_ref, environment, source_authority,
                     provider_account_ref, root_operation_ref, intent_owner_namespace, first_source_lineage, first_partition_ref, first_proof_digest)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (root_key) DO NOTHING
-                SQL, [$key, $channel, $caller->installationRef, $caller->sellerRef, $caller->environment, $source, $account, $root, $owner, $lineage, $partition, $proof]);
+                SQL), [$key, $channel, $caller->installationRef, $caller->sellerRef, $caller->environment, $source, $account, $root, $owner, $lineage, $partition, $proof]);
         }
-        $row = $db->table('billium_feed_observation_root_scope')->where('root_key', $key)->first();
+        $row = $db->table(BilliumSchema::qualify('billium_feed_observation_root_scope'))->where('root_key', $key)->first();
         if ($row !== null && ([$row->channel, $row->installation_ref, $row->seller_ref, $row->environment, $row->source_authority,
             $row->provider_account_ref, $row->root_operation_ref, $row->intent_owner_namespace] !==
             [$channel, $caller->installationRef, $caller->sellerRef, $caller->environment, $source, $account, $root, $owner])) {
@@ -60,7 +61,7 @@ final class ObservationScopes
 
     public static function binding(Connection $db, string $column, int $id): ?stdClass
     {
-        return $db->table('billium_feed_observation_scope_link as l')->join('billium_feed_observation_root_scope as r', 'r.id', '=', 'l.scope_id')
+        return $db->table(BilliumSchema::qualify('billium_feed_observation_scope_link').' as l')->join(BilliumSchema::qualify('billium_feed_observation_root_scope').' as r', 'r.id', '=', 'l.scope_id')
             ->where('l.'.$column, $id)->first(['r.*', 'l.proof_digest']);
     }
 
@@ -70,7 +71,7 @@ final class ObservationScopes
             throw new LogicException('Unknown observation scope target');
         }
         if ($root !== null) {
-            $db->insert("INSERT INTO public.billium_feed_observation_scope_link(scope_id,{$column},proof_digest) VALUES (?,?,?) ON CONFLICT ({$column}) DO NOTHING",
+            $db->insert('INSERT INTO '.BilliumSchema::current().".billium_feed_observation_scope_link(scope_id,{$column},proof_digest) VALUES (?,?,?) ON CONFLICT ({$column}) DO NOTHING",
                 [$root->id, $id, $proof]);
         }
         if (self::binding($db, $column, $id)?->id !== $root?->id) {
@@ -101,7 +102,7 @@ final class ObservationScopes
 
     public static function live(Connection $db, int $rootId): ?PartitionRow
     {
-        $row = $db->table('billium_feed_observation_scope_link as l')->join('billium_feed_partition as p', 'p.id', '=', 'l.partition_id')
+        $row = $db->table(BilliumSchema::qualify('billium_feed_observation_scope_link').' as l')->join(BilliumSchema::qualify('billium_feed_partition').' as p', 'p.id', '=', 'l.partition_id')
             ->where('l.scope_id', $rootId)->where('p.state', '<>', 'retired')->first(['p.*']);
 
         return $row === null ? null : PartitionRow::from($row);
@@ -109,7 +110,7 @@ final class ObservationScopes
 
     public static function openBootstrap(Connection $db, int $rootId): ?int
     {
-        $id = $db->table('billium_feed_observation_scope_link as l')->join('billium_feed_bootstrap_session as s', 's.id', '=', 'l.bootstrap_session_id')
+        $id = $db->table(BilliumSchema::qualify('billium_feed_observation_scope_link').' as l')->join(BilliumSchema::qualify('billium_feed_bootstrap_session').' as s', 's.id', '=', 'l.bootstrap_session_id')
             ->where('l.scope_id', $rootId)->where('s.status', '<>', 'adopted')->value('s.id');
 
         return $id === null ? null : Rows::int($id);

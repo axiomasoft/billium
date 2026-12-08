@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Core\Tests\Schema;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\ExecutionTestCase;
 use Billium\Core\Tests\TestEnvironment;
 use Packman\Schema\Contracts\Migration\SchemaMigrator;
@@ -56,12 +57,12 @@ final class HotPathIndexTest extends ExecutionTestCase
         $pdo->beginTransaction();
         try {
             $pdo->exec('SET LOCAL enable_seqscan = off');
-            $statement = $pdo->query(<<<SQL
-                EXPLAIN SELECT * FROM public.billium_outbox_event
+            $statement = $pdo->query(BilliumSchema::sql(<<<SQL
+                EXPLAIN SELECT * FROM {schema}.billium_outbox_event
                 WHERE {$where}
                   AND tx_id < pg_snapshot_xmin(pg_current_snapshot())
                 ORDER BY tx_id,id LIMIT 2
-                SQL);
+                SQL));
             self::assertNotFalse($statement);
             $plan = implode("\n", array_map(self::text(...), $statement->fetchAll(PDO::FETCH_COLUMN)));
             self::assertStringContainsString('billium_outbox_event_scope_cursor', $plan);
@@ -77,11 +78,11 @@ final class HotPathIndexTest extends ExecutionTestCase
         $pdo->beginTransaction();
         try {
             $pdo->exec('SET LOCAL enable_seqscan = off');
-            $statement = $pdo->query(<<<'SQL'
-                EXPLAIN SELECT work_ref FROM public.billium_execution_recon_item
+            $statement = $pdo->query(BilliumSchema::sql(<<<'SQL'
+                EXPLAIN SELECT work_ref FROM {schema}.billium_execution_recon_item
                 WHERE review_ref = 'review-a' AND evidence_ref = 'evidence-a' AND root_ref = 'root-a' AND kind = 'refund'
                   AND disposition = 'held_discrepancy' AND source_digest = 'digest-a' LIMIT 1
-                SQL);
+                SQL));
             self::assertNotFalse($statement);
             $plan = implode("\n", array_map(self::text(...), $statement->fetchAll(PDO::FETCH_COLUMN)));
             self::assertStringContainsString('billium_execution_recon_item_review_idx', $plan);
@@ -94,8 +95,9 @@ final class HotPathIndexTest extends ExecutionTestCase
     /** @param list<string> $fragments */
     private function assertIndex(string $name, array $fragments): void
     {
-        $catalog = self::text($this->value("SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = ?", [$name]));
-        $rebuilt = self::text($this->value("SELECT pg_get_indexdef(c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = ?", [$name]));
+        $schema = BilliumSchema::current();
+        $catalog = self::text($this->value('SELECT indexdef FROM pg_indexes WHERE schemaname = ? AND indexname = ?', [$schema, $name]));
+        $rebuilt = self::text($this->value('SELECT pg_get_indexdef(c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ? AND c.relname = ?', [$schema, $name]));
         foreach ([...$fragments, $name] as $fragment) {
             self::assertStringContainsString($fragment, $catalog, $name);
             self::assertStringContainsString($fragment, $rebuilt, $name);

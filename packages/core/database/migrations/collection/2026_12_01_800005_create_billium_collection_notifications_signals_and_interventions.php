@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -13,15 +14,15 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
-            CREATE TABLE public.billium_collection_notification (
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
+            CREATE TABLE __SCHEMA__.billium_collection_notification (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test', 'live')),
                 message_id text NOT NULL,
                 dunning_case_id bigint NOT NULL,
                 case_ref text NOT NULL,
-                step_id bigint NULL REFERENCES public.billium_collection_step(id),
+                step_id bigint NULL REFERENCES __SCHEMA__.billium_collection_step(id),
                 step_ref text NULL,
                 step_no integer NOT NULL DEFAULT 0 CHECK (step_no >= 0),
                 template_ref text NOT NULL,
@@ -47,7 +48,7 @@ return new class extends PackmanMigration
                 UNIQUE (seller_ref, environment, message_id),
                 UNIQUE (dunning_case_id, step_no, template_ref, template_revision, recipient_channel),
                 FOREIGN KEY (dunning_case_id, seller_ref, environment)
-                    REFERENCES public.billium_collection_dunning_case (id, seller_ref, environment),
+                    REFERENCES __SCHEMA__.billium_collection_dunning_case (id, seller_ref, environment),
                 CHECK (
                     (step_no = 0 AND step_id IS NULL AND step_ref IS NULL)
                     OR (step_no >= 1 AND step_id IS NOT NULL AND step_ref IS NOT NULL)
@@ -57,12 +58,12 @@ return new class extends PackmanMigration
             );
 
             CREATE INDEX billium_collection_notification_due_idx
-                ON public.billium_collection_notification (seller_ref, environment, status, enqueued_at, id);
+                ON __SCHEMA__.billium_collection_notification (seller_ref, environment, status, enqueued_at, id);
 
             CREATE INDEX billium_collection_notification_case_idx
-                ON public.billium_collection_notification (seller_ref, environment, dunning_case_id, step_no);
+                ON __SCHEMA__.billium_collection_notification (seller_ref, environment, dunning_case_id, step_no);
 
-            CREATE TABLE public.billium_collection_host_signal (
+            CREATE TABLE __SCHEMA__.billium_collection_host_signal (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test', 'live')),
@@ -99,27 +100,27 @@ return new class extends PackmanMigration
                 UNIQUE (seller_ref, environment, signal_ref),
                 UNIQUE (dunning_case_id, signal_kind, signal_dedupe_key),
                 FOREIGN KEY (dunning_case_id, seller_ref, environment)
-                    REFERENCES public.billium_collection_dunning_case (id, seller_ref, environment)
+                    REFERENCES __SCHEMA__.billium_collection_dunning_case (id, seller_ref, environment)
             );
 
             CREATE INDEX billium_collection_host_signal_case_idx
-                ON public.billium_collection_host_signal (seller_ref, environment, dunning_case_id, id);
+                ON __SCHEMA__.billium_collection_host_signal (seller_ref, environment, dunning_case_id, id);
 
             CREATE INDEX billium_collection_host_signal_account_idx
-                ON public.billium_collection_host_signal (seller_ref, environment, billing_account_ref, id);
+                ON __SCHEMA__.billium_collection_host_signal (seller_ref, environment, billing_account_ref, id);
 
             CREATE TRIGGER billium_collection_host_signal_append_only
-                BEFORE UPDATE OR DELETE ON public.billium_collection_host_signal
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_collection_host_signal
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_collection_manual_intervention (
+            CREATE TABLE __SCHEMA__.billium_collection_manual_intervention (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test', 'live')),
                 intervention_ref text NOT NULL,
                 dunning_case_id bigint NOT NULL,
                 case_ref text NOT NULL,
-                step_id bigint NULL REFERENCES public.billium_collection_step(id),
+                step_id bigint NULL REFERENCES __SCHEMA__.billium_collection_step(id),
                 step_ref text NULL,
                 action text NOT NULL CHECK (action IN ('pause_case', 'resume_case', 'reschedule_next_attempt', 'cancel_case')),
                 actor_ref text NOT NULL,
@@ -139,19 +140,19 @@ return new class extends PackmanMigration
                 UNIQUE (seller_ref, environment, intervention_ref),
                 UNIQUE (dunning_case_id, from_case_revision),
                 FOREIGN KEY (dunning_case_id, seller_ref, environment)
-                    REFERENCES public.billium_collection_dunning_case (id, seller_ref, environment),
+                    REFERENCES __SCHEMA__.billium_collection_dunning_case (id, seller_ref, environment),
                 FOREIGN KEY (seller_ref, environment, signal_ref)
-                    REFERENCES public.billium_collection_host_signal (seller_ref, environment, signal_ref)
+                    REFERENCES __SCHEMA__.billium_collection_host_signal (seller_ref, environment, signal_ref)
             );
 
             CREATE INDEX billium_collection_manual_intervention_case_idx
-                ON public.billium_collection_manual_intervention (seller_ref, environment, dunning_case_id, to_case_revision);
+                ON __SCHEMA__.billium_collection_manual_intervention (seller_ref, environment, dunning_case_id, to_case_revision);
 
             CREATE TRIGGER billium_collection_manual_intervention_append_only
-                BEFORE UPDATE OR DELETE ON public.billium_collection_manual_intervention
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_collection_manual_intervention
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE OR REPLACE FUNCTION public.billium_collection_notification_guard()
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_collection_notification_guard()
             RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN
@@ -179,16 +180,16 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_collection_notification_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_collection_notification_guard() FROM PUBLIC;
 
             CREATE TRIGGER billium_collection_notification_trg
-                BEFORE UPDATE OR DELETE ON public.billium_collection_notification
-                FOR EACH ROW EXECUTE FUNCTION public.billium_collection_notification_guard();
-            SQL);
+                BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_collection_notification
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_collection_notification_guard();
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'public.billium_collection_notification');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_collection_host_signal');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_collection_manual_intervention');
+        RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_collection_notification');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_collection_host_signal');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_collection_manual_intervention');
     }
 
     public function down(): never

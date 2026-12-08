@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Billium\Execution\Internal\Fiscal;
 
 use Billium\Contracts\Data\Money;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Data\ExecutionScope;
 use Billium\Execution\Data\Fiscal\FiscalEvidenceRecord;
 use Billium\Execution\Data\Fiscal\FiscalIntentRecord;
@@ -92,7 +93,7 @@ final class FiscalStorage
     ): void {
         $evidenceRef = 'fev:'.Str::ulid();
         $payloadDigest = FiscalJson::digest($sanitizedPayload);
-        $db->table('billium_fiscal_evidence')->insert([
+        $db->table(BilliumSchema::qualify('billium_fiscal_evidence'))->insert([
             'installation_ref' => $scope->installationRef,
             'seller_ref' => $scope->sellerRef,
             'environment' => $scope->environment,

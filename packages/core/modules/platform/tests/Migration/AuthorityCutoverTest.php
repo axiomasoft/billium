@@ -6,6 +6,7 @@ namespace Billium\Platform\Tests\Migration;
 
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Contracts\Migration\AuthorityRouter;
 use Billium\Platform\Data\Migration\ExecutionRoute;
 use Billium\Platform\Data\Migration\IntentBinding;
@@ -54,7 +55,7 @@ final class AuthorityCutoverTest extends PlatformTestCase
         self::assertNull($router->lookup(new RoutingScope('inst', 'prod', 'seller', 'consumer'), 'op-old'));
 
         $this->expectException(QueryException::class);
-        $this->owner()->update("UPDATE public.billium_intent_binding SET executor_ref = 'other' WHERE operation_ref = 'op-old'");
+        $this->owner()->update('UPDATE '.BilliumSchema::current().".billium_intent_binding SET executor_ref = 'other' WHERE operation_ref = 'op-old'");
     }
 
     public function test_failed_seed_commits_neither_registry_nor_barrier(): void
@@ -84,7 +85,7 @@ final class AuthorityCutoverTest extends PlatformTestCase
         $writer->statement("SET lock_timeout = '100ms'");
         $owner->beginTransaction();
         try {
-            $owner->selectOne('SELECT scope_key FROM public.billium_authority_route WHERE scope_key = ? FOR UPDATE', [$scope->key()]);
+            $owner->selectOne('SELECT scope_key FROM '.BilliumSchema::current().'.billium_authority_route WHERE scope_key = ? FOR UPDATE', [$scope->key()]);
             try {
                 $router->reserve($scope, $charge);
                 self::fail('Reservation bypassed the routing barrier lock');

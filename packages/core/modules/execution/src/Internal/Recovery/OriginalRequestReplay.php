@@ -11,6 +11,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\StoredOutcome;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Execution\Contracts\ExecutionStore;
@@ -217,7 +218,7 @@ final readonly class OriginalRequestReplay
             }
             $decision = new DispatchDecision($base->operationRef, $base->attemptRef, $base->leaseFence, $base->sessionEpoch, $base->ticketRef,
                 $base->egressFenceRef, $base->collectionDispatchPermitRef, $base->immutableRequestDigest, $deadline);
-            $inserted = $this->databases->connection($ctx->connectionName())->table('billium_execution_original_replay')->insertOrIgnore([
+            $inserted = $this->databases->connection($ctx->connectionName())->table(BilliumSchema::qualify('billium_execution_original_replay'))->insertOrIgnore([
                 'installation_ref' => $scope->installationRef, 'seller_ref' => $scope->sellerRef, 'environment' => $scope->environment,
                 'intent_owner_namespace' => $scope->intentOwnerNamespace, 'approval_ref' => $approval->approvalRef, 'attempt_ref' => $claim->attemptRef,
                 'operation_ref' => $op->operationRef, 'writer_ticket_ref' => $ticket->ticketRef, 'original_request_digest' => $approval->requestDigest,

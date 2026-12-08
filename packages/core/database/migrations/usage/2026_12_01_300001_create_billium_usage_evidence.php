@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -13,9 +14,9 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
             -- Immutable normalized evidence, never a rating/debit writer.
-            CREATE TABLE public.billium_usage_stream (
+            CREATE TABLE __SCHEMA__.billium_usage_stream (
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
                 commercial_basis_ref text NOT NULL,
@@ -25,10 +26,10 @@ return new class extends PackmanMigration
                 UNIQUE (seller_ref, environment, commercial_basis_ref, mode)
             );
 
-            CREATE TRIGGER billium_usage_stream_immutable BEFORE UPDATE OR DELETE ON public.billium_usage_stream
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_usage_stream_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_usage_stream
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_usage_metric (
+            CREATE TABLE __SCHEMA__.billium_usage_metric (
                 seller_ref text NOT NULL,
                 environment text NOT NULL,
                 metric_ref text NOT NULL,
@@ -52,7 +53,7 @@ return new class extends PackmanMigration
                     END END) STORED NOT NULL,
                 PRIMARY KEY (seller_ref, environment, metric_ref, metric_version),
                 FOREIGN KEY (seller_ref, environment, commercial_basis_ref, mode)
-                    REFERENCES public.billium_usage_stream (seller_ref, environment, commercial_basis_ref, mode),
+                    REFERENCES __SCHEMA__.billium_usage_stream (seller_ref, environment, commercial_basis_ref, mode),
                 -- Relational semantics agree with the retained definition and snapshot policy.
                 -- The composite key permits registered extension algorithm versions, including version 2.
                 CONSTRAINT billium_usage_metric_model_ck
@@ -64,10 +65,10 @@ return new class extends PackmanMigration
                     UNIQUE (seller_ref,environment,metric_ref,metric_version,digest,aggregation_semantics,aggregation_algorithm)
             );
 
-            CREATE TRIGGER billium_usage_metric_immutable BEFORE UPDATE OR DELETE ON public.billium_usage_metric
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_usage_metric_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_usage_metric
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_usage_fact (
+            CREATE TABLE __SCHEMA__.billium_usage_fact (
                 seller_ref text NOT NULL,
                 environment text NOT NULL,
                 source text NOT NULL,
@@ -109,24 +110,24 @@ return new class extends PackmanMigration
                 CHECK (interval_start>=valid_from AND interval_end<=valid_until
                     AND interval_start>=period_start AND interval_end<=period_end),
                 FOREIGN KEY (seller_ref, environment, metric_ref, metric_version)
-                    REFERENCES public.billium_usage_metric (seller_ref, environment, metric_ref, metric_version),
+                    REFERENCES __SCHEMA__.billium_usage_metric (seller_ref, environment, metric_ref, metric_version),
                 FOREIGN KEY (seller_ref, environment, source, fact_id, supersedes_revision)
-                    REFERENCES public.billium_usage_fact (seller_ref, environment, source, fact_id, revision)
+                    REFERENCES __SCHEMA__.billium_usage_fact (seller_ref, environment, source, fact_id, revision)
             );
 
-            CREATE INDEX billium_usage_subject_window ON public.billium_usage_fact
+            CREATE INDEX billium_usage_subject_window ON __SCHEMA__.billium_usage_fact
                 (seller_ref, subject_ref, metric_version, event_at, fact_id, revision, source);
 
-            CREATE INDEX billium_usage_effective_revision ON public.billium_usage_fact
+            CREATE INDEX billium_usage_effective_revision ON __SCHEMA__.billium_usage_fact
                 (seller_ref, environment, source, fact_id, revision DESC);
 
-            CREATE TRIGGER billium_usage_fact_immutable BEFORE UPDATE OR DELETE ON public.billium_usage_fact
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
-            SQL);
+            CREATE TRIGGER billium_usage_fact_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_usage_fact
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_usage_stream');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_usage_metric');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_usage_fact');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_usage_stream');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_usage_metric');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_usage_fact');
     }
 
     public function down(): never

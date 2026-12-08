@@ -13,6 +13,7 @@ use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\StoredOutcome;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
 use Billium\Platform\Contracts\Idempotency\IdempotencyReceiptQueries;
 use Billium\Platform\Data\Idempotency\PinnedCommand;
@@ -123,7 +124,7 @@ final readonly class DatabaseOccurrenceService implements OccurrenceService
                 $created = false;
                 if ($command->expectedRevision === 0) {
                     $this->decisions->assertInitialRevisionCreatable($command);
-                    $created = $this->store->database($context)->table('billium_schedule_billing_schedule')->insertOrIgnore([
+                    $created = $this->store->database($context)->table(BilliumSchema::qualify('billium_schedule_billing_schedule'))->insertOrIgnore([
                         ...$this->store->scope($context), 'schedule_ref' => $command->scheduleRef, 'component_ref' => $terms->componentRef,
                         'purpose' => $purpose->value, 'current_revision' => 1, 'state' => 'active',
                         'cancel_generation' => $terms->cancellationGeneration, 'next_occurrence_at' => $next->start, 'runnable' => true]) === 1;
@@ -155,7 +156,7 @@ final readonly class DatabaseOccurrenceService implements OccurrenceService
                 if ($this->decisions->revisionRowFingerprint($this->store->active(ref: $command->scheduleRef, context: $context)) !== $plan) {
                     throw new LockPlanChanged;
                 }
-                $this->store->database($context)->table('billium_schedule_billing_schedule_revision')->insert([
+                $this->store->database($context)->table(BilliumSchema::qualify('billium_schedule_billing_schedule_revision'))->insert([
                     'schedule_id' => $head->id, 'revision' => $command->newRevision, 'terms_digest' => $terms->digest(),
                     'inputs_digest' => $command->inputsDigest, 'terms' => Canonical::encode($terms->toArray()),
                     'effective_from' => OccurrenceTime::format($command->effectiveFrom)]);
@@ -330,7 +331,7 @@ final readonly class DatabaseOccurrenceService implements OccurrenceService
         if ($head->next_occurrence_at !== null) {
             return new DateTimeImmutable(Payload::text($head->next_occurrence_at));
         }
-        $row = $this->store->database($context)->table('billium_schedule_billing_schedule_revision')
+        $row = $this->store->database($context)->table(BilliumSchema::qualify('billium_schedule_billing_schedule_revision'))
             ->where('schedule_id', $head->id)->where('revision', Payload::integer($head->current_revision))->first();
         if ($row === null) {
             return new DateTimeImmutable($fallback);
@@ -367,7 +368,7 @@ final readonly class DatabaseOccurrenceService implements OccurrenceService
 
     private function applicableRevision(TransactionContext $context, stdClass $head, DateTimeImmutable $periodStart): stdClass
     {
-        $query = $this->store->database($context)->table('billium_schedule_billing_schedule_revision')->where('schedule_id', $head->id);
+        $query = $this->store->database($context)->table(BilliumSchema::qualify('billium_schedule_billing_schedule_revision'))->where('schedule_id', $head->id);
 
         return (clone $query)->where('effective_from', '<=', OccurrenceTime::format($periodStart))->orderByDesc('revision')->first()
             ?? $query->orderBy('revision')->first()

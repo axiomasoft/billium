@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Billium\Rating\Tests\Feature;
 
 use Billium\Contracts\Exceptions\ProblemException;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Support\Concurrency\ConcurrencyStand;
 use Billium\Core\Tests\Support\FixtureArguments;
 use Billium\Core\Tests\Support\FixtureValues;
@@ -269,9 +270,9 @@ final class RatingBookingConcurrencyTest extends RatingTestCase
                 default => 'billium_rating_event',
             };
             if (! $afterCommit) {
-                $this->owner()->unprepared('CREATE FUNCTION public.billium_test_rating_sleep() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(30); RETURN NEW; END $$');
+                $this->owner()->unprepared('CREATE FUNCTION '.BilliumSchema::current().'.billium_test_rating_sleep() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(30); RETURN NEW; END $$');
                 $definition = $point === 'before_commit' ? 'CREATE CONSTRAINT TRIGGER billium_test_rating_sleep AFTER INSERT ON '.$table.' DEFERRABLE INITIALLY DEFERRED' : 'CREATE TRIGGER billium_test_rating_sleep AFTER INSERT ON '.$table;
-                $this->owner()->unprepared($definition.' FOR EACH ROW EXECUTE FUNCTION public.billium_test_rating_sleep()');
+                $this->owner()->unprepared($definition.' FOR EACH ROW EXECUTE FUNCTION '.BilliumSchema::current().'.billium_test_rating_sleep()');
             }
             $process = proc_open([PHP_BINARY, $root.'/packages/core/modules/rating/tests/Support/rating-crash-worker.php', base64_encode(CanonicalJson::encode($prepared->inputs)), $point], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $root);
             self::assertIsResource($process);
@@ -307,7 +308,7 @@ final class RatingBookingConcurrencyTest extends RatingTestCase
                 fclose($pipes[2]);
                 proc_close($process);
                 if (! $afterCommit) {
-                    $this->owner()->unprepared('DROP TRIGGER billium_test_rating_sleep ON '.$table.'; DROP FUNCTION public.billium_test_rating_sleep()');
+                    $this->owner()->unprepared('DROP TRIGGER billium_test_rating_sleep ON '.$table.'; DROP FUNCTION '.BilliumSchema::current().'.billium_test_rating_sleep()');
                 }
             }
             if (! $afterCommit) {

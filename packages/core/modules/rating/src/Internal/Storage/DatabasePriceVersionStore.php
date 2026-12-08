@@ -12,6 +12,8 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runtime\FinancialMode;
@@ -72,7 +74,7 @@ final readonly class DatabasePriceVersionStore implements PriceVersionStore, Tax
                 $this->runner->assertCurrent(context: $context, moduleId: 'rating');
                 $db = $this->databases->connection($context->connectionName());
                 $scope = ['seller_ref' => $caller->sellerRef, 'environment' => $caller->environment, 'snapshot_ref' => $snapshot->snapshotRef];
-                $db->table('billium_rating_tax_snapshot')->insertOrIgnore([...$scope, 'kind' => $snapshot->kind->value, 'mode' => $snapshot->mode->value,
+                $db->table(BilliumSchema::qualify('billium_rating_tax_snapshot'))->insertOrIgnore([...$scope, 'kind' => $snapshot->kind->value, 'mode' => $snapshot->mode->value,
                     'jurisdiction' => $snapshot->jurisdiction, 'tax_code' => $snapshot->taxCode, 'rate' => $snapshot->rate, 'rate_text' => $snapshot->rate,
                     'effective_date' => $snapshot->effectiveDate->format('Y-m-d'), 'tax_point' => $snapshot->taxPoint->format('Y-m-d'),
                     'no_tax_reason' => $snapshot->noTaxReason, 'resolver' => $snapshot->resolver, 'resolver_version' => $snapshot->resolverVersion,
@@ -80,7 +82,7 @@ final readonly class DatabasePriceVersionStore implements PriceVersionStore, Tax
                     'policy_ref' => $policy?->policyRef, 'policy_version' => $policy?->policyVersion, 'policy_treatment' => $policy?->treatment,
                     'policy_effective_from' => $policy?->effectiveFrom->format('Y-m-d'), 'policy_effective_to' => $policy?->effectiveTo?->format('Y-m-d'),
                     'policy_input_digest' => $policy?->inputDigest, 'policy_output_digest' => $policy?->outputDigest, 'policy_resolver_version' => $policy?->resolverVersion]);
-                $existing = $db->table('billium_rating_tax_snapshot')->where($scope)->first();
+                $existing = $db->table(BilliumSchema::qualify('billium_rating_tax_snapshot'))->where($scope)->first();
                 if ($existing === null || $existing->snapshot_digest !== $digest) {
                     throw new ProblemException(ProblemCode::PolicyUnknown, 'billium.rating.tax_snapshot_conflict');
                 }
@@ -134,12 +136,12 @@ final readonly class DatabasePriceVersionStore implements PriceVersionStore, Tax
                     $insertPayload['wireDigest'] = $wireDigest;
                     $insertPayload['billableStream'] = $billableStream;
                 }
-                $db->table('billium_rating_price_publication')->insertOrIgnore([...$scope, 'price_ref' => $price->priceRef,
+                $db->table(BilliumSchema::qualify('billium_rating_price_publication'))->insertOrIgnore([...$scope, 'price_ref' => $price->priceRef,
                     'version' => $price->version, 'terms_digest' => $price->termsDigest, 'event_type' => 'rating.price_version.published.v1',
                     'payload' => CanonicalJson::encode($insertPayload)]);
                 $context->lock(new LockRequest(rank: LockRank::RatingPriceVersion, table: 'billium_rating_price_publication', keys: [$publicationKey], keyColumn: 'publication_key'));
-                $head = $db->table('billium_rating_price_publication')->where($scope)->first();
-                $existing = $db->table('billium_rating_price_version')->where($scope)->first();
+                $head = $db->table(BilliumSchema::qualify('billium_rating_price_publication'))->where($scope)->first();
+                $existing = $db->table(BilliumSchema::qualify('billium_rating_price_version'))->where($scope)->first();
                 if ($head === null) {
                     throw new ProblemException(ProblemCode::RecoveryRequired, 'billium.rating.publication_missing');
                 }
@@ -167,7 +169,20 @@ final readonly class DatabasePriceVersionStore implements PriceVersionStore, Tax
         $caller = $this->callers->current();
         $name = $this->options->connection;
         $db = $this->databases->connection(is_string($name) ? $name : null);
-        $row = $db->table('billium_rating_price_version')->where(['seller_ref' => $caller->sellerRef, 'environment' => $caller->environment, 'price_ref' => $priceRef, 'version' => $version])->first();
+        $query = static fn (): ?object => $db->table(BilliumSchema::qualify('billium_rating_price_version'))
+            ->where(['seller_ref' => $caller->sellerRef, 'environment' => $caller->environment, 'price_ref' => $priceRef, 'version' => $version])
+            ->first();
+        $row = $db->transactionLevel() > 0
+            ? (static function () use ($db, $caller, $query): ?object {
+                RlsSessionContext::apply($db, $caller);
+
+                return $query();
+            })()
+            : $db->transaction(static function () use ($db, $caller, $query): ?object {
+                RlsSessionContext::apply($db, $caller);
+
+                return $query();
+            });
         if ($row === null) {
             return null;
         }
@@ -197,7 +212,7 @@ final readonly class DatabasePriceVersionStore implements PriceVersionStore, Tax
     private function insert(Connection $db, PriceVersion $price, string $environment, string $publicationKey): void
     {
         $rules = $price->quantityRules;
-        $id = $db->table('billium_rating_price_version')->insertGetId([
+        $id = $db->table(BilliumSchema::qualify('billium_rating_price_version'))->insertGetId([
             'seller_ref' => $price->sellerRef, 'environment' => $environment, 'publication_key' => $publicationKey, 'price_ref' => $price->priceRef,
             'version' => $price->version, 'strategy_id' => $price->strategyId->value, 'strategy_version' => $price->strategyVersion,
             'currency' => $price->currency, 'currency_exponent' => $price->currencyExponent, 'exponent_version' => $price->exponentVersion,
@@ -210,12 +225,12 @@ final readonly class DatabasePriceVersionStore implements PriceVersionStore, Tax
         ]);
         if ($price->terms instanceof GraduatedTerms || $price->terms instanceof VolumeTerms) {
             foreach ($price->terms->tiers as $tier) {
-                $db->table('billium_rating_price_tier')->insert(['price_version_id' => $id, 'tier_index' => $tier->index, 'lower_bound' => $tier->lower, 'upper_bound' => $tier->upper, 'unit_price' => $tier->unitPrice, 'flat_fee' => $tier->flatFee]);
+                $db->table(BilliumSchema::qualify('billium_rating_price_tier'))->insert(['price_version_id' => $id, 'tier_index' => $tier->index, 'lower_bound' => $tier->lower, 'upper_bound' => $tier->upper, 'unit_price' => $tier->unitPrice, 'flat_fee' => $tier->flatFee]);
             }
         }
         $c = $price->commitment;
         if ($c !== null) {
-            $db->table('billium_rating_commitment_term')->insert(['price_version_id' => $id, 'seller_ref' => $c->sellerRef, 'billing_account_ref' => $c->billingAccountRef, 'component_ref' => $c->componentRef, 'currency' => $c->currency, 'period_ref' => $c->periodRef, 'minimum_minor' => $c->minimumMinor, 'maximum_minor' => $c->maximumMinor, 'consumed_by_already_billed' => $c->consumedByAlreadyBilled, 'applies_at' => $c->appliesAt]);
+            $db->table(BilliumSchema::qualify('billium_rating_commitment_term'))->insert(['price_version_id' => $id, 'seller_ref' => $c->sellerRef, 'billing_account_ref' => $c->billingAccountRef, 'component_ref' => $c->componentRef, 'currency' => $c->currency, 'period_ref' => $c->periodRef, 'minimum_minor' => $c->minimumMinor, 'maximum_minor' => $c->maximumMinor, 'consumed_by_already_billed' => $c->consumedByAlreadyBilled, 'applies_at' => $c->appliesAt]);
         }
     }
 

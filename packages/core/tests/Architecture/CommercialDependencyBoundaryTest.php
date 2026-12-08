@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Billium\Core\Tests\Architecture;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Arch\MigrationTables;
 use PhpParser\Node\Expr\BinaryOp\Concat;
 use PhpParser\Node\Expr\MethodCall;
+use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\String_;
@@ -47,7 +49,8 @@ final class CommercialDependencyBoundaryTest extends TestCase
             '<?php new \\OpenMeter\\Client;',
             '<?php use Billium\\Documents as D; new D\\Contracts\\Renderer;',
             '<?php $db->table("billium_obligation")->insert(["amount" => 1]);',
-            '<?php $db->statement("UPDATE public.billium_obligation SET amount=1");',
+            '<?php $db->statement("UPDATE billing.billium_obligation SET amount=1");',
+            '<?php $db->statement(Billium\\Core\\Database\\BilliumSchema::sql("UPDATE {schema}.vendor_invoices SET amount=1"));',
             '<?php $db->table("vendor_invoices")->delete();',
             '<?php $db->statement("SELECT * FROM vendor_invoices");',
             '<?php $db->table($unverifiedTable)->insert([]);',
@@ -55,7 +58,8 @@ final class CommercialDependencyBoundaryTest extends TestCase
             self::assertNotEmpty(self::violations(source: $bad, module: 'rating', owners: $owners), $bad);
         }
         self::assertSame([], self::violations(source: '<?php use Billium\\Ledger\\Contracts\\LedgerParticipants; $db->table("billium_rating_run")->insert([]);', module: 'rating', owners: $owners));
-        self::assertSame([], self::violations(source: '<?php // UPDATE public.billium_obligation SET amount=1', module: 'rating', owners: $owners));
+        self::assertSame([], self::violations(source: '<?php use Billium\\Core\\Database\\BilliumSchema as Schema; $db->table(Schema::qualify("billium_rating_run"))->insert([]);', module: 'rating', owners: $owners));
+        self::assertSame([], self::violations(source: '<?php // UPDATE billing.billium_obligation SET amount=1', module: 'rating', owners: $owners));
         self::assertSame([], self::violations(source: '<?php throw new Exception("seller differs from authenticated caller");', module: 'rating', owners: $owners));
     }
 
@@ -83,7 +87,7 @@ final class CommercialDependencyBoundaryTest extends TestCase
             if (preg_match('/^\s*(?:SELECT|INSERT|UPDATE|DELETE|TRUNCATE|WITH)\b/i', $literal->value) !== 1) {
                 continue;
             }
-            preg_match_all('/\b(?:FROM|JOIN|UPDATE|INTO|TRUNCATE(?:\s+TABLE)?)\s+(?:public\.)?([a-z_][a-z0-9_]*)/i', $literal->value, $sql);
+            preg_match_all('/\b(?:FROM|JOIN|UPDATE|INTO|TRUNCATE(?:\s+TABLE)?)\s+(?:(?:\{schema\}|[a-z_][a-z0-9_]*)\.)?([a-z_][a-z0-9_]*)/i', $literal->value, $sql);
             foreach ($sql[1] as $table) {
                 if (! str_starts_with($table, 'billium_'.$module.'_')) {
                     $violations[] = $module.': foreign SQL table '.$table;
@@ -95,6 +99,14 @@ final class CommercialDependencyBoundaryTest extends TestCase
                 continue;
             }
             $argument = $call->getArgs()[0]->value ?? null;
+            if ($argument instanceof Concat) {
+                $argument = $argument->left;
+            }
+            if ($argument instanceof StaticCall && $argument->class instanceof Name
+                && $argument->class->toString() === BilliumSchema::class
+                && $argument->name instanceof Identifier && $argument->name->toString() === 'qualify') {
+                $argument = $argument->getArgs()[0]->value ?? null;
+            }
             $prefix = $argument instanceof Concat ? $argument->left : $argument;
             if (! $prefix instanceof String_ || ! str_starts_with($prefix->value, 'billium_'.$module.'_')) {
                 $violations[] = $module.': table access without an owned prefix';

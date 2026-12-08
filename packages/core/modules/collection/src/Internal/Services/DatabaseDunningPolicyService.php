@@ -19,6 +19,7 @@ use Billium\Collection\Enums\RecurringOwnerStatus;
 use Billium\Collection\Internal\Canonical\CanonicalJson;
 use Billium\Collection\Internal\CollectionReceipt;
 use Billium\Collection\Internal\Queries\DatabaseDunningQueries;
+use Billium\Collection\Internal\Support\CollectionRls;
 use Billium\Collection\Internal\Support\RowCast;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
@@ -28,6 +29,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runner\LockScope;
@@ -35,6 +37,7 @@ use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\UniqueConstraintViolationException;
 use LogicException;
@@ -171,7 +174,7 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
                 $this->runner->assertCurrent($context, 'collection');
                 $db = $this->databases->connection($context->connectionName());
 
-                $existing = $db->table('billium_collection_dunning_policy')
+                $existing = $db->table(BilliumSchema::qualify('billium_collection_dunning_policy'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('policy_ref', $command->policyRef)
@@ -195,7 +198,7 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
 
                 $supersedesPolicyId = null;
                 if ($command->supersedesPolicyVersion !== null) {
-                    $prior = $db->table('billium_collection_dunning_policy')
+                    $prior = $db->table(BilliumSchema::qualify('billium_collection_dunning_policy'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('policy_ref', $command->policyRef)
@@ -212,8 +215,8 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
 
                 $now = RowCast::formatUtc(new DateTimeImmutable('now', new DateTimeZone('UTC')));
                 $inserted = $db->selectOne(
-                    <<<'SQL'
-                    INSERT INTO public.billium_collection_dunning_policy (
+                    BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_collection_dunning_policy (
                         seller_ref, environment, policy_ref, policy_version,
                         allowed_channels, ordered_steps,
                         max_business_decline_attempts, max_delivery_retries,
@@ -232,7 +235,7 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
                     )
                     ON CONFLICT (seller_ref, environment, policy_ref, policy_version) DO NOTHING
                     RETURNING id
-                    SQL,
+                    SQL),
                     [
                         $caller->sellerRef,
                         $caller->environment,
@@ -255,7 +258,7 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
                 );
 
                 if (! $inserted instanceof stdClass) {
-                    $raced = $db->table('billium_collection_dunning_policy')
+                    $raced = $db->table(BilliumSchema::qualify('billium_collection_dunning_policy'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('policy_ref', $command->policyRef)
@@ -282,12 +285,12 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
         )->orThrow();
 
         $policyId = RowCast::integer($outcome->body['policyId'] ?? null, 'policyId');
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_dunning_policy')
+        $row = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_dunning_policy'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('id', $policyId)
-            ->first() ?? throw new LogicException('Registered dunning policy missing');
+            ->first()) ?? throw new LogicException('Registered dunning policy missing');
 
         return DatabaseDunningQueries::hydratePolicy($row);
     }
@@ -328,7 +331,7 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
                 $this->runner->assertCurrent($context, 'collection');
                 $db = $this->databases->connection($context->connectionName());
 
-                $latest = $db->table('billium_collection_recurring_owner')
+                $latest = $db->table(BilliumSchema::qualify('billium_collection_recurring_owner'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('component_ref', $command->componentRef)
@@ -347,7 +350,7 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
                     if ($locked !== [$latestId]) {
                         throw new LockPlanChanged('Recurring owner row disappeared before lock');
                     }
-                    $latest = $db->table('billium_collection_recurring_owner')
+                    $latest = $db->table(BilliumSchema::qualify('billium_collection_recurring_owner'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('component_ref', $command->componentRef)
@@ -355,7 +358,7 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
                         ->first();
                 }
 
-                $active = $db->table('billium_collection_recurring_owner')
+                $active = $db->table(BilliumSchema::qualify('billium_collection_recurring_owner'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('component_ref', $command->componentRef)
@@ -387,8 +390,8 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
                 $db->beginTransaction();
                 try {
                     $inserted = $db->selectOne(
-                        <<<'SQL'
-                        INSERT INTO public.billium_collection_recurring_owner (
+                        BilliumSchema::sql(<<<'SQL'
+                        INSERT INTO {schema}.billium_collection_recurring_owner (
                             seller_ref, environment, agreement_ref, component_ref,
                             owner_mode, owner_ref, owner_revision, status, retired_reason,
                             config_digest, recorded_at, updated_at
@@ -399,7 +402,7 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
                         )
                         ON CONFLICT (seller_ref, environment, component_ref) WHERE status = 'active' DO NOTHING
                         RETURNING id
-                        SQL,
+                        SQL),
                         [
                             $caller->sellerRef,
                             $caller->environment,
@@ -420,7 +423,7 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
                 }
 
                 if (! $inserted instanceof stdClass) {
-                    $racedActive = $db->table('billium_collection_recurring_owner')
+                    $racedActive = $db->table(BilliumSchema::qualify('billium_collection_recurring_owner'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('component_ref', $command->componentRef)
@@ -448,12 +451,12 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
         )->orThrow();
 
         $ownerId = RowCast::integer($outcome->body['ownerId'] ?? null, 'ownerId');
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_recurring_owner')
+        $row = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_recurring_owner'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('id', $ownerId)
-            ->first() ?? throw new LogicException('Registered recurring owner missing');
+            ->first()) ?? throw new LogicException('Registered recurring owner missing');
 
         return DatabaseDunningQueries::hydrateRecurringOwner($row);
     }
@@ -495,7 +498,7 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
                 $this->runner->assertCurrent($context, 'collection');
                 $db = $this->databases->connection($context->connectionName());
 
-                $active = $db->table('billium_collection_recurring_owner')
+                $active = $db->table(BilliumSchema::qualify('billium_collection_recurring_owner'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('component_ref', $command->componentRef)
@@ -518,7 +521,7 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
                     throw new LockPlanChanged('Recurring owner vanished before lock');
                 }
 
-                $active = $db->table('billium_collection_recurring_owner')
+                $active = $db->table(BilliumSchema::qualify('billium_collection_recurring_owner'))
                     ->where('id', $ownerId)
                     ->first() ?? throw new LockPlanChanged('Recurring owner missing after lock');
 
@@ -531,7 +534,7 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
                 }
 
                 $now = RowCast::formatUtc(new DateTimeImmutable('now', new DateTimeZone('UTC')));
-                $updated = $db->table('billium_collection_recurring_owner')
+                $updated = $db->table(BilliumSchema::qualify('billium_collection_recurring_owner'))
                     ->where('id', $ownerId)
                     ->where('owner_revision', $currentRevision)
                     ->update([
@@ -554,12 +557,12 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
         )->orThrow();
 
         $ownerId = RowCast::integer($outcome->body['ownerId'] ?? null, 'ownerId');
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_recurring_owner')
+        $row = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_recurring_owner'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('id', $ownerId)
-            ->first() ?? throw new LogicException('Retired recurring owner missing');
+            ->first()) ?? throw new LogicException('Retired recurring owner missing');
 
         return DatabaseDunningQueries::hydrateRecurringOwner($row);
     }
@@ -571,13 +574,13 @@ final readonly class DatabaseDunningPolicyService implements DunningPolicyServic
         RowCast::assertScope($caller, $scope);
         RowCast::bounded($componentRef, 'componentRef');
 
-        $active = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_recurring_owner')
+        $active = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_recurring_owner'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('component_ref', $componentRef)
             ->where('status', RecurringOwnerStatus::Active->value)
-            ->first();
+            ->first());
 
         if ($active !== null && RowCast::str($active->owner_mode, 'owner_mode') === RecurringOwnerMode::ProviderAutonomousSubscription->value) {
             throw new ProblemException(

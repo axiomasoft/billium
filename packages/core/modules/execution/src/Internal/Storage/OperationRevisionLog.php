@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Billium\Execution\Internal\Storage;
 
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Data\CapacitySnapshot;
 use Billium\Execution\Data\OperationRecord;
 use DateTimeInterface;
@@ -20,7 +21,7 @@ final readonly class OperationRevisionLog
     public function append(TransactionContext $context, OperationRecord $operation, int $revision, string $materialDigest, mixed $observed,
         CapacitySnapshot $applied, string $exposure, array $evidenceRefs, string $receiptRef, DateTimeInterface $occurredAt): void
     {
-        $this->tables->database($context)->table('billium_execution_operation_revision')->insert($this->tables->callerScope($context) + [
+        $this->tables->database($context)->table(BilliumSchema::qualify('billium_execution_operation_revision'))->insert($this->tables->callerScope($context) + [
             'operation_ref' => $operation->operationRef, 'revision' => $revision, 'material_digest' => $materialDigest,
             'requested_minor' => $operation->requested->minor, 'currency' => $operation->requested->currency->code,
             'observed' => ExecutionCodec::encode($observed), 'last_consistent_applied' => ExecutionCodec::encode($applied),

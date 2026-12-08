@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Execution\Internal\Disputes;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Data\CapacitySnapshot;
 use Billium\Execution\Data\OperationRecord;
 use Billium\Execution\Internal\Storage\ExecutionCodec;
@@ -29,7 +30,7 @@ final class ComparisonBasis
     {
         $scope = $root->binding->scope;
 
-        return $db->table('billium_execution_operation')->where(['installation_ref' => $scope->installationRef, 'seller_ref' => $scope->sellerRef,
+        return $db->table(BilliumSchema::qualify('billium_execution_operation'))->where(['installation_ref' => $scope->installationRef, 'seller_ref' => $scope->sellerRef,
             'environment' => $scope->environment, 'root_operation_ref' => $root->operationRef])->orderBy('operation_ref')
             ->get(['operation_ref', 'kind', 'revision', 'economic_digest'])->all();
     }

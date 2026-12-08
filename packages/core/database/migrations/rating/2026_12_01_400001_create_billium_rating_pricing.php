@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -13,9 +14,9 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
             -- Publication, price and tax evidence belong to rating.
-            CREATE TABLE public.billium_rating_price_publication (
+            CREATE TABLE __SCHEMA__.billium_rating_price_publication (
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
                 publication_key text COLLATE "C" NOT NULL,
@@ -28,9 +29,9 @@ return new class extends PackmanMigration
                 UNIQUE (seller_ref,environment,price_ref,version)
             );
 
-            CREATE TRIGGER billium_rating_publication_immutable BEFORE UPDATE OR DELETE ON public.billium_rating_price_publication FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_rating_publication_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_rating_price_publication FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_rating_price_version (
+            CREATE TABLE __SCHEMA__.billium_rating_price_version (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
@@ -58,16 +59,16 @@ return new class extends PackmanMigration
                 terms_digest text NOT NULL,
                 created_at timestamptz NOT NULL DEFAULT now(),
                 UNIQUE (seller_ref,environment,price_ref,version),
-                FOREIGN KEY (seller_ref,environment,publication_key) REFERENCES public.billium_rating_price_publication(seller_ref,environment,publication_key),
+                FOREIGN KEY (seller_ref,environment,publication_key) REFERENCES __SCHEMA__.billium_rating_price_publication(seller_ref,environment,publication_key),
                 CHECK ((strategy_id = 'fixed') = (fixed_amount IS NOT NULL)),
                 CHECK ((strategy_id = 'per_unit') = (per_unit_price IS NOT NULL)),
                 CHECK (increment_mode <> 'none' OR billing_increment = 1)
             );
 
-            CREATE TRIGGER billium_rating_price_immutable BEFORE UPDATE OR DELETE ON public.billium_rating_price_version FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_rating_price_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_rating_price_version FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_rating_price_tier (
-                price_version_id bigint NOT NULL REFERENCES public.billium_rating_price_version(id),
+            CREATE TABLE __SCHEMA__.billium_rating_price_tier (
+                price_version_id bigint NOT NULL REFERENCES __SCHEMA__.billium_rating_price_version(id),
                 tier_index smallint NOT NULL CHECK (tier_index >= 0),
                 lower_bound numeric(38,12) NOT NULL CHECK (lower_bound >= 0),
                 upper_bound numeric(38,12) NULL,
@@ -77,10 +78,10 @@ return new class extends PackmanMigration
                 CHECK (upper_bound IS NULL OR upper_bound > lower_bound)
             );
 
-            CREATE TRIGGER billium_rating_tier_immutable BEFORE UPDATE OR DELETE ON public.billium_rating_price_tier FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_rating_tier_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_rating_price_tier FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_rating_commitment_term (
-                price_version_id bigint PRIMARY KEY REFERENCES public.billium_rating_price_version(id),
+            CREATE TABLE __SCHEMA__.billium_rating_commitment_term (
+                price_version_id bigint PRIMARY KEY REFERENCES __SCHEMA__.billium_rating_price_version(id),
                 seller_ref text NOT NULL,
                 billing_account_ref text NOT NULL CHECK (billing_account_ref <> ''),
                 component_ref text NOT NULL CHECK (component_ref <> ''),
@@ -94,9 +95,9 @@ return new class extends PackmanMigration
                 CHECK (minimum_minor IS NULL OR maximum_minor IS NULL OR minimum_minor <= maximum_minor)
             );
 
-            CREATE TRIGGER billium_rating_commitment_immutable BEFORE UPDATE OR DELETE ON public.billium_rating_commitment_term FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_rating_commitment_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_rating_commitment_term FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE TABLE public.billium_rating_tax_snapshot (
+            CREATE TABLE __SCHEMA__.billium_rating_tax_snapshot (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 seller_ref text NOT NULL,
                 environment text NOT NULL CHECK (environment IN ('test','live')),
@@ -131,15 +132,15 @@ return new class extends PackmanMigration
                 CHECK (policy_effective_to IS NULL OR policy_effective_to >= policy_effective_from)
             );
 
-            CREATE TRIGGER billium_rating_tax_immutable BEFORE UPDATE OR DELETE ON public.billium_rating_tax_snapshot FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_rating_tax_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_rating_tax_snapshot FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE OR REPLACE FUNCTION public.billium_rating_check_price_shape() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_rating_check_price_shape() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
             DECLARE v_id bigint; v record; r record; previous_upper numeric; n integer := 0; unbounded integer := 0;
             BEGIN
                 IF TG_TABLE_NAME = 'billium_rating_price_version' THEN v_id := NEW.id;
                 ELSE v_id := NEW.price_version_id; END IF;
-                SELECT * INTO v FROM public.billium_rating_price_version WHERE id=v_id;
-                FOR r IN SELECT * FROM public.billium_rating_price_tier WHERE price_version_id=v_id ORDER BY tier_index LOOP
+                SELECT * INTO v FROM __SCHEMA__.billium_rating_price_version WHERE id=v_id;
+                FOR r IN SELECT * FROM __SCHEMA__.billium_rating_price_tier WHERE price_version_id=v_id ORDER BY tier_index LOOP
                     IF v.strategy_id NOT IN ('tiered_graduated','tiered_volume') OR r.tier_index <> n OR (n=0 AND r.lower_bound <> 0) OR (n>0 AND (previous_upper IS NULL OR r.lower_bound <> previous_upper)) THEN
                         RAISE EXCEPTION 'billium.rating.terms_invalid: invalid tiers' USING ERRCODE='23514';
                     END IF;
@@ -150,29 +151,29 @@ return new class extends PackmanMigration
                 IF v.strategy_id IN ('tiered_graduated','tiered_volume') AND (n=0 OR unbounded<>1 OR previous_upper IS NOT NULL) THEN
                     RAISE EXCEPTION 'billium.rating.terms_invalid: unbounded final tier required' USING ERRCODE='23514';
                 END IF;
-                IF v.commitment_declared <> EXISTS (SELECT 1 FROM public.billium_rating_commitment_term WHERE price_version_id=v_id) THEN
+                IF v.commitment_declared <> EXISTS (SELECT 1 FROM __SCHEMA__.billium_rating_commitment_term WHERE price_version_id=v_id) THEN
                     RAISE EXCEPTION 'billium.rating.terms_invalid: commitment mismatch' USING ERRCODE='23514';
                 END IF;
-                IF EXISTS (SELECT 1 FROM public.billium_rating_commitment_term WHERE price_version_id=v_id AND (currency<>v.currency OR seller_ref<>v.seller_ref)) THEN
+                IF EXISTS (SELECT 1 FROM __SCHEMA__.billium_rating_commitment_term WHERE price_version_id=v_id AND (currency<>v.currency OR seller_ref<>v.seller_ref)) THEN
                     RAISE EXCEPTION 'billium.rating.unsupported_combination: commitment scope' USING ERRCODE='23514';
                 END IF;
                 RETURN NULL;
             END $$;
 
-            CREATE CONSTRAINT TRIGGER billium_rating_price_shape AFTER INSERT ON public.billium_rating_price_version DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.billium_rating_check_price_shape();
+            CREATE CONSTRAINT TRIGGER billium_rating_price_shape AFTER INSERT ON __SCHEMA__.billium_rating_price_version DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_rating_check_price_shape();
 
-            CREATE CONSTRAINT TRIGGER billium_rating_tier_shape AFTER INSERT ON public.billium_rating_price_tier DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.billium_rating_check_price_shape();
+            CREATE CONSTRAINT TRIGGER billium_rating_tier_shape AFTER INSERT ON __SCHEMA__.billium_rating_price_tier DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_rating_check_price_shape();
 
-            CREATE CONSTRAINT TRIGGER billium_rating_commitment_shape AFTER INSERT ON public.billium_rating_commitment_term DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.billium_rating_check_price_shape();
-            SQL);
+            CREATE CONSTRAINT TRIGGER billium_rating_commitment_shape AFTER INSERT ON __SCHEMA__.billium_rating_commitment_term DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_rating_check_price_shape();
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_rating_price_publication');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_price_publication');
         // PostgreSQL requires UPDATE privilege for FOR UPDATE; the immutable trigger still forbids mutation.
-        RuntimeGrants::grant('UPDATE (publication_key)', 'public.billium_rating_price_publication');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_rating_price_version');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_rating_price_tier');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_rating_commitment_term');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_rating_tax_snapshot');
+        RuntimeGrants::grant('UPDATE (publication_key)', 'billium_rating_price_publication');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_price_version');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_price_tier');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_commitment_term');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_tax_snapshot');
     }
 
     public function down(): never

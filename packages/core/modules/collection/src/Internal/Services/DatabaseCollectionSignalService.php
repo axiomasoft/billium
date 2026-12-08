@@ -18,6 +18,7 @@ use Billium\Collection\Internal\Canonical\CanonicalJson;
 use Billium\Collection\Internal\CollectionReceipt;
 use Billium\Collection\Internal\Queries\DatabaseCollectionInterventionQueries;
 use Billium\Collection\Internal\Queries\DatabaseDunningQueries;
+use Billium\Collection\Internal\Support\CollectionRls;
 use Billium\Collection\Internal\Support\PanCvvGuard;
 use Billium\Collection\Internal\Support\RowCast;
 use Billium\Contracts\Enums\ProblemCode;
@@ -28,6 +29,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runner\LockScope;
@@ -89,7 +91,7 @@ final readonly class DatabaseCollectionSignalService implements CollectionSignal
                 $this->runner->assertCurrent($context, 'collection');
                 $db = $this->databases->connection($context->connectionName());
 
-                $caseRow = $db->table('billium_collection_dunning_case')
+                $caseRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('case_ref', $command->caseRef)
@@ -111,7 +113,7 @@ final readonly class DatabaseCollectionSignalService implements CollectionSignal
                     throw new LockPlanChanged('Dunning case vanished before signal evaluation lock');
                 }
 
-                $caseRow = $db->table('billium_collection_dunning_case')
+                $caseRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('id', $caseId)
                     ->first() ?? throw new LockPlanChanged('Dunning case missing after lock');
                 $case = DatabaseDunningQueries::hydrateCase($caseRow);
@@ -120,7 +122,7 @@ final readonly class DatabaseCollectionSignalService implements CollectionSignal
                     return new CollectionReceipt('collection.host_signal.evaluated', ['signalIds' => []]);
                 }
 
-                $policyRow = $db->table('billium_collection_dunning_policy')
+                $policyRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_policy'))
                     ->where('id', $case->policyId)
                     ->first() ?? throw new LogicException('Pinned dunning policy missing');
                 $policy = DatabaseDunningQueries::hydratePolicy($policyRow);
@@ -202,13 +204,13 @@ final readonly class DatabaseCollectionSignalService implements CollectionSignal
         }
 
         $ids = array_map(static fn (mixed $v): int => RowCast::integer($v, 'signalId'), $rawIds);
-        $rows = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_host_signal')
+        $rows = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $db) => $db
+            ->table(BilliumSchema::qualify('billium_collection_host_signal'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->whereIn('id', $ids)
             ->orderBy('id')
-            ->get();
+            ->get());
 
         $out = [];
         foreach ($rows as $row) {
@@ -268,7 +270,7 @@ final readonly class DatabaseCollectionSignalService implements CollectionSignal
                 $this->runner->assertCurrent($context, 'collection');
                 $db = $this->databases->connection($context->connectionName());
 
-                $caseRow = $db->table('billium_collection_dunning_case')
+                $caseRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('case_ref', $command->caseRef)
@@ -290,7 +292,7 @@ final readonly class DatabaseCollectionSignalService implements CollectionSignal
                     throw new LockPlanChanged('Dunning case vanished before outcome signal lock');
                 }
 
-                $caseRow = $db->table('billium_collection_dunning_case')
+                $caseRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('id', $caseId)
                     ->first() ?? throw new LockPlanChanged('Dunning case missing after lock');
                 $case = DatabaseDunningQueries::hydrateCase($caseRow);
@@ -328,12 +330,12 @@ final readonly class DatabaseCollectionSignalService implements CollectionSignal
         )->orThrow();
 
         $signalId = RowCast::integer($outcome->body['signalId'] ?? null, 'signalId');
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_host_signal')
+        $row = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_host_signal'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('id', $signalId)
-            ->first() ?? throw new LogicException('Recorded host signal missing');
+            ->first()) ?? throw new LogicException('Recorded host signal missing');
 
         return DatabaseCollectionInterventionQueries::hydrateSignal($row);
     }
@@ -354,35 +356,41 @@ final readonly class DatabaseCollectionSignalService implements CollectionSignal
 
         $utc = new DateTimeZone('UTC');
         $observedAt = ($asOf ?? new DateTimeImmutable('now', $utc))->setTimezone($utc);
-        $db = $this->databases->connection($this->options->connection);
 
-        $caseRow = $db->table('billium_collection_dunning_case')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('case_ref', $caseRef)
-            ->first();
+        [$caseRow, $latestStepRow, $signalRows] = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static function (Connection $db) use ($caller, $caseRef): array {
+            $cRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('case_ref', $caseRef)
+                ->first();
+            if ($cRow === null) {
+                return [null, null, []];
+            }
+            $c = DatabaseDunningQueries::hydrateCase($cRow);
+            $step = $db->table(BilliumSchema::qualify('billium_collection_step'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('dunning_case_id', $c->id)
+                ->orderByDesc('step_no')
+                ->first();
+            $sigs = $db->table(BilliumSchema::qualify('billium_collection_host_signal'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('dunning_case_id', $c->id)
+                ->orderBy('id')
+                ->get();
+
+            return [$cRow, $step, $sigs];
+        });
 
         if ($caseRow === null) {
             return CollectionHostStatusSnapshot::unknown($scope, $caseRef, $observedAt, 'case_not_found_or_unavailable');
         }
 
         $case = DatabaseDunningQueries::hydrateCase($caseRow);
-        $latestStepRow = $db->table('billium_collection_step')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('dunning_case_id', $case->id)
-            ->orderByDesc('step_no')
-            ->first();
         $latestStepStatus = $latestStepRow === null
             ? null
             : CollectionStepStatus::from(RowCast::str($latestStepRow->status, 'status'));
-
-        $signalRows = $db->table('billium_collection_host_signal')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('dunning_case_id', $case->id)
-            ->orderBy('id')
-            ->get();
 
         $signals = [];
         $graceActive = false;
@@ -477,7 +485,7 @@ final readonly class DatabaseCollectionSignalService implements CollectionSignal
             'effectiveAt' => RowCast::formatUtc($effectiveAt),
         ]);
 
-        $existing = $db->table('billium_collection_host_signal')
+        $existing = $db->table(BilliumSchema::qualify('billium_collection_host_signal'))
             ->where('dunning_case_id', $dunningCaseId)
             ->where('signal_kind', $kind->value)
             ->where('signal_dedupe_key', $dedupeKey)
@@ -488,8 +496,8 @@ final readonly class DatabaseCollectionSignalService implements CollectionSignal
         }
 
         $inserted = $db->selectOne(
-            <<<'SQL'
-            INSERT INTO public.billium_collection_host_signal (
+            BilliumSchema::sql(<<<'SQL'
+            INSERT INTO {schema}.billium_collection_host_signal (
                 seller_ref, environment, signal_ref,
                 dunning_case_id, case_ref, billing_account_ref, obligation_ref, component_ref,
                 signal_kind, signal_dedupe_key, case_revision, policy_ref, policy_version,
@@ -502,7 +510,7 @@ final readonly class DatabaseCollectionSignalService implements CollectionSignal
             )
             ON CONFLICT (dunning_case_id, signal_kind, signal_dedupe_key) DO NOTHING
             RETURNING id
-            SQL,
+            SQL),
             [
                 $sellerRef,
                 $environment,
@@ -528,7 +536,7 @@ final readonly class DatabaseCollectionSignalService implements CollectionSignal
             return RowCast::integer($inserted->id, 'id');
         }
 
-        $raced = $db->table('billium_collection_host_signal')
+        $raced = $db->table(BilliumSchema::qualify('billium_collection_host_signal'))
             ->where('dunning_case_id', $dunningCaseId)
             ->where('signal_kind', $kind->value)
             ->where('signal_dedupe_key', $dedupeKey)

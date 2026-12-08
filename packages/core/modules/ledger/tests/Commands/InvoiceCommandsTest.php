@@ -8,6 +8,7 @@ use Billium\Contracts\Data\Currency;
 use Billium\Contracts\Data\Money;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\TestEnvironment;
 use Billium\Ledger\Data\Allocations\Allocate;
 use Billium\Ledger\Data\Invoices\CreateInvoice;
@@ -392,9 +393,9 @@ final class InvoiceCommandsTest extends LedgerTestCase
         }
         // Every invoice routine is callable by the runtime role only through EXECUTE, and the replay helper is not.
         foreach (['billium_create_invoice', 'billium_update_invoice_metadata', 'billium_issue_invoice', 'billium_close_invoice', 'billium_mark_invoice_uncollectible'] as $name) {
-            self::assertSame(1, $this->rows('pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace', "n.nspname='public' AND p.proname='{$name}' AND p.prosecdef AND has_function_privilege('billium_runtime', p.oid, 'EXECUTE') AND NOT has_function_privilege('public', p.oid, 'EXECUTE')"), $name);
+            self::assertSame(1, $this->rows('pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace', "n.nspname='".BilliumSchema::current()."' AND p.proname='{$name}' AND p.prosecdef AND has_function_privilege('billium_runtime', p.oid, 'EXECUTE') AND NOT has_function_privilege('public', p.oid, 'EXECUTE')"), $name);
         }
-        self::assertSame(0, $this->rows('pg_proc', "proname='billium_invoice_replay' AND has_function_privilege('billium_runtime', oid, 'EXECUTE')"));
+        self::assertSame(0, $this->rows('pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace', "n.nspname='".BilliumSchema::current()."' AND p.proname='billium_invoice_replay' AND has_function_privilege('billium_runtime', p.oid, 'EXECUTE')"));
     }
 
     public function test_caller_scope_and_unknown_invoice_are_refused_without_a_receipt(): void

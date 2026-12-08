@@ -11,6 +11,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\OperationSpec;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\Documents\Support\DocumentsTestCase;
@@ -340,7 +341,7 @@ final class DocumentCorrectionTest extends DocumentsTestCase
         $corrRowId = (int) $this->value("SELECT id FROM billium_document_correction WHERE correction_ref='corr-cn-2'");
         try {
             $ownerPdo->exec(sprintf(
-                "INSERT INTO public.billium_document_credit_note_line (seller_ref, environment, credit_note_id, original_legal_document_id, original_invoice_line_id, original_obligation_ref, original_component_ref, original_tax_snapshot_ref, original_rounding_policy_version, credited_quantity, net_minor, tax_minor, gross_minor, currency, cumulative_net_minor, cumulative_tax_minor, cumulative_gross_minor, original_basis_net_minor, original_basis_tax_minor, original_basis_gross_minor, created_at) VALUES ('seller-a','test',%d,%d,'line-1','ob-b1','comp-a','tsnap-bundle','half_up/1','1',1,0,1,'EUR',1002,190,1192,1001,190,1191,now())",
+                'INSERT INTO '.BilliumSchema::current().".billium_document_credit_note_line (seller_ref, environment, credit_note_id, original_legal_document_id, original_invoice_line_id, original_obligation_ref, original_component_ref, original_tax_snapshot_ref, original_rounding_policy_version, credited_quantity, net_minor, tax_minor, gross_minor, currency, cumulative_net_minor, cumulative_tax_minor, cumulative_gross_minor, original_basis_net_minor, original_basis_tax_minor, original_basis_gross_minor, created_at) VALUES ('seller-a','test',%d,%d,'line-1','ob-b1','comp-a','tsnap-bundle','half_up/1','1',1,0,1,'EUR',1002,190,1192,1001,190,1191,now())",
                 $corrRowId,
                 $origViewBefore->id,
             ));

@@ -7,6 +7,7 @@ namespace Billium\Ledger\Internal\Queries;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Ledger\Data\Views\LedgerView as View;
 use Billium\Ledger\Internal\Observation\ParkedDrainer;
 use Billium\Platform\Contracts\Feed\FeedRecoveryQueries;
@@ -24,7 +25,7 @@ final readonly class LedgerReader
 
     public function scoped(string $table): Builder
     {
-        return $this->db->table($table)->where('installation_ref', $this->caller->installationRef)
+        return $this->db->table(BilliumSchema::qualify($table))->where('installation_ref', $this->caller->installationRef)
             ->where('seller_ref', $this->caller->sellerRef)->where('environment', $this->caller->environment);
     }
 
@@ -131,10 +132,14 @@ final readonly class LedgerReader
         $observedIds = $this->db->query()->selectRaw('?::bigint AS id', [$observed->id])->unionAll(
             $this->scoped('billium_observed_payment')->select('id')->where('source_authority', $observed->source_authority)
                 ->where('kind', 'refund')->where('original_ref', $ref));
-        $discrepancies = $this->scoped('billium_ledger_discrepancy')->whereIn('observed_payment_id', $observedIds)
+        $discrepancies = $this->db->table(BilliumSchema::qualify('billium_ledger_discrepancy').' as d')
+            ->where('d.installation_ref', $this->caller->installationRef)
+            ->where('d.seller_ref', $this->caller->sellerRef)
+            ->where('d.environment', $this->caller->environment)
+            ->whereIn('d.observed_payment_id', $observedIds)
             ->whereNotExists(function (Builder $q): void {
-                $q->selectRaw('1')->from('billium_discrepancy_event as e')->whereColumn('e.discrepancy_id', 'billium_ledger_discrepancy.id')->where('e.kind', 'resolved');
-            })->orderBy('id')->get();
+                $q->selectRaw('1')->from(BilliumSchema::qualify('billium_discrepancy_event').' as e')->whereColumn('e.discrepancy_id', 'd.id')->where('e.kind', 'resolved');
+            })->orderBy('d.id')->get();
         $reasons = [];
         $refs = [];
         $held = ($payment->financial_hold ?? false) === true;

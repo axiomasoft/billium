@@ -11,6 +11,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\StoredOutcome;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Documents\Contracts\DocumentProfileRegistry;
@@ -93,7 +94,7 @@ final readonly class DatabaseLegalDocumentIssuer implements LegalDocumentIssuer
                 $this->runner->assertCurrent($context, 'documents');
                 $db = $this->databases->connection($context->connectionName());
 
-                $finRow = $db->table('billium_document_finalization')
+                $finRow = $db->table(BilliumSchema::qualify('billium_document_finalization'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('finalization_ref', $command->finalizationRef)
@@ -118,7 +119,7 @@ final readonly class DatabaseLegalDocumentIssuer implements LegalDocumentIssuer
                 );
                 $this->preconditions->assertRequiredBuyerFields($profile, $finalization->buyerSnapshot);
 
-                $series = $db->table('billium_document_series')
+                $series = $db->table(BilliumSchema::qualify('billium_document_series'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('series_ref', $command->seriesRef)
@@ -148,7 +149,7 @@ final readonly class DatabaseLegalDocumentIssuer implements LegalDocumentIssuer
                 $this->preconditions->assertLockedInvoiceMatchesFinalization($lockedInvoice, $ledgerReceipt->body(), $finalization, $legalDocumentRef);
 
                 // Step 3: if another concurrent worker already committed this exact legal basis, replay cleanly without touching series.
-                $existingLegal = $db->table('billium_document_legal')
+                $existingLegal = $db->table(BilliumSchema::qualify('billium_document_legal'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('document_type', DocumentType::Invoice->value)
@@ -244,7 +245,7 @@ final readonly class DatabaseLegalDocumentIssuer implements LegalDocumentIssuer
                 $db = $this->databases->connection($context->connectionName());
                 $now = new DateTimeImmutable('now', new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z');
 
-                $row = $db->table('billium_document_legal')
+                $row = $db->table(BilliumSchema::qualify('billium_document_legal'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('legal_document_ref', $command->legalDocumentRef)
@@ -259,7 +260,7 @@ final readonly class DatabaseLegalDocumentIssuer implements LegalDocumentIssuer
                     return new DocumentReceipt('documents.legal_document.voided', $this->preconditions->viewToReceiptBody(self::hydrate($row)));
                 }
 
-                $affected = $db->table('billium_document_legal')
+                $affected = $db->table(BilliumSchema::qualify('billium_document_legal'))
                     ->where('id', RowCast::integer($row->id, 'id'))
                     ->where('status', LegalDocumentStatus::Issued->value)
                     ->update([
@@ -272,7 +273,7 @@ final readonly class DatabaseLegalDocumentIssuer implements LegalDocumentIssuer
                     throw new ProblemException(ProblemCode::InvoiceTransitionInvalid, 'billium.documents.void_transition_conflict');
                 }
 
-                $db->table('billium_document_number_journal')->insert([
+                $db->table(BilliumSchema::qualify('billium_document_number_journal'))->insert([
                     'seller_ref' => $caller->sellerRef,
                     'environment' => $caller->environment,
                     'series_ref' => RowCast::str($row->series_ref, 'series_ref'),
@@ -285,7 +286,7 @@ final readonly class DatabaseLegalDocumentIssuer implements LegalDocumentIssuer
                     'occurred_at' => $now,
                 ]);
 
-                $updated = $db->table('billium_document_legal')->where('id', RowCast::integer($row->id, 'id'))->first();
+                $updated = $db->table(BilliumSchema::qualify('billium_document_legal'))->where('id', RowCast::integer($row->id, 'id'))->first();
                 if ($updated === null) {
                     throw new LogicException('Voided legal document disappeared');
                 }
@@ -320,7 +321,7 @@ final readonly class DatabaseLegalDocumentIssuer implements LegalDocumentIssuer
                 $this->runner->assertCurrent($context, 'documents');
                 $db = $this->databases->connection($context->connectionName());
 
-                $row = $db->table('billium_document_legal')
+                $row = $db->table(BilliumSchema::qualify('billium_document_legal'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('legal_document_ref', $command->legalDocumentRef)
@@ -335,11 +336,11 @@ final readonly class DatabaseLegalDocumentIssuer implements LegalDocumentIssuer
                     $command->displayMetadata,
                 );
 
-                $db->table('billium_document_legal')
+                $db->table(BilliumSchema::qualify('billium_document_legal'))
                     ->where('id', RowCast::integer($row->id, 'id'))
                     ->update(['display_metadata' => CanonicalJson::encodeObject($merged)]);
 
-                $updated = $db->table('billium_document_legal')->where('id', RowCast::integer($row->id, 'id'))->first();
+                $updated = $db->table(BilliumSchema::qualify('billium_document_legal'))->where('id', RowCast::integer($row->id, 'id'))->first();
                 if ($updated === null) {
                     throw new LogicException('Updated legal document disappeared');
                 }

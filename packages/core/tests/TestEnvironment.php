@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Core\Tests;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Internal\Modules\ModuleCatalog;
 use Billium\Core\Tests\Arch\MigrationTables;
 use Closure;
@@ -48,51 +49,51 @@ final class TestEnvironment
     private const string SUITE_LEASE_ENV = 'BILLIUM_TEST_SUITE_LEASE';
 
     private const string COLLECTION_WORK_ROUTINES = <<<'SQL'
-        public.billium_lock_collection_dunning_case(bigint[],text,text,boolean),
-        public.billium_collection_select_work(text,text,text,text,text,boolean,bigint,integer)
+        {schema}.billium_lock_collection_dunning_case(bigint[],text,text,boolean),
+        {schema}.billium_collection_select_work(text,text,text,text,text,boolean,bigint,integer)
         SQL;
 
     // These two forward-only P5 routines are created with a new identity when ledger tables are rebuilt.
     private const string LEDGER_REBUILD_ROUTINES = <<<'SQL'
-        public.billium_claim_observation_owner(text,text,text,text,text,text,text,text,jsonb),
-        public.billium_prove_observation_revision(text,text,text,text,text,text,text,text,jsonb,text)
+        {schema}.billium_claim_observation_owner(text,text,text,text,text,text,text,text,jsonb),
+        {schema}.billium_prove_observation_revision(text,text,text,text,text,text,text,text,jsonb,text)
         SQL;
 
     // P5 routines created with plain CREATE FUNCTION and all collection routines.
     private const string FRESH_REBUILD_ROUTINES = <<<'SQL'
-        public.billium_qualified_retirement_guard(),
-        public.billium_idempotency_scope_immutable(),
-        public.billium_idempotency_input_digest_immutable(),
-        public.billium_receipt_original_execution_binding_immutable(),
-        public.billium_execution_immutable(),
-        public.billium_execution_reservation_guard(),
-        public.billium_execution_merchant_policy_guard(),
-        public.billium_execution_operation_binding_guard(),
-        public.billium_execution_credential_identity_guard(),
-        public.billium_execution_attempt_identity_guard(),
-        public.billium_execution_capability_identity_guard(),
-        public.billium_execution_emission_root_guard(),
-        public.billium_execution_emission_complete_guard(),
-        public.billium_execution_reservation_proof_guard(),
-        public.billium_execution_root_identity_guard(),
-        public.billium_execution_business_identity_digest(text,text,text,text,text),
-        public.billium_execution_provider_identity_key(text,text,text,text,text),
-        public.billium_execution_accept_provider_fact(jsonb,jsonb),
-        public.billium_execution_reservation_actual_guard(),
-        public.billium_execution_child_operation_guard(),
-        public.billium_execution_authorization_release_guard(),
-        public.billium_fiscal_append_only(),
-        public.billium_fiscal_intent_guard(),
-        public.billium_collection_consent_guard_check(),
-        public.billium_collection_customer_action_guard(),
-        public.billium_collection_recurring_owner_guard(),
-        public.billium_collection_dunning_case_guard(),
-        public.billium_collection_step_guard(),
-        public.billium_collection_notification_guard(),
-        public.billium_import_batch_guard(),
-        public.billium_import_record_guard(),
-        public.billium_import_mapping_insert_guard(),
-        public.billium_import_mapping_guard()
+        {schema}.billium_qualified_retirement_guard(),
+        {schema}.billium_idempotency_scope_immutable(),
+        {schema}.billium_idempotency_input_digest_immutable(),
+        {schema}.billium_receipt_original_execution_binding_immutable(),
+        {schema}.billium_execution_immutable(),
+        {schema}.billium_execution_reservation_guard(),
+        {schema}.billium_execution_merchant_policy_guard(),
+        {schema}.billium_execution_operation_binding_guard(),
+        {schema}.billium_execution_credential_identity_guard(),
+        {schema}.billium_execution_attempt_identity_guard(),
+        {schema}.billium_execution_capability_identity_guard(),
+        {schema}.billium_execution_emission_root_guard(),
+        {schema}.billium_execution_emission_complete_guard(),
+        {schema}.billium_execution_reservation_proof_guard(),
+        {schema}.billium_execution_root_identity_guard(),
+        {schema}.billium_execution_business_identity_digest(text,text,text,text,text),
+        {schema}.billium_execution_provider_identity_key(text,text,text,text,text),
+        {schema}.billium_execution_accept_provider_fact(jsonb,jsonb),
+        {schema}.billium_execution_reservation_actual_guard(),
+        {schema}.billium_execution_child_operation_guard(),
+        {schema}.billium_execution_authorization_release_guard(),
+        {schema}.billium_fiscal_append_only(),
+        {schema}.billium_fiscal_intent_guard(),
+        {schema}.billium_collection_consent_guard_check(),
+        {schema}.billium_collection_customer_action_guard(),
+        {schema}.billium_collection_recurring_owner_guard(),
+        {schema}.billium_collection_dunning_case_guard(),
+        {schema}.billium_collection_step_guard(),
+        {schema}.billium_collection_notification_guard(),
+        {schema}.billium_import_batch_guard(),
+        {schema}.billium_import_record_guard(),
+        {schema}.billium_import_mapping_insert_guard(),
+        {schema}.billium_import_mapping_guard()
         SQL.', '.self::COLLECTION_WORK_ROUTINES;
 
     public static function prepareFreshRebuild(Application $app): void
@@ -106,26 +107,30 @@ final class TestEnvironment
             $pending = false;
             $owner = $app->make(DatabaseManager::class)->connection('billium_owner');
             self::assertRebuildOwner($owner);
+            $schema = BilliumSchema::current();
             if ($owner->scalar(<<<'SQL'
                 SELECT (to_regclass('public.migrations') IS NOT NULL AND EXISTS (SELECT FROM public.migrations)) OR EXISTS (
-                    SELECT FROM pg_tables WHERE schemaname='public' AND tablename <> 'migrations')
-                SQL) !== false) {
+                    SELECT FROM pg_tables WHERE schemaname IN ('public', ?) AND tablename <> 'migrations')
+                SQL, [$schema]) !== false) {
                 throw new RuntimeException('Fresh rebuild requires an empty migration repository after the table wipe');
             }
-            $owner->unprepared('DROP FUNCTION IF EXISTS '.self::LEDGER_REBUILD_ROUTINES.', '.self::FRESH_REBUILD_ROUTINES.' RESTRICT');
+            $owner->unprepared('DROP FUNCTION IF EXISTS '.BilliumSchema::sql(self::LEDGER_REBUILD_ROUTINES.', '.self::FRESH_REBUILD_ROUTINES, $schema).' RESTRICT');
         });
     }
 
     public static function prepareLedgerRebuild(Connection $owner): void
     {
         self::assertRebuildOwner($owner);
+        $schema = BilliumSchema::current();
+        $ownerBinding = BilliumSchema::qualify('billium_observation_owner_binding', $schema);
+        $revisionProof = BilliumSchema::qualify('billium_observed_revision_owner_proof', $schema);
         if ($owner->scalar(<<<'SQL'
-            SELECT to_regclass('public.billium_observation_owner_binding') IS NOT NULL
-                OR to_regclass('public.billium_observed_revision_owner_proof') IS NOT NULL
-            SQL) !== false) {
+            SELECT to_regclass(?) IS NOT NULL
+                OR to_regclass(?) IS NOT NULL
+            SQL, [$ownerBinding, $revisionProof]) !== false) {
             throw new RuntimeException('Ledger rebuild requires the owner and revision proof tables to have been dropped');
         }
-        $owner->unprepared('DROP FUNCTION IF EXISTS '.self::LEDGER_REBUILD_ROUTINES.' RESTRICT');
+        $owner->unprepared('DROP FUNCTION IF EXISTS '.BilliumSchema::sql(self::LEDGER_REBUILD_ROUTINES, $schema).' RESTRICT');
     }
 
     private static function assertRebuildOwner(Connection $owner): void
@@ -178,15 +183,16 @@ final class TestEnvironment
                 return;
             }
 
+            $schema = BilliumSchema::current();
             $owner = $app->make(DatabaseManager::class)->connection($event->migration->getConnection());
             if ($owner->getName() !== 'billium_owner'
-                || $owner->scalar("SELECT to_regclass('public.billium_collection_work') IS NULL") !== true) {
+                || $owner->scalar('SELECT to_regclass(?) IS NULL', [BilliumSchema::qualify('billium_collection_work', $schema)]) !== true) {
                 return;
             }
 
             self::assertDestructiveResetAllowed();
             self::assertRebuildOwner($owner);
-            $owner->unprepared('DROP FUNCTION IF EXISTS '.self::COLLECTION_WORK_ROUTINES.' RESTRICT');
+            $owner->unprepared('DROP FUNCTION IF EXISTS '.BilliumSchema::sql(self::COLLECTION_WORK_ROUTINES, $schema).' RESTRICT');
         });
     }
 
@@ -224,7 +230,7 @@ final class TestEnvironment
     }
 
     /** Creates an empty owner/runtime database for a proof that requires physically absent module tables. */
-    public static function openProfileDatabase(): Closure
+    public static function openProfileDatabase(?string $bootstrapSchema = null): Closure
     {
         self::isolateParallelDatabase();
         if (self::$profileDatabase !== null) {
@@ -257,7 +263,7 @@ final class TestEnvironment
             self::$suiteLease = $owner;
             self::$suiteLeaseToken = null;
             // Match the shared stand's role bootstrap before running the selected module migrations.
-            self::bootstrapRuntimeAccess($owner, $name);
+            self::bootstrapRuntimeAccess($owner, $name, $bootstrapSchema);
             self::assertRuntimeSafe(self::pdo());
         } catch (Throwable $error) {
             $close();
@@ -298,15 +304,21 @@ final class TestEnvironment
     }
 
     /** The compose stand's init script, applied to a database this suite creates itself. Idempotent. */
-    private static function bootstrapRuntimeAccess(PDO $owner, string $database): void
+    private static function bootstrapRuntimeAccess(PDO $owner, string $database, ?string $schema = null): void
     {
         $runtime = self::identifier(self::required('DB_USERNAME'));
+        $schema ??= BilliumSchema::current();
+        $quotedSchema = self::identifier($schema);
         $owner->exec('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
         $owner->exec('REVOKE TEMPORARY ON DATABASE '.self::identifier($database).' FROM PUBLIC');
         $owner->exec('GRANT CONNECT ON DATABASE '.self::identifier($database).' TO '.$runtime);
-        $owner->exec('GRANT USAGE ON SCHEMA public TO '.$runtime);
-        $owner->exec('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO '.$runtime);
-        $owner->exec('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC');
+        if ($schema !== BilliumSchema::DEFAULT_NAME) {
+            $owner->exec('CREATE SCHEMA IF NOT EXISTS '.$quotedSchema);
+            $owner->exec('REVOKE CREATE ON SCHEMA '.$quotedSchema.' FROM PUBLIC');
+        }
+        $owner->exec('GRANT USAGE ON SCHEMA '.$quotedSchema.' TO '.$runtime);
+        $owner->exec('ALTER DEFAULT PRIVILEGES IN SCHEMA '.$quotedSchema.' GRANT SELECT ON TABLES TO '.$runtime);
+        $owner->exec('ALTER DEFAULT PRIVILEGES IN SCHEMA '.$quotedSchema.' REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC');
     }
 
     private static function identifier(string $name): string
@@ -317,6 +329,8 @@ final class TestEnvironment
     /** @return array<string, mixed> */
     public static function connection(bool $owner = false): array
     {
+        $schema = BilliumSchema::current();
+
         return [
             'driver' => 'pgsql',
             'host' => self::required('DB_HOST'),
@@ -326,7 +340,7 @@ final class TestEnvironment
             'password' => self::required($owner ? 'DB_OWNER_PASSWORD' : 'DB_PASSWORD'),
             'charset' => 'utf8',
             'prefix' => '',
-            'search_path' => 'public',
+            'search_path' => $schema === BilliumSchema::DEFAULT_NAME ? $schema : $schema.', public',
             'sslmode' => 'prefer',
             // One round trip per query (PQexecParams) instead of a separate prepare; see docs/operations/deployment.md.
             'options' => [Pgsql::ATTR_DISABLE_PREPARES => true],
@@ -465,25 +479,28 @@ final class TestEnvironment
     /** @param list<string>|null $protectedTables */
     public static function assertRuntimeSafe(PDO $runtime, ?array $protectedTables = null): void
     {
-        $unsafe = $runtime->query(<<<'SQL'
+        $schema = BilliumSchema::current();
+        $unsafeStmt = $runtime->prepare(<<<'SQL'
             SELECT EXISTS (
                 SELECT 1 FROM pg_roles r
                 WHERE pg_has_role(current_user, r.oid, 'MEMBER')
                   AND (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls
                        OR r.rolname = 'pg_write_all_data')
             ) OR EXISTS (
-                SELECT 1 FROM pg_namespace n WHERE n.nspname = 'public'
+                SELECT 1 FROM pg_namespace n WHERE n.nspname = ?
                   AND pg_has_role(current_user, n.nspowner, 'MEMBER')
             ) OR EXISTS (
                 SELECT 1 FROM pg_database d WHERE d.datname = current_database()
                   AND pg_has_role(current_user, d.datdba, 'MEMBER')
             ) OR EXISTS (
                 SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                WHERE n.nspname = 'public' AND pg_has_role(current_user, c.relowner, 'MEMBER')
-            ) OR has_schema_privilege(current_user, 'public', 'CREATE')
+                WHERE n.nspname = ? AND pg_has_role(current_user, c.relowner, 'MEMBER')
+            ) OR has_schema_privilege(current_user, ?, 'CREATE')
               OR has_database_privilege(current_user, current_database(), 'CREATE')
               OR has_database_privilege(current_user, current_database(), 'TEMP')
-            SQL)->fetchColumn();
+            SQL);
+        $unsafeStmt->execute([$schema, $schema, $schema]);
+        $unsafe = $unsafeStmt->fetchColumn();
         if ($unsafe) {
             throw new RuntimeException('Runtime must not own schema/objects, inherit owner powers or create objects');
         }
@@ -495,15 +512,18 @@ final class TestEnvironment
         $probe = $runtime->prepare(<<<'SQL'
             SELECT c.relname
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname = 'public' AND c.relname = ANY(CAST(:tables AS text[]))
+            WHERE n.nspname = ? AND c.relname = ANY(CAST(? AS text[]))
               AND (has_table_privilege(current_user, c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
                    OR has_any_column_privilege(current_user, c.oid, 'INSERT,UPDATE,REFERENCES'))
             ORDER BY c.relname LIMIT 1
             SQL);
-        $probe->execute(['tables' => '{'.implode(',', array_map(
-            static fn (string $table): string => '"'.str_replace(['\\', '"'], ['\\\\', '\\"'], $table).'"',
-            $protectedTables,
-        )).'}']);
+        $probe->execute([
+            $schema,
+            '{'.implode(',', array_map(
+                static fn (string $table): string => '"'.str_replace(['\\', '"'], ['\\\\', '\\"'], $table).'"',
+                $protectedTables,
+            )).'}',
+        ]);
         $table = $probe->fetchColumn();
         if ($table !== false) {
             throw new RuntimeException("Runtime has direct DML grants on protected ledger table {$table}");
@@ -637,22 +657,24 @@ final class TestEnvironment
 
     public static function truncateBilliumTables(PDO $pdo): void
     {
-        $rows = $pdo->query(<<<'SQL'
+        $statement = $pdo->prepare(<<<'SQL'
             SELECT format('%I.%I', schemaname, tablename)
             FROM pg_tables
-            WHERE schemaname = 'public'
+            WHERE schemaname = ?
               AND starts_with(tablename, 'billium_')
               AND tablename <> 'billium_event_contract'
             ORDER BY 1
             SQL);
-        if ($rows === false) {
-            throw new RuntimeException('Unable to list billium tables for truncate');
-        }
-        $tables = $rows->fetchAll(PDO::FETCH_COLUMN);
+        $statement->execute([BilliumSchema::current()]);
+        $tables = $statement->fetchAll(PDO::FETCH_COLUMN);
         if ($tables === []) {
             return;
         }
         $pdo->exec('TRUNCATE '.implode(', ', $tables).' RESTART IDENTITY CASCADE');
+        if (array_any($tables, static fn (string $table): bool => str_ends_with($table, '.billium_outbox_watermark'))) {
+            $watermark = BilliumSchema::quoteQualified('billium_outbox_watermark');
+            $pdo->exec("INSERT INTO {$watermark} (id, scope) VALUES (1, 'installation')");
+        }
     }
 
     private static function ensureWorkerDatabase(string $name): void
@@ -738,12 +760,18 @@ final class TestEnvironment
         $runtime = self::quoteIdent(self::required('DB_USERNAME'));
         $owner = self::ownerPdoTo($database);
         $quoted = self::quoteIdent($database);
+        $schema = BilliumSchema::current();
+        $quotedSchema = self::quoteIdent($schema);
         $owner->exec('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
         $owner->exec('REVOKE TEMPORARY ON DATABASE '.$quoted.' FROM PUBLIC');
         $owner->exec('GRANT CONNECT ON DATABASE '.$quoted.' TO '.$runtime);
-        $owner->exec('GRANT USAGE ON SCHEMA public TO '.$runtime);
-        $owner->exec('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO '.$runtime);
-        $owner->exec('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC');
+        if ($schema !== BilliumSchema::DEFAULT_NAME) {
+            $owner->exec('CREATE SCHEMA IF NOT EXISTS '.$quotedSchema);
+            $owner->exec('REVOKE CREATE ON SCHEMA '.$quotedSchema.' FROM PUBLIC');
+        }
+        $owner->exec('GRANT USAGE ON SCHEMA '.$quotedSchema.' TO '.$runtime);
+        $owner->exec('ALTER DEFAULT PRIVILEGES IN SCHEMA '.$quotedSchema.' GRANT SELECT ON TABLES TO '.$runtime);
+        $owner->exec('ALTER DEFAULT PRIVILEGES IN SCHEMA '.$quotedSchema.' REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC');
     }
 
     /** @param list<string> $setIds */

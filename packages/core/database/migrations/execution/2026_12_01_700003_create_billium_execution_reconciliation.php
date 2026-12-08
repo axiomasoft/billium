@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -13,10 +14,10 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
-            CREATE TABLE public.billium_execution_recon_binding (
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
+            CREATE TABLE __SCHEMA__.billium_execution_recon_binding (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                run_id bigint NOT NULL UNIQUE REFERENCES public.billium_execution_reconciliation_run(id),
+                run_id bigint NOT NULL UNIQUE REFERENCES __SCHEMA__.billium_execution_reconciliation_run(id),
                 owner_namespace text NOT NULL CHECK (length(owner_namespace) BETWEEN 1 AND 200),
                 source_authority text NOT NULL CHECK (source_authority IN ('remote-billium','standalone-billium')),
                 revision_ref text NOT NULL CHECK (length(revision_ref) BETWEEN 1 AND 200),
@@ -29,14 +30,14 @@ return new class extends PackmanMigration
                 CHECK ((workflow='targeted') = (attempt_ref IS NOT NULL))
             );
 
-            CREATE INDEX billium_execution_recon_binding_history ON public.billium_execution_recon_binding
+            CREATE INDEX billium_execution_recon_binding_history ON __SCHEMA__.billium_execution_recon_binding
                 (owner_namespace,source_authority,revision_ref,credential_version_ref,currency,workflow,through_at);
 
-            CREATE TRIGGER billium_execution_recon_binding_immutable BEFORE UPDATE OR DELETE ON public.billium_execution_recon_binding FOR EACH ROW EXECUTE FUNCTION public.billium_execution_immutable();
+            CREATE TRIGGER billium_execution_recon_binding_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_execution_recon_binding FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_execution_immutable();
 
-            CREATE TABLE public.billium_execution_recon_page (
+            CREATE TABLE __SCHEMA__.billium_execution_recon_page (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                run_id bigint NOT NULL REFERENCES public.billium_execution_recon_binding(run_id),
+                run_id bigint NOT NULL REFERENCES __SCHEMA__.billium_execution_recon_binding(run_id),
                 page_no integer NOT NULL CHECK (page_no>0),
                 cursor_in text CHECK (length(cursor_in) BETWEEN 1 AND 200),
                 cursor_out text CHECK (length(cursor_out) BETWEEN 1 AND 200),
@@ -50,9 +51,9 @@ return new class extends PackmanMigration
                 UNIQUE(run_id,page_no), UNIQUE NULLS NOT DISTINCT(run_id,cursor_in)
             );
 
-            CREATE TRIGGER billium_execution_recon_page_immutable BEFORE UPDATE OR DELETE ON public.billium_execution_recon_page FOR EACH ROW EXECUTE FUNCTION public.billium_execution_immutable();
+            CREATE TRIGGER billium_execution_recon_page_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_execution_recon_page FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_execution_immutable();
 
-            CREATE TABLE public.billium_execution_recon_item (
+            CREATE TABLE __SCHEMA__.billium_execution_recon_item (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 run_id bigint NOT NULL,
                 page_no integer NOT NULL,
@@ -70,21 +71,21 @@ return new class extends PackmanMigration
                 disposition text NOT NULL CHECK (length(disposition) BETWEEN 1 AND 200),
                 review_ref text CHECK (length(review_ref) BETWEEN 1 AND 200),
                 UNIQUE(run_id,page_no,item_no),
-                FOREIGN KEY (run_id,page_no) REFERENCES public.billium_execution_recon_page(run_id,page_no) DEFERRABLE INITIALLY DEFERRED,
+                FOREIGN KEY (run_id,page_no) REFERENCES __SCHEMA__.billium_execution_recon_page(run_id,page_no) DEFERRABLE INITIALLY DEFERRED,
                 CONSTRAINT ex_recon_item_basis_status
                     CHECK ((jsonb_typeof(comparison_basis->'status')='string' AND length(comparison_basis->>'status') BETWEEN 1 AND 200) IS TRUE)
             );
 
-            CREATE TRIGGER billium_execution_recon_item_immutable BEFORE UPDATE OR DELETE ON public.billium_execution_recon_item FOR EACH ROW EXECUTE FUNCTION public.billium_execution_immutable();
+            CREATE TRIGGER billium_execution_recon_item_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_execution_recon_item FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_execution_immutable();
 
             -- Manual repair (late refund adjudication, linked correction approval) finds the inventory item of a review
             -- inside its financial transaction. Items are retained from every reconciliation run and only discrepancies
             -- carry a review, so a partial index stays small and the lookup does not scan all retained items.
             CREATE INDEX billium_execution_recon_item_review_idx
-                ON public.billium_execution_recon_item (review_ref)
+                ON __SCHEMA__.billium_execution_recon_item (review_ref)
                 WHERE review_ref IS NOT NULL;
 
-            CREATE TABLE public.billium_execution_recon_review (
+            CREATE TABLE __SCHEMA__.billium_execution_recon_review (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 installation_ref text NOT NULL CHECK (length(installation_ref) BETWEEN 1 AND 200),
                 seller_ref text NOT NULL CHECK (length(seller_ref) BETWEEN 1 AND 200),
@@ -118,15 +119,15 @@ return new class extends PackmanMigration
                     OR (jsonb_typeof(observed->'lookupState')='string' AND length(observed->>'lookupState') BETWEEN 1 AND 200)) IS TRUE)
             );
 
-            CREATE INDEX billium_execution_recon_review_history ON public.billium_execution_recon_review (installation_ref,seller_ref,environment,owner_namespace,source_authority,case_ref,id DESC);
+            CREATE INDEX billium_execution_recon_review_history ON __SCHEMA__.billium_execution_recon_review (installation_ref,seller_ref,environment,owner_namespace,source_authority,case_ref,id DESC);
 
-            CREATE INDEX billium_execution_recon_review_open ON public.billium_execution_recon_review (installation_ref,seller_ref,environment,owner_namespace,source_authority,status,created_at,id);
+            CREATE INDEX billium_execution_recon_review_open ON __SCHEMA__.billium_execution_recon_review (installation_ref,seller_ref,environment,owner_namespace,source_authority,status,created_at,id);
 
-            CREATE INDEX billium_execution_recon_review_due ON public.billium_execution_recon_review (installation_ref,seller_ref,environment,owner_namespace,source_authority,status,next_review_at,id);
+            CREATE INDEX billium_execution_recon_review_due ON __SCHEMA__.billium_execution_recon_review (installation_ref,seller_ref,environment,owner_namespace,source_authority,status,next_review_at,id);
 
-            CREATE TRIGGER billium_execution_recon_review_immutable BEFORE UPDATE OR DELETE ON public.billium_execution_recon_review FOR EACH ROW EXECUTE FUNCTION public.billium_execution_immutable();
+            CREATE TRIGGER billium_execution_recon_review_immutable BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_execution_recon_review FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_execution_immutable();
 
-            CREATE TABLE public.billium_execution_original_replay (
+            CREATE TABLE __SCHEMA__.billium_execution_original_replay (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 installation_ref text NOT NULL CHECK (length(installation_ref) BETWEEN 1 AND 200),
                 seller_ref text NOT NULL CHECK (length(seller_ref) BETWEEN 1 AND 200),
@@ -146,18 +147,18 @@ return new class extends PackmanMigration
                 UNIQUE (installation_ref,seller_ref,environment,intent_owner_namespace,approval_ref),
                 UNIQUE (installation_ref,seller_ref,environment,intent_owner_namespace,writer_ticket_ref),
                 FOREIGN KEY (installation_ref,seller_ref,environment,attempt_ref)
-                    REFERENCES public.billium_execution_attempt(installation_ref,seller_ref,environment,attempt_ref),
+                    REFERENCES __SCHEMA__.billium_execution_attempt(installation_ref,seller_ref,environment,attempt_ref),
                 FOREIGN KEY (installation_ref,seller_ref,environment,operation_ref)
-                    REFERENCES public.billium_execution_operation(installation_ref,seller_ref,environment,operation_ref)
+                    REFERENCES __SCHEMA__.billium_execution_operation(installation_ref,seller_ref,environment,operation_ref)
             );
 
             CREATE TRIGGER billium_execution_original_replay_immutable BEFORE UPDATE OR DELETE
-                ON public.billium_execution_original_replay FOR EACH ROW EXECUTE FUNCTION public.billium_execution_immutable();
+                ON __SCHEMA__.billium_execution_original_replay FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_execution_immutable();
 
             CREATE INDEX billium_execution_original_replay_attempt
-                ON public.billium_execution_original_replay(installation_ref,seller_ref,environment,attempt_ref,id);
+                ON __SCHEMA__.billium_execution_original_replay(installation_ref,seller_ref,environment,attempt_ref,id);
 
-            CREATE TABLE public.billium_execution_original_identity_import (
+            CREATE TABLE __SCHEMA__.billium_execution_original_identity_import (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 installation_ref text NOT NULL CHECK (length(installation_ref) BETWEEN 1 AND 200),
                 seller_ref text NOT NULL CHECK (length(seller_ref) BETWEEN 1 AND 200),
@@ -178,21 +179,21 @@ return new class extends PackmanMigration
                 UNIQUE (installation_ref,seller_ref,environment,attempt_ref),
                 UNIQUE (installation_ref,seller_ref,environment,intent_owner_namespace,command_key_digest),
                 FOREIGN KEY (installation_ref,seller_ref,environment,attempt_ref)
-                    REFERENCES public.billium_execution_attempt(installation_ref,seller_ref,environment,attempt_ref),
+                    REFERENCES __SCHEMA__.billium_execution_attempt(installation_ref,seller_ref,environment,attempt_ref),
                 FOREIGN KEY (installation_ref,seller_ref,environment,operation_ref)
-                    REFERENCES public.billium_execution_operation(installation_ref,seller_ref,environment,operation_ref)
+                    REFERENCES __SCHEMA__.billium_execution_operation(installation_ref,seller_ref,environment,operation_ref)
             );
 
             CREATE TRIGGER billium_execution_original_identity_import_immutable BEFORE UPDATE OR DELETE
-                ON public.billium_execution_original_identity_import FOR EACH ROW EXECUTE FUNCTION public.billium_execution_immutable();
-            SQL);
+                ON __SCHEMA__.billium_execution_original_identity_import FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_execution_immutable();
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_execution_recon_binding');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_execution_recon_page');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_execution_recon_item');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_execution_recon_review');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_execution_original_replay');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_execution_original_identity_import');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_recon_binding');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_recon_page');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_recon_item');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_recon_review');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_original_replay');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_original_identity_import');
     }
 
     public function down(): never

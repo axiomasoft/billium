@@ -12,6 +12,7 @@ use Billium\Contracts\Data\Envelopes\RequestRefund;
 use Billium\Contracts\Data\Envelopes\VoidAuthorization;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Execution\Contracts\ExecutionHistoryQueries;
 use Billium\Execution\Contracts\ExecutionStore;
 use Billium\Execution\Data\AdmissionConflictAudit;
@@ -44,7 +45,7 @@ final readonly class DatabaseExecutionHistory implements ExecutionHistoryQueries
 
         return $this->reads->snapshot(function (Connection $db) use ($scope, $sourceAuthority, $sourceContext, $businessIntentRef): ExecutionBusinessIdentity {
             $row = ExecutionReads::table($db, 'business_binding', $scope)
-                ->whereRaw("business_identity_digest = public.billium_execution_business_identity_digest(?, ?, ?, ?, 'charge')", [
+                ->whereRaw(BilliumSchema::raw("business_identity_digest = {schema}.billium_execution_business_identity_digest(?, ?, ?, ?, 'charge')"), [
                     $scope->intentOwnerNamespace, $scope->environment, $sourceContext, $businessIntentRef,
                 ])
                 ->where('intent_owner_namespace', $scope->intentOwnerNamespace)
@@ -86,7 +87,7 @@ final readonly class DatabaseExecutionHistory implements ExecutionHistoryQueries
 
         return $this->reads->snapshot(function (Connection $db) use ($scope, $sourceAuthority, $kind, $sourceContext, $businessIntentRef): ChildIntentIdentity {
             $row = ExecutionReads::table($db, 'child_identity', $scope)
-                ->whereRaw('business_identity_digest = public.billium_execution_business_identity_digest(?, ?, ?, ?, ?)', [
+                ->whereRaw(BilliumSchema::raw('business_identity_digest = {schema}.billium_execution_business_identity_digest(?, ?, ?, ?, ?)'), [
                     $scope->intentOwnerNamespace, $scope->environment, $sourceContext, $businessIntentRef, $kind->value,
                 ])
                 ->where('intent_owner_namespace', $scope->intentOwnerNamespace)

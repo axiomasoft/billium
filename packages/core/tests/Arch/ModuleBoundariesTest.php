@@ -29,6 +29,12 @@ final class ModuleBoundariesTest extends TestCase
         return [BilliumCoreServiceProvider::class];
     }
 
+    protected function defineEnvironment($app): void
+    {
+        parent::defineEnvironment($app);
+        $app['config']->set('database.default', 'pgsql');
+    }
+
     public function test_composition_registers_modules_config_and_migration_paths(): void
     {
         self::assertNotEmpty($this->app->getProviders(PlatformServiceProvider::class));

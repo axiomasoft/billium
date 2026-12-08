@@ -14,6 +14,7 @@ use Billium\Collection\Enums\NotificationStatus;
 use Billium\Collection\Internal\Canonical\CanonicalJson;
 use Billium\Collection\Internal\CollectionReceipt;
 use Billium\Collection\Internal\Queries\DatabaseCollectionInterventionQueries;
+use Billium\Collection\Internal\Support\CollectionRls;
 use Billium\Collection\Internal\Support\PanCvvGuard;
 use Billium\Collection\Internal\Support\RowCast;
 use Billium\Contracts\Enums\ProblemCode;
@@ -25,6 +26,7 @@ use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runner\LockScope;
@@ -34,6 +36,7 @@ use Billium\Platform\Contracts\Idempotency\IdempotencyReceiptQueries;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use LogicException;
 use Override;
@@ -108,7 +111,7 @@ final readonly class DatabaseCollectionNotificationService implements Collection
                 $this->runner->assertCurrent($context, 'collection');
                 $db = $this->databases->connection($context->connectionName());
 
-                $caseRow = $db->table('billium_collection_dunning_case')
+                $caseRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('case_ref', $command->caseRef)
@@ -133,7 +136,7 @@ final readonly class DatabaseCollectionNotificationService implements Collection
                 $stepId = null;
                 $stepNo = 0;
                 if ($command->stepRef !== null) {
-                    $stepRow = $db->table('billium_collection_step')
+                    $stepRow = $db->table(BilliumSchema::qualify('billium_collection_step'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('dunning_case_id', $caseId)
@@ -156,7 +159,7 @@ final readonly class DatabaseCollectionNotificationService implements Collection
                     $command->channel->value,
                 );
 
-                $existing = $db->table('billium_collection_notification')
+                $existing = $db->table(BilliumSchema::qualify('billium_collection_notification'))
                     ->where('dunning_case_id', $caseId)
                     ->where('step_no', $stepNo)
                     ->where('template_ref', $command->templateRef)
@@ -186,8 +189,8 @@ final readonly class DatabaseCollectionNotificationService implements Collection
                 $now = new DateTimeImmutable('now', $utc);
 
                 $inserted = $db->selectOne(
-                    <<<'SQL'
-                    INSERT INTO public.billium_collection_notification (
+                    BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_collection_notification (
                         seller_ref, environment, message_id,
                         dunning_case_id, case_ref, step_id, step_ref, step_no,
                         template_ref, template_revision, recipient_channel, recipient_ref,
@@ -204,7 +207,7 @@ final readonly class DatabaseCollectionNotificationService implements Collection
                     )
                     ON CONFLICT (dunning_case_id, step_no, template_ref, template_revision, recipient_channel) DO NOTHING
                     RETURNING id
-                    SQL,
+                    SQL),
                     [
                         $caller->sellerRef,
                         $caller->environment,
@@ -226,7 +229,7 @@ final readonly class DatabaseCollectionNotificationService implements Collection
                 );
 
                 if (! $inserted instanceof stdClass) {
-                    $raced = $db->table('billium_collection_notification')
+                    $raced = $db->table(BilliumSchema::qualify('billium_collection_notification'))
                         ->where('dunning_case_id', $caseId)
                         ->where('step_no', $stepNo)
                         ->where('template_ref', $command->templateRef)
@@ -273,12 +276,12 @@ final readonly class DatabaseCollectionNotificationService implements Collection
         RowCast::bounded($messageId, 'messageId');
         RowCast::bounded($deliveryCommandKey, 'deliveryCommandKey');
 
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_notification')
+        $row = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_notification'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('message_id', $messageId)
-            ->first();
+            ->first());
 
         if ($row === null) {
             throw new ProblemException(ProblemCode::ReferenceUnknown, 'billium.collection.notification_not_found');
@@ -370,7 +373,7 @@ final readonly class DatabaseCollectionNotificationService implements Collection
                     throw new LockPlanChanged('Collection notification vanished before lock');
                 }
                 $freshRow = $this->databases->connection($context->connectionName())
-                    ->table('billium_collection_notification')
+                    ->table(BilliumSchema::qualify('billium_collection_notification'))
                     ->where('id', $current->id)
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
@@ -414,9 +417,8 @@ final readonly class DatabaseCollectionNotificationService implements Collection
             RowCast::bounded($ack->transportAckRef, 'transportAckRef');
         }
 
-        $this->databases->connection($this->options->connection)->transaction(function () use ($caller, $current, $ack, $deliveryError, $attemptInstant): void {
-            $db = $this->databases->connection($this->options->connection);
-            $freshRow = $db->table('billium_collection_notification')
+        CollectionRls::inScope($this->databases, $this->options->connection, $caller, static function (Connection $db) use ($caller, $current, $ack, $deliveryError, $attemptInstant): void {
+            $freshRow = $db->table(BilliumSchema::qualify('billium_collection_notification'))
                 ->where('id', $current->id)
                 ->where('seller_ref', $caller->sellerRef)
                 ->where('environment', $caller->environment)
@@ -428,7 +430,7 @@ final readonly class DatabaseCollectionNotificationService implements Collection
             $nowUtc = RowCast::formatUtc(new DateTimeImmutable('now', new DateTimeZone('UTC')));
             $attemptUtc = RowCast::formatUtc($attemptInstant);
             $updated = $ack !== null
-                ? $db->table('billium_collection_notification')
+                ? $db->table(BilliumSchema::qualify('billium_collection_notification'))
                     ->where('id', $fresh->id)
                     ->where('notification_revision', $fresh->notificationRevision)
                     ->update([
@@ -441,7 +443,7 @@ final readonly class DatabaseCollectionNotificationService implements Collection
                         'last_attempt_at' => $attemptUtc,
                         'updated_at' => $nowUtc,
                     ])
-                : $db->table('billium_collection_notification')
+                : $db->table(BilliumSchema::qualify('billium_collection_notification'))
                     ->where('id', $fresh->id)
                     ->where('notification_revision', $fresh->notificationRevision)
                     ->update([
@@ -462,12 +464,12 @@ final readonly class DatabaseCollectionNotificationService implements Collection
 
     private function loadById(string $sellerRef, string $environment, int $notificationId): CollectionNotificationView
     {
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_notification')
+        $row = CollectionRls::inScope($this->databases, $this->options->connection, $this->callers->current(), static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_notification'))
             ->where('seller_ref', $sellerRef)
             ->where('environment', $environment)
             ->where('id', $notificationId)
-            ->first() ?? throw new LogicException('Collection notification missing after commit');
+            ->first()) ?? throw new LogicException('Collection notification missing after commit');
 
         return DatabaseCollectionInterventionQueries::hydrateNotification($row);
     }

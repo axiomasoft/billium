@@ -258,45 +258,46 @@
       ],
       "configKeys": [
         "billium.connection",
-        "billium.installation_ref",
-        "billium.runner.max_attempts",
-        "billium.runner.root_deadline_ms",
+        "billium.feed.bootstrap_lease_seconds",
+        "billium.feed.signing_key",
         "billium.financial_session.seal_lock_timeout_ms",
         "billium.idempotency.lock_timeout_ms",
-        "billium.outbox.relay_batch",
-        "billium.outbox.claim_seconds",
-        "billium.outbox.retention_floor_seconds",
-        "billium.outbox.delivery_backoff_seconds",
-        "billium.outbox.delivery_budget",
-        "billium.feed.bootstrap_lease_seconds",
         "billium.inbox.retry_backoff_seconds",
         "billium.inbox.retry_budget",
-        "billium.runtime_role.preflight",
+        "billium.installation_ref",
         "billium.modules.composition",
         "billium.modules.enabled",
-        "billium.feed.signing_key",
-        "billium.outbox.maintenance_connection"
+        "billium.outbox.claim_seconds",
+        "billium.outbox.delivery_backoff_seconds",
+        "billium.outbox.delivery_budget",
+        "billium.outbox.maintenance_connection",
+        "billium.outbox.relay_batch",
+        "billium.outbox.retention_floor_seconds",
+        "billium.runner.max_attempts",
+        "billium.runner.root_deadline_ms",
+        "billium.runtime_role.preflight",
+        "billium.schema"
       ],
       "migrationIdentities": [
         {
           "id": "2026_12_01_100001_create_billium_platform_core",
           "version": 1,
-          "checksum": "sha256:579e898cdf829de608fc3cd50f8343e3df60a8de9c8dfecc7d7383ea886e3a70"
+          "checksum": "sha256:13c14fa88b3089e5c75283967d1e0330acb8408b1c4eae6b716ecf4236d5abdc"
         },
         {
           "id": "2026_12_01_100002_create_billium_feed_inbox_and_event_protocol",
           "version": 2,
-          "checksum": "sha256:3f6439e00780f1ec96fd396f5b2fc6925c7c94934364ca468cf849159cde6fea"
+          "checksum": "sha256:a8752266081a61342fe26d7a605f49c4149a51af0f4df744ccfa66f8f1a16a50"
         },
         {
           "id": "2026_12_01_100003_create_billium_import_staging",
           "version": 3,
-          "checksum": "sha256:abc8a33cdfc0635b607c8c65e09779a9de4bd80c2eb4021b4f89fe9bf423020b"
+          "checksum": "sha256:101bd04d7b76ea8e86c6663787b878fd659f267c91d3780cde6ea8af61fb2463"
         },
         {
           "id": "2026_12_01_100004_create_billium_authority_routing",
           "version": 4,
-          "checksum": "sha256:bc7c1ddc3f6cf845da36aa844d97791e617f232eceda691232cf5914fa993c2b"
+          "checksum": "sha256:6adf0a98370d31f4c6f323cc822ccbc76fab3872731a0ee9307537e428b8c993"
         }
       ],
       "disablePolicy": {
@@ -403,27 +404,27 @@
         {
           "id": "2026_12_01_200001_create_billium_ledger_tables",
           "version": 1,
-          "checksum": "sha256:12f42f24d2e7f8960ac38648d9285d20bf797012c518b464d1114a2523db7598"
+          "checksum": "sha256:9ff36680385a2fd4313bd28c32a3cf1adc0a89c47e6105e4965bc7959f4c3d7d"
         },
         {
           "id": "2026_12_01_200002_create_billium_ledger_guards",
           "version": 2,
-          "checksum": "sha256:a2f7a2c04e3f1b76fa6ace5afcc3b353caf4ec61f797c6d7b2602cffbeb6f1b3"
+          "checksum": "sha256:f8b7a06f19b81cbe80487f982d8aa0c8299c29d5cd01722c3d7d64ae47831b7f"
         },
         {
           "id": "2026_12_01_200003_create_billium_ledger_invoice_routines",
           "version": 3,
-          "checksum": "sha256:2c6d1a0c8d33598d48a892d2a6621be7ec1f9b0712580c49526fee1a761914ef"
+          "checksum": "sha256:12f77be0e928d32982930cd1e355dd4a7e16703aa478faff500fcd8e57f70dc1"
         },
         {
           "id": "2026_12_01_200004_create_billium_ledger_allocation_routines",
           "version": 4,
-          "checksum": "sha256:3dd2543d4e804edf6f9abd71b7865e0ab4d3d0a0a43ea1aa4833de93d45bb8d2"
+          "checksum": "sha256:fdbda27daf8d2ff01afb9928a9bc6f43491aa2cd86973352a953f258fb578507"
         },
         {
           "id": "2026_12_01_200005_create_billium_ledger_observation_routines",
           "version": 5,
-          "checksum": "sha256:3fdb575bfc364b91cd9098cb54d65a13031f58e6fc2b2ed48b8c04a731c28258"
+          "checksum": "sha256:b6e1c4f1827efd53a7d6c667748ba334770ac8b86efeb9c6f1ff5af26e4b2fa0"
         }
       ],
       "disablePolicy": {
@@ -593,12 +594,12 @@
         {
           "id": "2026_12_01_300001_create_billium_usage_evidence",
           "version": 1,
-          "checksum": "sha256:a2de6e389530e39e1af0cdf83ce9274f9e9a8b739c781850406e103656599bcd"
+          "checksum": "sha256:15627f53ed3e8269c38df7bfcdb089a05330aa81b281a393bb7469879a0f6f4a"
         },
         {
           "id": "2026_12_01_300002_create_billium_usage_aggregation",
           "version": 2,
-          "checksum": "sha256:cb01fd22f1bca6b307d227a1aec3d7020a6471e6e757a9603dafcfe4f93d55f1"
+          "checksum": "sha256:0949ab9e752b313e450a90857670e06c9cdb704017118ae34e30c6ea3475f58f"
         }
       ],
       "disablePolicy": {
@@ -688,12 +689,12 @@
         {
           "id": "2026_12_01_400001_create_billium_rating_pricing",
           "version": 1,
-          "checksum": "sha256:28d4eb19507303a7e968b7ee1a885bc6cd38fb637a5350e4f256e5c0d86449ab"
+          "checksum": "sha256:c9debc0aed79aed891dc5fc90c602da8b11634ba373778900b3373c6b1b3c5bf"
         },
         {
           "id": "2026_12_01_400002_create_billium_rating_runs_and_bookings",
           "version": 2,
-          "checksum": "sha256:4f90851af98686f3cb517563554cb22f79a72c3338555aa766affe500aff0b8f"
+          "checksum": "sha256:dda4d2efc813bdd1b80cc83486a02677ba3068b8ee1d11088262138e574583b1"
         }
       ],
       "disablePolicy": {
@@ -796,17 +797,17 @@
         {
           "id": "2026_12_01_500001_create_billium_schedule_periods",
           "version": 1,
-          "checksum": "sha256:06937da7863a70fd1016ba9a736c4898c2c2499ec4cbe4586082c6928627882c"
+          "checksum": "sha256:879f13f6f817c7bfd145377eda9de57724f84781e254ec862da4eeac9c6fee54"
         },
         {
           "id": "2026_12_01_500002_create_billium_schedule_occurrences",
           "version": 2,
-          "checksum": "sha256:e44f364bfef3ef76994de22cad14d47b250242b0582d4dd7eb1342f1f15cbabf"
+          "checksum": "sha256:9d9c1884beb752fc2a42b1bfeaac074558a66eebde533ab8eeffd41a4b7d78de"
         },
         {
           "id": "2026_12_01_500003_create_billium_schedule_billing_corrections",
           "version": 3,
-          "checksum": "sha256:dd968e9d62b54110e00aa5bfe96c5985da606b83f477cef677391011d1cb98cd"
+          "checksum": "sha256:4633b16705186e52f4a8e9d0a54d056d0a42fcbde53b979655c128f3dabc2fba"
         }
       ],
       "disablePolicy": {
@@ -901,22 +902,22 @@
         {
           "id": "2026_12_01_600001_create_billium_documents_profiles_and_finalization",
           "version": 1,
-          "checksum": "sha256:3ef70c53eea6b5b8f525ab110dc90ff9afee92fcfec08c9cfbd080cf79ed97fa"
+          "checksum": "sha256:518ee62060617413b97a4d4d1eb432de4c4079e187e20d65d4905bd692424921"
         },
         {
           "id": "2026_12_01_600002_create_billium_documents_series_and_legal_issue",
           "version": 2,
-          "checksum": "sha256:1776082bd7d9173e9f41e614c1d32a0960301c189669a87a00c0a4a652ae62e2"
+          "checksum": "sha256:a86861ec04e4cebec3558965749fee76e3a9f7b50dbb9648f7d1e0ccd4c6f982"
         },
         {
           "id": "2026_12_01_600003_create_billium_documents_rendering",
           "version": 3,
-          "checksum": "sha256:b4f26a8d1e1590585c83458a66bd24e9fab71916234295d6b75b57b0041c53c8"
+          "checksum": "sha256:f8d6639b3457fc34844850e3090255f2d139a0bb39436a662d9f276d3ed11e0c"
         },
         {
           "id": "2026_12_01_600004_create_billium_documents_corrections",
           "version": 4,
-          "checksum": "sha256:89e1ef6693eaab92e844c096aa7d7b9a4f98a05eeaffaf06680c6f300db15402"
+          "checksum": "sha256:09c593eab261abf30f16d85df1818ff90e100a17440e5154174a81e158729097"
         }
       ],
       "disablePolicy": {
@@ -1055,22 +1056,22 @@
         {
           "id": "2026_12_01_700001_create_billium_execution_runtime",
           "version": 1,
-          "checksum": "sha256:778c68ea1469d61b0dac80875f75ccfb09be1a79470d13f7749ba54195ebef86"
+          "checksum": "sha256:931a3aeace2173ecd3d90b7fd3e80ffe177789778df9ff6006d585aaccf74e4d"
         },
         {
           "id": "2026_12_01_700002_create_billium_execution_provider_provenance",
           "version": 2,
-          "checksum": "sha256:f00214e506b2b8398f746b6a9cdaf33661d0083a33756cedfcfb90d6b8b8cdbb"
+          "checksum": "sha256:5da6192eada4faea7372324f74d3f3e65d9041b8db304fcff304f70791567469"
         },
         {
           "id": "2026_12_01_700003_create_billium_execution_reconciliation",
           "version": 3,
-          "checksum": "sha256:309ac7f61797e04493d92fd0421b30d2d52090977ddc5a591549b6cbc8b3a4ca"
+          "checksum": "sha256:bc207727e4d2933d0abfabe090c5e24cffa3c9076135118acefae1a0105ed5fd"
         },
         {
           "id": "2026_12_01_700004_create_billium_fiscal_tables",
           "version": 4,
-          "checksum": "sha256:1fc5864516d07b0d8385ad86610b4f86b5082e9735bcbc9dae1580cc863dc6e4"
+          "checksum": "sha256:3feb33da698bde9406f881517c7c7966af71939cfc5b70117d1fd3ecc93142a7"
         }
       ],
       "disablePolicy": {
@@ -1221,27 +1222,27 @@
         {
           "id": "2026_12_01_800001_create_billium_collection_consent",
           "version": 1,
-          "checksum": "sha256:c4e3c6d83aadd72cf37b6bb313818e3e5b802b4b54de0a6f83a3cf5d356377d5"
+          "checksum": "sha256:32b2d31a9db0bd73e43e758560e9d0736e96d382c8cf35547a24014ca004a24c"
         },
         {
           "id": "2026_12_01_800002_create_billium_collection_policies_and_cases",
           "version": 2,
-          "checksum": "sha256:0011646903773dd473e210143f4d28203fc7594ea7abd89db233d693d567208c"
+          "checksum": "sha256:f6fe1035e9758abba67031b45766a9888a296f1511ccba460d40e605b4281fd3"
         },
         {
           "id": "2026_12_01_800003_create_billium_collection_authorization",
           "version": 3,
-          "checksum": "sha256:004fc90c9e13272aaa2cca25395d6d50258c32ce2421702d9e681336a243ff08"
+          "checksum": "sha256:998fdfe524d2a3bc966010a7745336a6f07f9bd26363e3e6b3487a175e7894bf"
         },
         {
           "id": "2026_12_01_800004_create_billium_collection_work",
           "version": 4,
-          "checksum": "sha256:3a7d185b9e35d971889efe00f41adc46405a05af481f275b46dee79a1799f35a"
+          "checksum": "sha256:5177b5e89c5951c830048e96138860500df510191229246d0d1459ea343089db"
         },
         {
           "id": "2026_12_01_800005_create_billium_collection_notifications_signals_and_interventions",
           "version": 5,
-          "checksum": "sha256:62671818af7584e4d2d547436b3b642e5d7a1967a55bd0d8cb5781834ef81ece"
+          "checksum": "sha256:8282fcf4cf1def291107d2addb1fd12588d45f8b9e2642e1edc916e2fa379fcb"
         }
       ],
       "disablePolicy": {

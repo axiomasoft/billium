@@ -14,6 +14,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\ExecutionTestCase;
@@ -147,12 +148,12 @@ final class BusinessContextIdentityTest extends ExecutionTestCase
         $owner->beginTransaction();
         try {
             // Force both inputs into one index entry in this transaction only.
-            $owner->exec(<<<'SQL'
-                CREATE OR REPLACE FUNCTION public.billium_execution_business_identity_digest(text,text,text,text,text) RETURNS text
+            $owner->exec(BilliumSchema::sql(<<<'SQL'
+                CREATE OR REPLACE FUNCTION {schema}.billium_execution_business_identity_digest(text,text,text,text,text) RETURNS text
                 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path=pg_catalog,pg_temp AS $$
                     SELECT 'sha256:5dbe7a54ca5d6c4ab0ec5ce15a697cdb0b94109f8e3aa862f37cdf0685afa453'::text
                 $$
-                SQL);
+                SQL));
             self::assertSame(0, $owner->exec(<<<'SQL'
                 INSERT INTO billium_execution_business_binding(installation_ref,seller_ref,environment,intent_owner_namespace,source_context,business_intent_ref,operation_kind,semantic_digest,canonicalization_version,operation_ref,binding)
                 SELECT installation_ref,seller_ref,environment,intent_owner_namespace,'distinct-context',business_intent_ref,operation_kind,semantic_digest,canonicalization_version,'distinct-root',
@@ -170,21 +171,21 @@ final class BusinessContextIdentityTest extends ExecutionTestCase
     public function test_natural_query_plan_seeks_one_digest_then_compares_the_exact_identity(): void
     {
         $this->admit($this->binding());
-        $this->owner()->unprepared(<<<'SQL'
+        $this->owner()->unprepared(BilliumSchema::sql(<<<'SQL'
             INSERT INTO billium_execution_business_binding(installation_ref,seller_ref,environment,intent_owner_namespace,source_context,business_intent_ref,operation_kind,semantic_digest,canonicalization_version,operation_ref,binding)
             SELECT installation_ref,seller_ref,environment,intent_owner_namespace,'catalogue-'||n,business_intent_ref,operation_kind,semantic_digest,canonicalization_version,'catalogue-root-'||n,
                 binding || jsonb_build_object('sourceContext','catalogue-'||n,'rootOperationRef','catalogue-root-'||n)
             FROM billium_execution_business_binding CROSS JOIN generate_series(1,2000) n WHERE operation_ref='root-a';
-            ANALYZE public.billium_execution_business_binding;
-            SQL);
-        $explain = TestEnvironment::pdo()->query(<<<'SQL'
+            ANALYZE {schema}.billium_execution_business_binding;
+            SQL));
+        $explain = TestEnvironment::pdo()->query(BilliumSchema::sql(<<<'SQL'
             EXPLAIN SELECT id FROM billium_execution_business_binding
-            WHERE business_identity_digest=public.billium_execution_business_identity_digest('source-a','test','commerz','intent-a','charge')
+            WHERE business_identity_digest={schema}.billium_execution_business_identity_digest('source-a','test','commerz','intent-a','charge')
                 AND intent_owner_namespace='source-a' AND environment='test' AND source_context='commerz' AND business_intent_ref='intent-a' AND operation_kind='charge'
-            SQL);
+            SQL));
         self::assertNotFalse($explain);
         self::assertStringContainsString('billium_execution_business_identity_digest_unique', implode("\n", array_map(self::text(...), $explain->fetchAll(PDO::FETCH_COLUMN))));
-        self::assertSame(0, $this->rows('pg_indexes', "schemaname='public' AND tablename LIKE 'billium_execution_%' AND indexdef LIKE '%source_context%'"));
+        self::assertSame(0, $this->rows('pg_indexes', "schemaname='".BilliumSchema::current()."' AND tablename LIKE 'billium_execution_%' AND indexdef LIKE '%source_context%'"));
     }
 
     public function test_fresh_key_changed_root_seller_mode_or_amount_cannot_reinterpret_original_charge(): void

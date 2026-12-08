@@ -14,6 +14,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\StoredOutcome;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Documents\Contracts\DocumentCorrectionService;
@@ -37,6 +38,7 @@ use Billium\Documents\Enums\LegalDocumentStatus;
 use Billium\Documents\Enums\TaxCorrectionTreatment;
 use Billium\Documents\Internal\Canonical\CanonicalJson;
 use Billium\Documents\Internal\DocumentReceipt;
+use Billium\Documents\Internal\Support\DocumentRls;
 use Billium\Documents\Internal\Support\RowCast;
 use Billium\Documents\Internal\Tax\PartialCreditAllocator;
 use Billium\Ledger\Contracts\LedgerParticipants;
@@ -45,6 +47,7 @@ use Billium\Ledger\Data\Invoices\IssueCreditNote;
 use Billium\Ledger\Data\Obligations\RecordObligation;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Packman\Attributes\Internal;
 use stdClass;
@@ -133,7 +136,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                 $db = $this->databases->connection($context->connectionName());
                 $now = self::nowUtc();
 
-                $origRow = $db->table('billium_document_legal')
+                $origRow = $db->table(BilliumSchema::qualify('billium_document_legal'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('legal_document_ref', $command->originalLegalDocumentRef)
@@ -160,7 +163,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                 }
 
                 // Load prior cumulative credits per original_invoice_line_id.
-                $priorRows = $db->table('billium_document_credit_note_line')
+                $priorRows = $db->table(BilliumSchema::qualify('billium_document_credit_note_line'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('original_legal_document_id', $original->id)
@@ -255,7 +258,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                 if ($command->issueLegalDocument) {
                     $seriesRef = $command->seriesRef ?? '';
                     $periodKey = $command->periodKey ?? '';
-                    $resultingSeries = $db->table('billium_document_series')
+                    $resultingSeries = $db->table(BilliumSchema::qualify('billium_document_series'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('series_ref', $seriesRef)
@@ -268,7 +271,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                         || RowCast::str($resultingSeries->document_type, 'document_type') !== DocumentType::CreditNote->value) {
                         throw new ProblemException(ProblemCode::ValidationInvalid, 'billium.documents.series_document_type_mismatch');
                     }
-                    $finRow = $db->table('billium_document_finalization')
+                    $finRow = $db->table(BilliumSchema::qualify('billium_document_finalization'))
                         ->where('id', $original->finalizationId)
                         ->first();
                     if ($finRow === null) {
@@ -327,7 +330,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                     ));
                 }
 
-                $correctionId = $db->table('billium_document_correction')->insertGetId([
+                $correctionId = $db->table(BilliumSchema::qualify('billium_document_correction'))->insertGetId([
                     'seller_ref' => $caller->sellerRef,
                     'environment' => $caller->environment,
                     'correction_ref' => $command->correctionRef,
@@ -355,7 +358,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                 ]);
 
                 foreach ($docLinesToInsert as $lineRow) {
-                    $db->table('billium_document_credit_note_line')->insert([
+                    $db->table(BilliumSchema::qualify('billium_document_credit_note_line'))->insert([
                         ...$lineRow,
                         'credit_note_id' => $correctionId,
                     ]);
@@ -443,7 +446,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                 $db = $this->databases->connection($context->connectionName());
                 $now = self::nowUtc();
 
-                $origRow = $db->table('billium_document_legal')
+                $origRow = $db->table(BilliumSchema::qualify('billium_document_legal'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('legal_document_ref', $command->originalLegalDocumentRef)
@@ -465,7 +468,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                     $finalizationRef = $command->finalizationRef ?? '';
                     $approvedSnapshotDigest = $command->approvedSnapshotDigest ?? '';
 
-                    $series = $db->table('billium_document_series')
+                    $series = $db->table(BilliumSchema::qualify('billium_document_series'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('series_ref', $seriesRef)
@@ -480,7 +483,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                     }
                     $seriesId = RowCast::integer($series->id, 'id');
 
-                    $fin = $db->table('billium_document_finalization')
+                    $fin = $db->table(BilliumSchema::qualify('billium_document_finalization'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('finalization_ref', $finalizationRef)
@@ -597,7 +600,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                     ));
                 }
 
-                $db->table('billium_document_correction')->insert([
+                $db->table(BilliumSchema::qualify('billium_document_correction'))->insert([
                     'seller_ref' => $caller->sellerRef,
                     'environment' => $caller->environment,
                     'correction_ref' => $command->correctionRef,
@@ -675,7 +678,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                 $db = $this->databases->connection($context->connectionName());
                 $now = self::nowUtc();
 
-                $origRow = $db->table('billium_document_legal')
+                $origRow = $db->table(BilliumSchema::qualify('billium_document_legal'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('legal_document_ref', $command->originalLegalDocumentRef)
@@ -689,7 +692,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                     throw new ProblemException(ProblemCode::InvoiceTransitionInvalid, 'billium.documents.original_already_voided');
                 }
 
-                $finRow = $db->table('billium_document_finalization')
+                $finRow = $db->table(BilliumSchema::qualify('billium_document_finalization'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('finalization_ref', $command->newFinalizationRef)
@@ -733,7 +736,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                     $original->documentType,
                 );
 
-                $series = $db->table('billium_document_series')
+                $series = $db->table(BilliumSchema::qualify('billium_document_series'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('series_ref', $command->seriesRef)
@@ -748,7 +751,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                 }
 
                 // Step 1: Void original legal document (number preserved in journal and never reused).
-                $db->table('billium_document_legal')
+                $db->table(BilliumSchema::qualify('billium_document_legal'))
                     ->where('id', $original->id)
                     ->where('status', LegalDocumentStatus::Issued->value)
                     ->update([
@@ -757,7 +760,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                         'voided_at' => $now,
                     ]);
 
-                $db->table('billium_document_number_journal')->insert([
+                $db->table(BilliumSchema::qualify('billium_document_number_journal'))->insert([
                     'seller_ref' => $caller->sellerRef,
                     'environment' => $caller->environment,
                     'series_ref' => $original->seriesRef,
@@ -802,7 +805,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                     originalLegalDocumentRef: $original->legalDocumentRef,
                 ));
 
-                $db->table('billium_document_correction')->insert([
+                $db->table(BilliumSchema::qualify('billium_document_correction'))->insert([
                     'seller_ref' => $caller->sellerRef,
                     'environment' => $caller->environment,
                     'correction_ref' => $command->correctionRef,
@@ -875,7 +878,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
             body: function (TransactionContext $context) use ($caller, $command, $currencyObj): DocumentReceipt {
                 $this->runner->assertCurrent($context, 'documents');
                 $db = $this->databases->connection($context->connectionName());
-                $origRow = $db->table('billium_document_legal')
+                $origRow = $db->table(BilliumSchema::qualify('billium_document_legal'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('legal_document_ref', $command->originalLegalDocumentRef)
@@ -891,7 +894,7 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
                     throw new ProblemException(ProblemCode::ValidationInvalid, 'write-off exceeds original document total');
                 }
 
-                $db->table('billium_document_correction')->insert([
+                $db->table(BilliumSchema::qualify('billium_document_correction'))->insert([
                     'seller_ref' => $caller->sellerRef,
                     'environment' => $caller->environment,
                     'correction_ref' => $command->correctionRef,
@@ -932,11 +935,16 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
         $caller = $this->callers->current();
         RowCast::assertScope($caller, $scope);
 
-        $row = $this->databases->connection($this->options->connection)->table('billium_document_correction')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('correction_ref', $correctionRef)
-            ->first();
+        $row = DocumentRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static fn (Connection $db): ?stdClass => $db->table(BilliumSchema::qualify('billium_document_correction'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('correction_ref', $correctionRef)
+                ->first(),
+        );
 
         return $row === null ? null : self::hydrateCorrection($row);
     }
@@ -947,14 +955,19 @@ final readonly class DatabaseDocumentCorrectionService implements DocumentCorrec
         $caller = $this->callers->current();
         RowCast::assertScope($caller, $scope);
 
-        $rows = $this->databases->connection($this->options->connection)->table('billium_document_credit_note_line as l')
-            ->join('billium_document_correction as c', 'c.id', '=', 'l.credit_note_id')
-            ->where('c.seller_ref', $caller->sellerRef)
-            ->where('c.environment', $caller->environment)
-            ->where('c.correction_ref', $correctionRef)
-            ->orderBy('l.id')
-            ->select('l.*')
-            ->get();
+        $rows = DocumentRls::inScope(
+            $this->databases,
+            $this->options->connection,
+            $caller,
+            static fn (Connection $db) => $db->table(BilliumSchema::qualify('billium_document_credit_note_line').' as l')
+                ->join(BilliumSchema::qualify('billium_document_correction').' as c', 'c.id', '=', 'l.credit_note_id')
+                ->where('c.seller_ref', $caller->sellerRef)
+                ->where('c.environment', $caller->environment)
+                ->where('c.correction_ref', $correctionRef)
+                ->orderBy('l.id')
+                ->select('l.*')
+                ->get(),
+        );
 
         $out = [];
         foreach ($rows as $row) {

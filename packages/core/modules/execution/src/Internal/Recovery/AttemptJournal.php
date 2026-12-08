@@ -9,6 +9,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\StoredOutcome;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Execution\Contracts\ExecutionStore;
@@ -106,7 +107,7 @@ final readonly class AttemptJournal
             $this->runner->assertCurrent($ctx, 'execution');
             $db = $this->databases->connection($ctx->connectionName());
             $route = ['installation_ref' => $scope->installationRef, 'seller_ref' => $scope->sellerRef, 'environment' => $scope->environment];
-            $lookup = $db->table('billium_execution_provider_evidence')->where($route)->where('intent_owner_namespace', $scope->intentOwnerNamespace)
+            $lookup = $db->table(BilliumSchema::qualify('billium_execution_provider_evidence'))->where($route)->where('intent_owner_namespace', $scope->intentOwnerNamespace)
                 ->where('provider_id', $identity->providerId)->where('merchant_account_ref', $identity->binding->merchantAccountRef)
                 ->where('evidence_ref', $transport)->where('handler_contract_version', 'execution.transport.v1')->where('signature_verdict', 'local_transport')
                 ->whereIn('sanitized_payload->lookupState', ['found', 'pending'])->whereJsonContains('sanitized_payload', [
@@ -117,7 +118,7 @@ final readonly class AttemptJournal
             if (! $lookup->exists()) {
                 throw new LogicException('Original lookup did not retain this exact processing identity');
             }
-            $db->table('billium_execution_provider_work')->where($route)->where('work_ref', $work)->where('evidence_ref', $evidence->evidenceRef)
+            $db->table(BilliumSchema::qualify('billium_execution_provider_work'))->where($route)->where('work_ref', $work)->where('evidence_ref', $evidence->evidenceRef)
                 ->where('operation_hint', $identity->operationRef)->where('handler_contract_version', $evidence->handlerContractVersion)
                 ->where('state', 'quarantined')->where('last_error_code', 'unmatched_signed_operation')
                 ->update(['state' => 'due', 'due_at' => new DateTimeImmutable]);

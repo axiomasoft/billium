@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Billium\Platform\Internal\Installation;
 
 use Billium\Core\Data\Modules\ModuleState;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Enums\Modules\ModuleLifecycleState;
 use Illuminate\Database\Connection;
 use Packman\Attributes\Internal;
@@ -21,14 +23,22 @@ final class Modules
      */
     public static function read(Connection $db, string $installationRef, ?array $modules = null): array
     {
-        $sql = 'SELECT module_id, state, config_revision, schema_version, generation, last_transition_ref FROM public.billium_module_state WHERE installation_ref = ?';
+        $sql = 'SELECT module_id, state, config_revision, schema_version, generation, last_transition_ref FROM '.BilliumSchema::current().'.billium_module_state WHERE installation_ref = ?';
         $bindings = [$installationRef];
         if ($modules !== null) {
             $sql .= ' AND module_id = ANY(?::text[])';
             $bindings[] = '{'.implode(',', array_map(static fn (string $id): string => '"'.addcslashes($id, '"\\').'"', $modules)).'}';
         }
+        $run = static fn () => $db->select($sql.' ORDER BY module_id COLLATE "C"', $bindings);
+        $rows = $db->transactionLevel() > 0
+            ? $run()
+            : $db->transaction(static function () use ($db, $installationRef, $run): array {
+                RlsSessionContext::applyForValues($db, $installationRef, '', '');
+
+                return $run();
+            });
         $states = [];
-        foreach ($db->select($sql.' ORDER BY module_id COLLATE "C"', $bindings) as $row) {
+        foreach ($rows as $row) {
             $id = Rows::string(Rows::field($row, 'module_id'));
             $states[$id] = new ModuleState(
                 $installationRef,

@@ -28,6 +28,7 @@ use Billium\Collection\Internal\CollectionReceipt;
 use Billium\Collection\Internal\Queries\DatabaseDunningQueries;
 use Billium\Collection\Internal\Reducers\DunningStepPlanner;
 use Billium\Collection\Internal\Reducers\DunningTransitionReducer;
+use Billium\Collection\Internal\Support\CollectionRls;
 use Billium\Collection\Internal\Support\RowCast;
 use Billium\Collection\Internal\Validation\ObligationCurrencyGuard;
 use Billium\Collection\Internal\Work\CollectionWork;
@@ -46,6 +47,7 @@ use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\StoredOutcome;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runner\LockScope;
@@ -153,7 +155,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                 $this->obligationCurrency->assertMatches($context, $caller, $command->billingAccountRef, $command->obligationRef, $currency);
 
                 if ($command->componentRef !== null) {
-                    $activeOwner = $db->table('billium_collection_recurring_owner')
+                    $activeOwner = $db->table(BilliumSchema::qualify('billium_collection_recurring_owner'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('component_ref', $command->componentRef)
@@ -172,7 +174,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                         if ($locked !== [$ownerId]) {
                             throw new LockPlanChanged('Recurring owner row vanished before lock');
                         }
-                        $activeOwner = $db->table('billium_collection_recurring_owner')
+                        $activeOwner = $db->table(BilliumSchema::qualify('billium_collection_recurring_owner'))
                             ->where('id', $ownerId)
                             ->first() ?? throw new LockPlanChanged('Recurring owner missing after lock');
 
@@ -188,7 +190,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     }
                 }
 
-                $existingByObligation = $db->table('billium_collection_dunning_case')
+                $existingByObligation = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('obligation_ref', $command->obligationRef)
@@ -212,7 +214,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     );
                 }
 
-                $existingByRef = $db->table('billium_collection_dunning_case')
+                $existingByRef = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('case_ref', $command->caseRef)
@@ -225,7 +227,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     );
                 }
 
-                $policyRow = $db->table('billium_collection_dunning_policy')
+                $policyRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_policy'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('policy_ref', $command->policyRef)
@@ -265,8 +267,8 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     : $openedAt->modify('+'.$firstStep->delaySeconds.' seconds');
 
                 $inserted = $db->selectOne(
-                    <<<'SQL'
-                    INSERT INTO public.billium_collection_dunning_case (
+                    BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_collection_dunning_case (
                         seller_ref, environment, case_ref, billing_account_ref,
                         obligation_ref, component_ref, collection_generation,
                         policy_id, policy_ref, policy_version,
@@ -291,7 +293,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     )
                     ON CONFLICT DO NOTHING
                     RETURNING id
-                    SQL,
+                    SQL),
                     [
                         $caller->sellerRef,
                         $caller->environment,
@@ -317,7 +319,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                 );
 
                 if (! $inserted instanceof stdClass) {
-                    $raced = $db->table('billium_collection_dunning_case')
+                    $raced = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                         ->where('seller_ref', $caller->sellerRef)
                         ->where('environment', $caller->environment)
                         ->where('obligation_ref', $command->obligationRef)
@@ -348,12 +350,12 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
         )->orThrow();
 
         $caseId = RowCast::integer($outcome->body['caseId'] ?? null, 'caseId');
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_dunning_case')
+        $row = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_dunning_case'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('id', $caseId)
-            ->first() ?? throw new LogicException('Opened dunning case missing');
+            ->first()) ?? throw new LogicException('Opened dunning case missing');
 
         return DatabaseDunningQueries::hydrateCase($row);
     }
@@ -403,7 +405,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                 $this->runner->assertCurrent($context, 'collection');
                 $db = $this->databases->connection($context->connectionName());
 
-                $caseRow = $db->table('billium_collection_dunning_case')
+                $caseRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('case_ref', $command->caseRef)
@@ -425,7 +427,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     throw new LockPlanChanged('Dunning case vanished before lock');
                 }
 
-                $existingMigration = $db->table('billium_collection_case_policy_migration')
+                $existingMigration = $db->table(BilliumSchema::qualify('billium_collection_case_policy_migration'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('migration_ref', $command->migrationRef)
@@ -442,7 +444,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     ]);
                 }
 
-                $caseRow = $db->table('billium_collection_dunning_case')
+                $caseRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('id', $caseId)
                     ->first() ?? throw new LockPlanChanged('Dunning case missing after lock');
                 $case = DatabaseDunningQueries::hydrateCase($caseRow);
@@ -457,7 +459,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     throw new ProblemException(ProblemCode::IdempotencyConflict, 'billium.collection.case_revision_conflict');
                 }
 
-                $targetPolicyRow = $db->table('billium_collection_dunning_policy')
+                $targetPolicyRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_policy'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('policy_ref', $command->targetPolicyRef)
@@ -478,7 +480,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                 if ($targetPolicy->maxBusinessDeclineAttempts < $case->businessDeclineAttemptsUsed) {
                     throw new ProblemException(ProblemCode::ValidationInvalid, 'billium.collection.policy_budget_below_consumed');
                 }
-                $inFlight = $db->table('billium_collection_step')->where('dunning_case_id', $caseId)
+                $inFlight = $db->table(BilliumSchema::qualify('billium_collection_step'))->where('dunning_case_id', $caseId)
                     ->whereIn('status', [
                         CollectionStepStatus::Planned->value,
                         CollectionStepStatus::Authorized->value,
@@ -493,7 +495,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                 $newDeadline = $case->openedAt->modify('+'.$targetPolicy->recoveryHorizonSeconds.' seconds');
                 $newRevision = $case->caseRevision + 1;
 
-                $updated = $db->table('billium_collection_dunning_case')
+                $updated = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('id', $caseId)
                     ->where('case_revision', $case->caseRevision)
                     ->update([
@@ -511,8 +513,8 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                 }
 
                 $inserted = $db->selectOne(
-                    <<<'SQL'
-                    INSERT INTO public.billium_collection_case_policy_migration (
+                    BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_collection_case_policy_migration (
                         seller_ref, environment, migration_ref, dunning_case_id, case_ref,
                         from_policy_id, from_policy_ref, from_policy_version,
                         to_policy_id, to_policy_ref, to_policy_version,
@@ -526,7 +528,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                         ?, ?, ?, ?
                     )
                     RETURNING id
-                    SQL,
+                    SQL),
                     [
                         $caller->sellerRef,
                         $caller->environment,
@@ -560,12 +562,12 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
         )->orThrow();
 
         $migrationId = RowCast::integer($outcome->body['migrationId'] ?? null, 'migrationId');
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_case_policy_migration')
+        $row = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_case_policy_migration'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('id', $migrationId)
-            ->first() ?? throw new LogicException('Policy migration record missing');
+            ->first()) ?? throw new LogicException('Policy migration record missing');
 
         return DatabaseDunningQueries::hydratePolicyMigration($row);
     }
@@ -609,12 +611,13 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
     {
         $outcome = $this->createStepOutcome($command, $authorization, $dueAsOf)->orThrow();
         $stepId = RowCast::integer($outcome->body['stepId'] ?? null, 'stepId');
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_step')
+        $caller = $this->callers->current();
+        $row = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_step'))
             ->where('seller_ref', $command->scope->sellerRef)
             ->where('environment', $command->scope->environment)
             ->where('id', $stepId)
-            ->first() ?? throw new LogicException('Planned collection step missing');
+            ->first()) ?? throw new LogicException('Planned collection step missing');
 
         return DatabaseDunningQueries::hydrateStep($row);
     }
@@ -705,7 +708,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                 $this->runner->assertCurrent($context, 'collection');
                 $db = $this->databases->connection($context->connectionName());
 
-                $caseRow = $db->table('billium_collection_dunning_case')
+                $caseRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('case_ref', $command->caseRef)
@@ -737,7 +740,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     throw new LockPlanChanged('Dunning case vanished before lock');
                 }
 
-                $caseRow = $db->table('billium_collection_dunning_case')
+                $caseRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('id', $caseId)
                     ->first() ?? throw new LockPlanChanged('Dunning case missing after lock');
                 $case = DatabaseDunningQueries::hydrateCase($caseRow);
@@ -746,7 +749,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     throw new ProblemException(ProblemCode::AuthDenied, 'Collection case differs from the ledger obligation');
                 }
 
-                $existingByStepNo = $db->table('billium_collection_step')
+                $existingByStepNo = $db->table(BilliumSchema::qualify('billium_collection_step'))
                     ->where('dunning_case_id', $caseId)
                     ->where('step_no', $command->stepNo)
                     ->first();
@@ -765,7 +768,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     throw new ProblemException(ProblemCode::IdempotencyConflict, 'billium.collection.step_conflict');
                 }
 
-                $existingByRef = $db->table('billium_collection_step')
+                $existingByRef = $db->table(BilliumSchema::qualify('billium_collection_step'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('step_ref', $command->stepRef)
@@ -782,12 +785,12 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     || $case->nextAttemptAt > $dueAsOf)) {
                     throw new ProblemException(ProblemCode::OperationFinancialHold, 'billium.collection.case_not_due');
                 }
-                $policyRow = $db->table('billium_collection_dunning_policy')
+                $policyRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_policy'))
                     ->where('id', $case->policyId)
                     ->first() ?? throw new LogicException('Pinned dunning policy missing');
                 $policy = DatabaseDunningQueries::hydratePolicy($policyRow);
 
-                $existingSteps = $db->table('billium_collection_step')
+                $existingSteps = $db->table(BilliumSchema::qualify('billium_collection_step'))
                     ->where('dunning_case_id', $caseId)
                     ->orderBy('step_no')
                     ->get();
@@ -798,7 +801,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                 }
                 $priorStepId = $this->stepPlanner->validateSequence($case, $policy, $hydratedSteps, $command->stepNo);
 
-                $duplicateIntent = $db->table('billium_collection_step')
+                $duplicateIntent = $db->table(BilliumSchema::qualify('billium_collection_step'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where(static function (Builder $query) use ($command): void {
@@ -838,8 +841,8 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                 $scheduledAtUtc = RowCast::formatUtc($command->scheduledAt);
 
                 $inserted = $db->selectOne(
-                    <<<'SQL'
-                            INSERT INTO public.billium_collection_step (
+                    BilliumSchema::sql(<<<'SQL'
+                            INSERT INTO {schema}.billium_collection_step (
                                 seller_ref, environment, dunning_case_id, case_ref, step_ref, step_no,
                                 policy_id, policy_ref, policy_version, channel,
                                 business_payment_intent_ref, operation_ref, step_authorization_ref,
@@ -860,7 +863,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                             )
                             ON CONFLICT DO NOTHING
                             RETURNING id
-                            SQL,
+                            SQL),
                     [
                         $caller->sellerRef,
                         $caller->environment,
@@ -887,7 +890,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     ],
                 );
 
-                $updated = $db->table('billium_collection_dunning_case')
+                $updated = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('id', $caseId)
                     ->where('case_revision', $case->caseRevision)
                     ->update([
@@ -962,7 +965,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                 $this->runner->assertCurrent($context, 'collection');
                 $db = $this->databases->connection($context->connectionName());
 
-                $caseRow = $db->table('billium_collection_dunning_case')
+                $caseRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('case_ref', $command->caseRef)
@@ -984,7 +987,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     throw new LockPlanChanged('Dunning case vanished before lock');
                 }
 
-                $stepRow = $db->table('billium_collection_step')
+                $stepRow = $db->table(BilliumSchema::qualify('billium_collection_step'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('dunning_case_id', $caseId)
@@ -1014,7 +1017,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                 }
 
                 $now = RowCast::formatUtc(new DateTimeImmutable('now', new DateTimeZone('UTC')));
-                $updated = $db->table('billium_collection_step')
+                $updated = $db->table(BilliumSchema::qualify('billium_collection_step'))
                     ->where('id', $step->id)
                     ->where('step_revision', $step->stepRevision)
                     ->update([
@@ -1038,12 +1041,12 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
         )->orThrow();
 
         $stepId = RowCast::integer($outcome->body['stepId'] ?? null, 'stepId');
-        $row = $this->databases->connection($this->options->connection)
-            ->table('billium_collection_step')
+        $row = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $db): mixed => $db
+            ->table(BilliumSchema::qualify('billium_collection_step'))
             ->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)
             ->where('id', $stepId)
-            ->first() ?? throw new LogicException('Retried collection step missing');
+            ->first()) ?? throw new LogicException('Retried collection step missing');
 
         return DatabaseDunningQueries::hydrateStep($row);
     }
@@ -1125,7 +1128,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     new ExecutionScope($caller->installationRef, $caller->sellerRef, $caller->environment,
                         RowCast::str($financialScope->intentOwnerNamespace, 'intentOwnerNamespace')), $operationRef);
 
-                $caseRow = $db->table('billium_collection_dunning_case')
+                $caseRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('case_ref', $command->caseRef)
@@ -1150,12 +1153,12 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                     throw new ProblemException(ProblemCode::RecoveryRequired, 'billium.collection.stale_worker');
                 }
 
-                $caseRow = $db->table('billium_collection_dunning_case')
+                $caseRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_case'))
                     ->where('id', $caseId)
                     ->first() ?? throw new LockPlanChanged('Dunning case missing after lock');
                 $case = DatabaseDunningQueries::hydrateCase($caseRow);
 
-                $stepRow = $db->table('billium_collection_step')
+                $stepRow = $db->table(BilliumSchema::qualify('billium_collection_step'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
                     ->where('dunning_case_id', $caseId)
@@ -1258,7 +1261,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
                             );
                         }
 
-                        $policyRow = $db->table('billium_collection_dunning_policy')
+                        $policyRow = $db->table(BilliumSchema::qualify('billium_collection_dunning_policy'))
                             ->where('id', $case->policyId)
                             ->first() ?? throw new LogicException('Pinned dunning policy missing');
                         $policy = DatabaseDunningQueries::hydratePolicy($policyRow);
@@ -1336,18 +1339,20 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
 
         $caseId = RowCast::integer($outcome->body['caseId'] ?? null, 'caseId');
         $stepId = RowCast::integer($outcome->body['stepId'] ?? null, 'stepId');
-        $connection = $this->databases->connection($this->options->connection);
-
-        $caseRow = $connection->table('billium_collection_dunning_case')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('id', $caseId)
-            ->first() ?? throw new LogicException('Transitioned dunning case missing');
-        $stepRow = $connection->table('billium_collection_step')
-            ->where('seller_ref', $caller->sellerRef)
-            ->where('environment', $caller->environment)
-            ->where('id', $stepId)
-            ->first() ?? throw new LogicException('Transitioned collection step missing');
+        [$caseRow, $stepRow] = CollectionRls::inScope($this->databases, $this->options->connection, $caller, static fn (Connection $connection): array => [
+            $connection->table(BilliumSchema::qualify('billium_collection_dunning_case'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('id', $caseId)
+                ->first(),
+            $connection->table(BilliumSchema::qualify('billium_collection_step'))
+                ->where('seller_ref', $caller->sellerRef)
+                ->where('environment', $caller->environment)
+                ->where('id', $stepId)
+                ->first(),
+        ]);
+        $caseRow ??= throw new LogicException('Transitioned dunning case missing');
+        $stepRow ??= throw new LogicException('Transitioned collection step missing');
 
         $nextEligibleAtRaw = RowCast::optStr($outcome->body['nextEligibleAt'] ?? null, 'nextEligibleAt');
 
@@ -1363,7 +1368,7 @@ final readonly class DatabaseDunningCaseService implements DunningCaseService
     private function lockCollectionOwner(TransactionContext $ctx, Connection $db, string $componentRef): int
     {
         $caller = $ctx->caller();
-        $owner = $db->table('billium_collection_recurring_owner')->where('seller_ref', $caller->sellerRef)
+        $owner = $db->table(BilliumSchema::qualify('billium_collection_recurring_owner'))->where('seller_ref', $caller->sellerRef)
             ->where('environment', $caller->environment)->where('component_ref', $componentRef)
             ->where('status', RecurringOwnerStatus::Active->value);
         $id = $owner->value('id');

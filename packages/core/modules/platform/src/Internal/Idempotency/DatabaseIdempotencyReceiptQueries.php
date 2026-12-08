@@ -12,6 +12,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\StoredOutcome;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Database\RlsSessionContext;
 use Billium\Platform\Contracts\Idempotency\IdempotencyReceiptQueries;
 use Billium\Platform\Contracts\Idempotency\ReceiptAbsenceAuthority;
@@ -38,7 +39,9 @@ final readonly class DatabaseIdempotencyReceiptQueries implements IdempotencyRec
             throw new ProblemException(ProblemCode::ValidationInvalid, 'A bounded command schema and qualified key are required');
         }
 
-        return $this->receipt($query->where('command_kind', $schema)->where('command_key', $qualifiedKey)->first());
+        return $this->inReadScope($scope, fn (): ?StoredCommandReceipt => $this->receipt(
+            $query->where('command_kind', $schema)->where('command_key', $qualifiedKey)->first(),
+        ));
     }
 
     public function byReceiptRef(FinancialScope $scope, string $class, string $receiptRef): ?StoredCommandReceipt
@@ -49,8 +52,10 @@ final readonly class DatabaseIdempotencyReceiptQueries implements IdempotencyRec
         }
 
         // Several command keys may legitimately replay the same original receipt. The first retained claim wins.
-        return $this->receipt($query->where('outcome', 'accepted')->whereRaw("result->>'class' = ?", [$class])
-            ->whereRaw("result#>>'{body,receiptRef}' = ?", [$receiptRef])->orderBy('created_at')->orderBy('id')->first());
+        return $this->inReadScope($scope, fn (): ?StoredCommandReceipt => $this->receipt(
+            $query->where('outcome', 'accepted')->whereRaw("result->>'class' = ?", [$class])
+                ->whereRaw("result#>>'{body,receiptRef}' = ?", [$receiptRef])->orderBy('created_at')->orderBy('id')->first(),
+        ));
     }
 
     public function replayCommand(FinancialScope $scope, string $schema, string $key, string $inputDigest): ?StoredOutcome
@@ -60,16 +65,9 @@ final readonly class DatabaseIdempotencyReceiptQueries implements IdempotencyRec
             || preg_match('/\Asha256:[0-9a-f]{64}\z/', $inputDigest) !== 1) {
             throw new ProblemException(ProblemCode::ValidationInvalid);
         }
-        $receipt = $this->connection->transaction(function () use ($lookup, $scope, $schema, $key): ?StoredCommandReceipt {
-            RlsSessionContext::applyForValues(
-                $this->connection,
-                $scope->installationRef,
-                $scope->sellerRef ?? '',
-                $scope->environment ?? '',
-            );
-
-            return $this->receipt($lookup->where('command_kind', $schema)->where('command_key', $key)->first());
-        });
+        $receipt = $this->inReadScope($scope, fn (): ?StoredCommandReceipt => $this->receipt(
+            $lookup->where('command_kind', $schema)->where('command_key', $key)->first(),
+        ));
         if ($receipt === null) {
             return null;
         }
@@ -86,8 +84,10 @@ final readonly class DatabaseIdempotencyReceiptQueries implements IdempotencyRec
         if ($receiptRef === '' || strlen($receiptRef) > 200 || str_contains($receiptRef, "\0")) {
             throw new ProblemException(ProblemCode::ValidationInvalid);
         }
-        $matches = $lookup->where('outcome', 'accepted')->whereRaw("result#>>'{body,receiptRef}' = ?", [$receiptRef])
-            ->orderBy('id')->get();
+        $matches = $this->inReadScope($scope, static fn () => $lookup->where('outcome', 'accepted')
+            ->whereRaw("result#>>'{body,receiptRef}' = ?", [$receiptRef])
+            ->orderBy('id')
+            ->get());
         $first = $matches->first();
         if ($first !== null && $matches->contains(static fn (stdClass $row): bool => $row->financial_scope !== $first->financial_scope
             || Rows::field($row, 'command_kind') !== Rows::field($first, 'command_kind'))) {
@@ -95,6 +95,26 @@ final readonly class DatabaseIdempotencyReceiptQueries implements IdempotencyRec
         }
 
         return $this->receipt($first);
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @return T
+     */
+    private function inReadScope(FinancialScope $scope, Closure $read): mixed
+    {
+        return $this->connection->transaction(function () use ($scope, $read): mixed {
+            RlsSessionContext::applyForValues(
+                $this->connection,
+                $scope->installationRef,
+                $scope->sellerRef ?? '',
+                $scope->environment ?? '',
+            );
+
+            return $read();
+        });
     }
 
     public function find(FinancialScope $scope, FindReceipt $query, ?ReceiptAbsenceAuthority $authority = null): ReceiptResult
@@ -166,7 +186,7 @@ final readonly class DatabaseIdempotencyReceiptQueries implements IdempotencyRec
             throw new ProblemException(ProblemCode::AuthDenied, 'Receipt scope differs from the authenticated selection');
         }
 
-        return $this->connection->table('billium_idempotency_receipt')->useWritePdo()->where('seller_ref', $scope->sellerRef)
+        return $this->connection->table(BilliumSchema::qualify('billium_idempotency_receipt'))->useWritePdo()->where('seller_ref', $scope->sellerRef)
             ->where('environment', $scope->environment)->whereRaw("financial_scope->>'installationRef' = ?", [$scope->installationRef])
             ->whereIn('outcome', ['accepted', 'refused']);
     }

@@ -21,7 +21,7 @@ final class MigrationTables
         ));
         $tables = [];
         preg_match_all('/\bSchema\s*::\s*create\s*\(\s*[\'"](billium_[a-z0-9_]+)[\'"]/i', $source, $schema);
-        preg_match_all('/\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?public"?\.)?"?(billium_[a-z0-9_]+)"?/i', $source, $sql);
+        preg_match_all('/\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?(?:[a-z_][a-z0-9_]*|__SCHEMA__)"?\.)?"?(billium_[a-z0-9_]+)"?/i', $source, $sql);
         foreach (array_merge($schema[1], $sql[1]) as $name) {
             $tables[] = $name;
         }

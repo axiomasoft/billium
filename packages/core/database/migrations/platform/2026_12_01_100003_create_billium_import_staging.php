@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -13,11 +14,11 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
-        DB::unprepared(<<<'SQL'
+        DB::unprepared(BilliumSchema::sql(<<<'SQL'
             -- Platform-owned external import staging, source identity mappings and immutable audit receipts.
             -- Source identity is scoped by (installation_ref, environment, seller_ref, source_installation, source_book,
             -- source_record_id, record_kind); batch_id and import_policy_version are never part of economic identity.
-            CREATE TABLE public.billium_import_batch (
+            CREATE TABLE __SCHEMA__.billium_import_batch (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
                 environment text NOT NULL CHECK (environment <> '' AND length(environment) <= 200),
@@ -47,12 +48,12 @@ return new class extends PackmanMigration
             );
 
             CREATE INDEX billium_import_batch_scope_status_idx
-                ON public.billium_import_batch (installation_ref, environment, seller_ref, status, staged_at);
+                ON __SCHEMA__.billium_import_batch (installation_ref, environment, seller_ref, status, staged_at);
 
             CREATE INDEX billium_import_batch_source_rev_idx
-                ON public.billium_import_batch (installation_ref, environment, seller_ref, source_installation, source_book, source_export_revision);
+                ON __SCHEMA__.billium_import_batch (installation_ref, environment, seller_ref, source_installation, source_book, source_export_revision);
 
-            CREATE TABLE public.billium_import_record (
+            CREATE TABLE __SCHEMA__.billium_import_record (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 batch_pk bigint NOT NULL,
                 installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
@@ -88,7 +89,7 @@ return new class extends PackmanMigration
                 CONSTRAINT billium_import_record_scope_id_key UNIQUE (id, installation_ref, environment, seller_ref),
                 CONSTRAINT billium_import_record_batch_fk
                     FOREIGN KEY (batch_pk, installation_ref, environment, seller_ref)
-                    REFERENCES public.billium_import_batch (id, installation_ref, environment, seller_ref),
+                    REFERENCES __SCHEMA__.billium_import_batch (id, installation_ref, environment, seller_ref),
                 CONSTRAINT billium_import_record_batch_identity_key UNIQUE (
                     batch_pk, installation_ref, environment, seller_ref,
                     source_installation, source_book, source_record_id, record_kind, source_record_revision
@@ -98,12 +99,12 @@ return new class extends PackmanMigration
             );
 
             CREATE INDEX billium_import_record_source_identity_idx
-                ON public.billium_import_record (installation_ref, environment, seller_ref, source_installation, source_book, source_record_id, record_kind, source_record_revision);
+                ON __SCHEMA__.billium_import_record (installation_ref, environment, seller_ref, source_installation, source_book, source_record_id, record_kind, source_record_revision);
 
             CREATE INDEX billium_import_record_batch_summary_idx
-                ON public.billium_import_record (batch_pk, validation_status, currency, record_kind);
+                ON __SCHEMA__.billium_import_record (batch_pk, validation_status, currency, record_kind);
 
-            CREATE TABLE public.billium_import_mapping (
+            CREATE TABLE __SCHEMA__.billium_import_mapping (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 mapping_ref text NOT NULL CHECK (mapping_ref <> '' AND length(mapping_ref) <= 200),
                 installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
@@ -155,13 +156,13 @@ return new class extends PackmanMigration
             );
 
             CREATE UNIQUE INDEX billium_import_mapping_active_identity_key
-                ON public.billium_import_mapping (installation_ref, environment, seller_ref, source_installation, source_book, source_record_id, record_kind)
+                ON __SCHEMA__.billium_import_mapping (installation_ref, environment, seller_ref, source_installation, source_book, source_record_id, record_kind)
                 WHERE status = 'active';
 
             CREATE INDEX billium_import_mapping_identity_digest_idx
-                ON public.billium_import_mapping (installation_ref, environment, seller_ref, source_identity_digest, source_record_revision);
+                ON __SCHEMA__.billium_import_mapping (installation_ref, environment, seller_ref, source_identity_digest, source_record_revision);
 
-            CREATE TABLE public.billium_import_receipt (
+            CREATE TABLE __SCHEMA__.billium_import_receipt (
                 id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 receipt_ref text NOT NULL CHECK (receipt_ref <> '' AND length(receipt_ref) <= 200),
                 installation_ref text NOT NULL CHECK (installation_ref <> '' AND length(installation_ref) <= 200),
@@ -181,27 +182,27 @@ return new class extends PackmanMigration
                 CONSTRAINT billium_import_receipt_ref_key UNIQUE (installation_ref, environment, seller_ref, receipt_ref),
                 CONSTRAINT billium_import_receipt_batch_fk
                     FOREIGN KEY (batch_pk, installation_ref, environment, seller_ref)
-                    REFERENCES public.billium_import_batch (id, installation_ref, environment, seller_ref),
+                    REFERENCES __SCHEMA__.billium_import_batch (id, installation_ref, environment, seller_ref),
                 CONSTRAINT billium_import_receipt_record_fk
                     FOREIGN KEY (record_pk, installation_ref, environment, seller_ref)
-                    REFERENCES public.billium_import_record (id, installation_ref, environment, seller_ref),
+                    REFERENCES __SCHEMA__.billium_import_record (id, installation_ref, environment, seller_ref),
                 CONSTRAINT billium_import_receipt_mapping_fk
                     FOREIGN KEY (mapping_pk, installation_ref, environment, seller_ref)
-                    REFERENCES public.billium_import_mapping (id, installation_ref, environment, seller_ref)
+                    REFERENCES __SCHEMA__.billium_import_mapping (id, installation_ref, environment, seller_ref)
             );
 
             CREATE UNIQUE INDEX billium_import_receipt_applied_once_key
-                ON public.billium_import_receipt (installation_ref, environment, seller_ref, source_identity_digest, source_record_revision)
+                ON __SCHEMA__.billium_import_receipt (installation_ref, environment, seller_ref, source_identity_digest, source_record_revision)
                 WHERE status IN ('applied', 'observation_queued');
 
             CREATE INDEX billium_import_receipt_batch_idx
-                ON public.billium_import_receipt (batch_pk, status, recorded_at);
+                ON __SCHEMA__.billium_import_receipt (batch_pk, status, recorded_at);
 
-            CREATE TRIGGER billium_import_receipt_append_only BEFORE UPDATE OR DELETE ON public.billium_import_receipt
-                FOR EACH ROW EXECUTE FUNCTION public.billium_append_only();
+            CREATE TRIGGER billium_import_receipt_append_only BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_import_receipt
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
 
-            CREATE OR REPLACE FUNCTION public.billium_import_batch_guard() RETURNS trigger
-            LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_import_batch_guard() RETURNS trigger
+            LANGUAGE plpgsql SET search_path = pg_catalog, __SCHEMA__ AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN
                     RAISE EXCEPTION 'billium: import batches are never deleted by runtime' USING ERRCODE = '55000';
@@ -233,13 +234,13 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_import_batch_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_import_batch_guard() FROM PUBLIC;
 
-            CREATE TRIGGER billium_import_batch_guard BEFORE UPDATE OR DELETE ON public.billium_import_batch
-                FOR EACH ROW EXECUTE FUNCTION public.billium_import_batch_guard();
+            CREATE TRIGGER billium_import_batch_guard BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_import_batch
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_import_batch_guard();
 
-            CREATE OR REPLACE FUNCTION public.billium_import_record_guard() RETURNS trigger
-            LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_import_record_guard() RETURNS trigger
+            LANGUAGE plpgsql SET search_path = pg_catalog, __SCHEMA__ AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN
                     RAISE EXCEPTION 'billium: import records are never deleted by runtime' USING ERRCODE = '55000';
@@ -259,17 +260,17 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_import_record_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_import_record_guard() FROM PUBLIC;
 
-            CREATE TRIGGER billium_import_record_guard BEFORE UPDATE OR DELETE ON public.billium_import_record
-                FOR EACH ROW EXECUTE FUNCTION public.billium_import_record_guard();
+            CREATE TRIGGER billium_import_record_guard BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_import_record
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_import_record_guard();
 
-            CREATE OR REPLACE FUNCTION public.billium_import_mapping_insert_guard() RETURNS trigger
-            LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_import_mapping_insert_guard() RETURNS trigger
+            LANGUAGE plpgsql SET search_path = pg_catalog, __SCHEMA__ AS $$
             BEGIN
                 IF NEW.status = 'active' AND EXISTS (
                     SELECT 1
-                    FROM public.billium_import_mapping m
+                    FROM __SCHEMA__.billium_import_mapping m
                     WHERE m.installation_ref = NEW.installation_ref
                       AND m.environment = NEW.environment
                       AND m.seller_ref = NEW.seller_ref
@@ -283,13 +284,13 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_import_mapping_insert_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_import_mapping_insert_guard() FROM PUBLIC;
 
-            CREATE TRIGGER billium_import_mapping_insert_guard BEFORE INSERT ON public.billium_import_mapping
-                FOR EACH ROW EXECUTE FUNCTION public.billium_import_mapping_insert_guard();
+            CREATE TRIGGER billium_import_mapping_insert_guard BEFORE INSERT ON __SCHEMA__.billium_import_mapping
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_import_mapping_insert_guard();
 
-            CREATE OR REPLACE FUNCTION public.billium_import_mapping_guard() RETURNS trigger
-            LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+            CREATE OR REPLACE FUNCTION __SCHEMA__.billium_import_mapping_guard() RETURNS trigger
+            LANGUAGE plpgsql SET search_path = pg_catalog, __SCHEMA__ AS $$
             BEGIN
                 IF TG_OP = 'DELETE' THEN
                     RAISE EXCEPTION 'billium: import mappings and tombstones are never deleted by runtime' USING ERRCODE = '55000';
@@ -321,19 +322,19 @@ return new class extends PackmanMigration
                 END IF;
                 RETURN NEW;
             END $$;
-            REVOKE ALL ON FUNCTION public.billium_import_mapping_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION __SCHEMA__.billium_import_mapping_guard() FROM PUBLIC;
 
-            CREATE TRIGGER billium_import_mapping_guard BEFORE UPDATE OR DELETE ON public.billium_import_mapping
-                FOR EACH ROW EXECUTE FUNCTION public.billium_import_mapping_guard();
-            SQL);
+            CREATE TRIGGER billium_import_mapping_guard BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_import_mapping
+                FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_import_mapping_guard();
+            SQL));
 
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_import_batch');
-        RuntimeGrants::grant('UPDATE (import_policy_version, status, approval_ref, authority_fence_ref, validated_at, approved_at, completed_at, rejected_at)', 'public.billium_import_batch');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_import_record');
-        RuntimeGrants::grant('UPDATE (source_fact_ref, validation_status, reason_codes, missing_evidence, rejection_code)', 'public.billium_import_record');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_import_mapping');
-        RuntimeGrants::grant('UPDATE (billium_target_kind, billium_target_ref, import_policy_version, status, tombstone_reason, tombstoned_at, superseded_by_revision)', 'public.billium_import_mapping');
-        RuntimeGrants::grant('SELECT, INSERT', 'public.billium_import_receipt');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_import_batch');
+        RuntimeGrants::grant('UPDATE (import_policy_version, status, approval_ref, authority_fence_ref, validated_at, approved_at, completed_at, rejected_at)', 'billium_import_batch');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_import_record');
+        RuntimeGrants::grant('UPDATE (source_fact_ref, validation_status, reason_codes, missing_evidence, rejection_code)', 'billium_import_record');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_import_mapping');
+        RuntimeGrants::grant('UPDATE (billium_target_kind, billium_target_ref, import_policy_version, status, tombstone_reason, tombstoned_at, superseded_by_revision)', 'billium_import_mapping');
+        RuntimeGrants::grant('SELECT, INSERT', 'billium_import_receipt');
     }
 
     public function down(): never

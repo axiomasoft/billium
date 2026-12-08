@@ -9,6 +9,7 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\LockRequest;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Exceptions\Runner\LockPlanChanged;
 use Billium\Ledger\Data\Invoices\CreateInvoice;
@@ -104,7 +105,7 @@ final readonly class InvoiceRepository
      */
     private function obligations(Connection $connection, string $seller, string $environment, array $refs): array
     {
-        $rows = $connection->table('billium_obligation')->where('seller_ref', $seller)->where('environment', $environment)->whereIn('obligation_ref', $refs)->get(['id', 'obligation_ref', 'currency']);
+        $rows = $connection->table(BilliumSchema::qualify('billium_obligation'))->where('seller_ref', $seller)->where('environment', $environment)->whereIn('obligation_ref', $refs)->get(['id', 'obligation_ref', 'currency']);
         $found = [];
         foreach ($rows as $row) {
             $found[self::string($row->obligation_ref)] = ['id' => self::id($row->id), 'currency' => self::string($row->currency)];
@@ -122,7 +123,7 @@ final readonly class InvoiceRepository
     /** @return array{id: int, currency: string} */
     private function invoice(Connection $connection, string $seller, string $environment, string $ref): array
     {
-        $row = $connection->table('billium_invoice')->where('seller_ref', $seller)->where('environment', $environment)->where('invoice_ref', $ref)->first(['id', 'currency']);
+        $row = $connection->table(BilliumSchema::qualify('billium_invoice'))->where('seller_ref', $seller)->where('environment', $environment)->where('invoice_ref', $ref)->first(['id', 'currency']);
         if ($row === null) {
             throw new ProblemException(ProblemCode::ReferenceUnknown, 'unknown invoice');
         }
@@ -134,7 +135,7 @@ final readonly class InvoiceRepository
     private function lineObligations(Connection $connection, int $invoice): array
     {
         $ids = [];
-        foreach ($connection->table('billium_invoice_line')->where('invoice_id', $invoice)->orderBy('obligation_id')->pluck('obligation_id') as $id) {
+        foreach ($connection->table(BilliumSchema::qualify('billium_invoice_line'))->where('invoice_id', $invoice)->orderBy('obligation_id')->pluck('obligation_id') as $id) {
             $ids[] = self::id($id);
         }
 

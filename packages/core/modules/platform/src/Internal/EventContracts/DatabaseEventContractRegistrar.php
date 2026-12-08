@@ -7,6 +7,7 @@ namespace Billium\Platform\Internal\EventContracts;
 use Billium\Core\Contracts\Modules\ModuleRegistry;
 use Billium\Core\Data\Modules\ModuleDescriptor;
 use Billium\Core\Data\Modules\PublicEventDeclaration;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\BootstrapMode;
 use Billium\Platform\Contracts\EventContracts\EventContractRegistrar;
 use Billium\Platform\Data\EventContracts\EventContractConflict;
@@ -38,7 +39,7 @@ final readonly class DatabaseEventContractRegistrar implements EventContractRegi
     /** @return list<EventContractRegistration> */
     public function registrations(): array
     {
-        return array_values(array_map(self::registration(...), $this->db->select('SELECT * FROM public.billium_event_contract')));
+        return array_values(array_map(self::registration(...), $this->db->select('SELECT * FROM '.BilliumSchema::current().'.billium_event_contract')));
     }
 
     public static function registration(mixed $row): EventContractRegistration
@@ -58,12 +59,12 @@ final readonly class DatabaseEventContractRegistrar implements EventContractRegi
             throw new LogicException('module.event_contract_conflict');
         }
         // No alternate connection or credential escalation: only the explicit host owner command can call this writer.
-        $owner = $this->db->selectOne("SELECT current_user = pg_get_userbyid(relowner) AS allowed FROM pg_class WHERE oid = 'public.billium_event_contract'::regclass");
+        $owner = $this->db->selectOne("SELECT current_user = pg_get_userbyid(relowner) AS allowed FROM pg_class WHERE oid = '".BilliumSchema::current().".billium_event_contract'::regclass");
         if (Rows::field($owner, 'allowed') !== true) {
             throw new LogicException('Event registration requires the installation/upgrade owner connection');
         }
         $this->db->transaction(function () use ($plan): void {
-            $this->db->statement('LOCK TABLE public.billium_event_contract IN SHARE ROW EXCLUSIVE MODE');
+            $this->db->statement('LOCK TABLE '.BilliumSchema::current().'.billium_event_contract IN SHARE ROW EXCLUSIVE MODE');
             $existing = [];
             foreach ($this->registrations() as $row) {
                 $existing[$row->key()] = $row;
@@ -78,17 +79,17 @@ final readonly class DatabaseEventContractRegistrar implements EventContractRegi
                 }
             }
             foreach ($plan->toRegister as $row) {
-                $this->db->statement(<<<'SQL'
-                    INSERT INTO public.billium_event_contract
+                $this->db->statement(BilliumSchema::sql(<<<'SQL'
+                    INSERT INTO {schema}.billium_event_contract
                     (contract_revision,envelope_schema,event_type,owner_module_id,payload_schema_ref,payload_schema_digest,
                      bootstrap_mode,snapshot_source_key,retention_policy_ref,status)
                     VALUES (?,?,?,?,?,?,?,?,?,'registered')
                     ON CONFLICT (contract_revision,envelope_schema,event_type) DO UPDATE SET status = 'registered'
-                    SQL, [$row->contractRevision, $row->envelopeSchema, $row->eventType, $row->ownerModuleId,
+                    SQL), [$row->contractRevision, $row->envelopeSchema, $row->eventType, $row->ownerModuleId,
                     $row->payloadSchemaRef, $row->payloadSchemaDigest, $row->bootstrapMode->value, $row->snapshotSourceKey, $row->retentionPolicyRef]);
             }
             foreach ($plan->toHistorical as $row) {
-                $this->db->update("UPDATE public.billium_event_contract SET status = 'historical' WHERE contract_revision = ? AND envelope_schema = ? AND event_type = ?",
+                $this->db->update('UPDATE '.BilliumSchema::current().".billium_event_contract SET status = 'historical' WHERE contract_revision = ? AND envelope_schema = ? AND event_type = ?",
                     [$row->contractRevision, $row->envelopeSchema, $row->eventType]);
             }
         });

@@ -50,6 +50,7 @@ final class DatabaseOperationRunner implements OperationRunner
         private readonly RootAdmission $admission,
         private readonly int $maxAttempts = 3,
         private readonly int $deadlineMs = 30_000,
+        private readonly ?string $schema = null,
     ) {
         if ($maxAttempts < 1 || $deadlineMs < 1) {
             throw new LogicException('Runner budget and deadline are positive');
@@ -90,10 +91,14 @@ final class DatabaseOperationRunner implements OperationRunner
                 $started = hrtime(true);
                 $this->connection->statement('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
                 // Deadline and RLS scope are transaction-local settings, sent in one round trip.
-                RlsSessionContext::apply($this->connection, $caller, [
+                $rlsSettings = [
                     'statement_timeout' => (string) $this->deadlineMs,
                     'idle_in_transaction_session_timeout' => (string) $this->deadlineMs,
-                ]);
+                ];
+                if ($scope?->intentOwnerNamespace !== null) {
+                    $rlsSettings['billium.intent_owner_namespace'] = $scope->intentOwnerNamespace;
+                }
+                RlsSessionContext::apply($this->connection, $caller, $rlsSettings);
 
                 // Step 2: the claim is the first write of the root Tx; a replay needs no session or module admission.
                 if ($spec->commandKey !== null && $digest !== null) {
@@ -113,7 +118,7 @@ final class DatabaseOperationRunner implements OperationRunner
                 }
 
                 // Step 3: financial session barrier, module admission, then the body's own planned locks.
-                $operation = $this->current = new Operation($this->connection, $caller, $spec, $attempt);
+                $operation = $this->current = new Operation($this->connection, $caller, $spec, $attempt, $this->schema);
                 if ($spec->mode->sharesSessionBarrier()) {
                     $operation->bindSession($this->admission->admitSession($operation->context));
                 }

@@ -13,6 +13,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runtime\FinancialMode;
@@ -59,7 +60,7 @@ final readonly class CollectionWork
                 throw new ProblemException(ProblemCode::RecoveryRequired, 'Collection worker epoch changed before claim');
             }
             $db = $this->databases->connection($ctx->connectionName());
-            $selected = $db->select('SELECT lock_key FROM public.billium_collection_select_work(?, ?, ?, ?, ?, ?, ?, ?)', [
+            $selected = $db->select('SELECT lock_key FROM '.BilliumSchema::current().'.billium_collection_select_work(?, ?, ?, ?, ?, ?, ?, ?)', [
                 $scope->installationRef, $scope->sellerRef, $scope->environment, $scope->intentOwnerNamespace, $scope->sourceAuthority,
                 $mode === FinancialMode::Recovery, $parkedStepId, $limit,
             ]);
@@ -77,16 +78,16 @@ final readonly class CollectionWork
             if ($ctx->lock($lock) !== $lock->keys) {
                 throw new LockPlanChanged('Selected collection work changed before claim');
             }
-            $rows = $db->table('billium_collection_work as w')
-                ->join('billium_collection_authorization as a', 'a.step_id', '=', 'w.step_id')
-                ->join('billium_collection_step as s', 's.id', '=', 'w.step_id')
-                ->join('billium_collection_dunning_case as c', 'c.id', '=', 'a.case_id')
-                ->leftJoin('billium_collection_dispatch_permit as p', 'p.step_id', '=', 'w.step_id')
+            $rows = $db->table(BilliumSchema::qualify('billium_collection_work').' as w')
+                ->join(BilliumSchema::qualify('billium_collection_authorization').' as a', 'a.step_id', '=', 'w.step_id')
+                ->join(BilliumSchema::qualify('billium_collection_step').' as s', 's.id', '=', 'w.step_id')
+                ->join(BilliumSchema::qualify('billium_collection_dunning_case').' as c', 'c.id', '=', 'a.case_id')
+                ->leftJoin(BilliumSchema::qualify('billium_collection_dispatch_permit').' as p', 'p.step_id', '=', 'w.step_id')
                 ->whereIn('w.step_id', $keys)->orderBy('w.next_attempt_at')->orderBy('w.step_id')
                 ->get(['a.*', 'w.fence', 'w.delivery_claims', 'p.permit_ref', 's.status as step_status', 's.step_ref',
                     's.delivery_attempts_used', 's.max_delivery_retries', 'c.recovery_deadline_at']);
             foreach ($rows as $row) {
-                $work = $db->table('billium_collection_work')->where('step_id', $row->step_id);
+                $work = $db->table(BilliumSchema::qualify('billium_collection_work'))->where('step_id', $row->step_id);
                 $used = RowCast::integer($row->delivery_claims, 'delivery_claims');
                 $fence = RowCast::integer($row->fence, 'fence') + 1;
                 $delivery = $parkedStepId === null && $row->permit_ref === null && $row->step_status === 'authorized'
@@ -136,7 +137,7 @@ final readonly class CollectionWork
     {
         $this->runner->assertCurrent($ctx, 'collection');
 
-        return $this->databases->connection($ctx->connectionName())->table('billium_collection_work')
+        return $this->databases->connection($ctx->connectionName())->table(BilliumSchema::qualify('billium_collection_work'))
             ->where('step_id', $claim->stepId)->where('seller_ref', $ctx->caller()->sellerRef)
             ->where('environment', $ctx->caller()->environment)
             ->where('status', 'leased')->where('fence', $claim->fence)->whereRaw('next_attempt_at > clock_timestamp()');

@@ -8,6 +8,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Ledger\Contracts\LedgerParticipants;
 use Billium\Rating\Tests\Support\LedgerFault;
 use Billium\Rating\Tests\Support\RunnerSpy;
@@ -53,15 +54,15 @@ final class RatingBookingParticipantAtomicityTest extends RatingTestCase
             ['billium_outbox_event', 'AFTER INSERT'],
             ['billium_rating_event', 'AFTER INSERT'],
         ] as [$table, $timing]) {
-            $this->owner()->unprepared("CREATE FUNCTION public.billium_test_rating_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test rating fault'; END $$");
-            $this->owner()->unprepared("CREATE TRIGGER billium_test_rating_fault {$timing} ON {$table} FOR EACH ROW EXECUTE FUNCTION public.billium_test_rating_fault()");
+            $this->owner()->unprepared('CREATE FUNCTION '.BilliumSchema::current().".billium_test_rating_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test rating fault'; END $$");
+            $this->owner()->unprepared("CREATE TRIGGER billium_test_rating_fault {$timing} ON {$table} FOR EACH ROW EXECUTE FUNCTION ".BilliumSchema::current().'.billium_test_rating_fault()');
             try {
                 $this->book(prepared: $prepared, key: 'fault-'.$table);
                 self::fail('fault did not roll back');
             } catch (QueryException $error) {
                 self::assertStringContainsString('test rating fault', $error->getMessage());
             } finally {
-                $this->owner()->unprepared("DROP TRIGGER billium_test_rating_fault ON {$table}; DROP FUNCTION public.billium_test_rating_fault()");
+                $this->owner()->unprepared("DROP TRIGGER billium_test_rating_fault ON {$table}; DROP FUNCTION ".BilliumSchema::current().'.billium_test_rating_fault()');
             }
             self::assertSame($before, $this->ratingCounts());
             self::assertSame(0, $this->rows('billium_idempotency_receipt', "command_kind='rating.book.v1'"));
@@ -88,15 +89,15 @@ final class RatingBookingParticipantAtomicityTest extends RatingTestCase
     public function test_frontier_cas_zero_rows_rolls_back_the_completed_ledger_participant(): void
     {
         $prepared = $this->prepared();
-        $this->owner()->unprepared('CREATE FUNCTION public.billium_test_rating_cas() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$');
-        $this->owner()->unprepared('CREATE TRIGGER billium_test_rating_cas BEFORE UPDATE ON billium_rating_source_frontier FOR EACH ROW EXECUTE FUNCTION public.billium_test_rating_cas()');
+        $this->owner()->unprepared('CREATE FUNCTION '.BilliumSchema::current().'.billium_test_rating_cas() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$');
+        $this->owner()->unprepared('CREATE TRIGGER billium_test_rating_cas BEFORE UPDATE ON billium_rating_source_frontier FOR EACH ROW EXECUTE FUNCTION '.BilliumSchema::current().'.billium_test_rating_cas()');
         try {
             $this->book($prepared);
             self::fail('lost CAS accepted');
         } catch (ProblemException $error) {
             self::assertSame('billium.rating.frozen_input_stale', $error->detail);
         } finally {
-            $this->owner()->unprepared('DROP TRIGGER billium_test_rating_cas ON billium_rating_source_frontier; DROP FUNCTION public.billium_test_rating_cas()');
+            $this->owner()->unprepared('DROP TRIGGER billium_test_rating_cas ON billium_rating_source_frontier; DROP FUNCTION '.BilliumSchema::current().'.billium_test_rating_cas()');
         }
         self::assertSame(0, array_sum($this->ratingCounts()));
         self::assertSame(0, $this->rows('billium_idempotency_receipt', "command_kind='rating.book.v1'"));
@@ -160,13 +161,13 @@ final class RatingBookingParticipantAtomicityTest extends RatingTestCase
         $prepared = $this->prepared();
         $tables = ['billium_rating_run', 'billium_rating_rated_basis', 'billium_rating_rated_line', 'billium_rating_booking',
             'billium_rating_source_frontier', 'billium_rating_event', 'billium_obligation', 'billium_outbox_event', 'billium_idempotency_receipt', 'billium_money_commit_log'];
-        $this->owner()->unprepared(<<<'SQL'
-            CREATE FUNCTION public.billium_test_rating_tx() RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN INSERT INTO public.billium_test_effect(seller_ref,environment,ref,note)
+        $this->owner()->unprepared(BilliumSchema::sql(<<<'SQL'
+            CREATE FUNCTION {schema}.billium_test_rating_tx() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN INSERT INTO {schema}.billium_test_effect(seller_ref,environment,ref,note)
                 VALUES('seller-a','test',TG_TABLE_NAME,txid_current()::text); RETURN NEW; END $$;
-            SQL);
+            SQL));
         foreach ($tables as $table) {
-            $this->owner()->unprepared("CREATE TRIGGER billium_test_rating_tx AFTER INSERT ON {$table} FOR EACH ROW EXECUTE FUNCTION public.billium_test_rating_tx()");
+            $this->owner()->unprepared("CREATE TRIGGER billium_test_rating_tx AFTER INSERT ON {$table} FOR EACH ROW EXECUTE FUNCTION ".BilliumSchema::current().'.billium_test_rating_tx()');
         }
         try {
             $this->book($prepared);
@@ -179,7 +180,7 @@ final class RatingBookingParticipantAtomicityTest extends RatingTestCase
             foreach ($tables as $table) {
                 $this->owner()->unprepared("DROP TRIGGER billium_test_rating_tx ON {$table}");
             }
-            $this->owner()->unprepared('DROP FUNCTION public.billium_test_rating_tx()');
+            $this->owner()->unprepared('DROP FUNCTION '.BilliumSchema::current().'.billium_test_rating_tx()');
         }
     }
 }

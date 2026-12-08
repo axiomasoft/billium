@@ -11,6 +11,9 @@ use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\Receipt;
+use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Ledger\Contracts\LedgerParticipants;
 use Billium\Ledger\Contracts\LedgerQueries;
 use Billium\Ledger\Data\Invoices\CreditNoteLine;
@@ -197,140 +200,146 @@ final readonly class LedgerImportMonetaryAdapter implements ImportMonetaryPort
         }
 
         $caller = ($this->callers)()->current();
-        $db = $this->connection();
-        $observed = $db->selectOne(
-            'SELECT id FROM public.billium_observed_payment '
-            .'WHERE installation_ref = ? AND seller_ref = ? AND environment = ? '
-            .'AND source_authority = ? AND operation_ref = ?',
-            [$caller->installationRef, $caller->sellerRef, $caller->environment, $sourceAuthority, $operationRef],
-        );
-        if (! is_object($observed)) {
-            return new ImportObservationOutcome(status: ImportObservationOutcome::STATUS_ABSENT);
-        }
 
-        $observedId = self::intField($observed, 'id');
-        $park = $db->selectOne(
-            'SELECT dependency_kind, dependency_ref FROM public.billium_observation_park '
-            .'WHERE seller_ref = ? AND environment = ? AND observed_payment_id = ? AND revision = ? AND released_at IS NULL',
-            [$caller->sellerRef, $caller->environment, $observedId, $operationRevision],
-        );
-        if (is_object($park)) {
-            $depKind = self::strField($park, 'dependency_kind');
-
-            return new ImportObservationOutcome(
-                status: ImportObservationOutcome::STATUS_PARKED,
-                projectionStatus: $depKind === 'settlement_intent' ? 'allocation_pending' : 'parked_'.$depKind,
+        return $this->readInScope($caller, function (Connection $db) use ($caller, $queries, $sourceAuthority, $operationRef, $operationKind, $operationRevision): ImportObservationOutcome {
+            $observed = $db->selectOne(
+                'SELECT id FROM '.BilliumSchema::current().'.billium_observed_payment '
+                .'WHERE installation_ref = ? AND seller_ref = ? AND environment = ? '
+                .'AND source_authority = ? AND operation_ref = ?',
+                [$caller->installationRef, $caller->sellerRef, $caller->environment, $sourceAuthority, $operationRef],
             );
-        }
+            if (! is_object($observed)) {
+                return new ImportObservationOutcome(status: ImportObservationOutcome::STATUS_ABSENT);
+            }
 
-        if ($operationKind === 'charge') {
-            try {
-                $status = $queries->paymentStatus($operationRef, $sourceAuthority);
-                $projectionStatus = is_string($status['projectionStatus'] ?? null) ? $status['projectionStatus'] : null;
-                if ($projectionStatus === 'held_discrepancy') {
-                    return new ImportObservationOutcome(
-                        status: ImportObservationOutcome::STATUS_HELD_DISCREPANCY,
-                        projectionStatus: $projectionStatus,
-                    );
-                }
+            $observedId = self::intField($observed, 'id');
+            $park = $db->selectOne(
+                'SELECT dependency_kind, dependency_ref FROM '.BilliumSchema::current().'.billium_observation_park '
+                .'WHERE seller_ref = ? AND environment = ? AND observed_payment_id = ? AND revision = ? AND released_at IS NULL',
+                [$caller->sellerRef, $caller->environment, $observedId, $operationRevision],
+            );
+            if (is_object($park)) {
+                $depKind = self::strField($park, 'dependency_kind');
 
                 return new ImportObservationOutcome(
                     status: ImportObservationOutcome::STATUS_PARKED,
-                    projectionStatus: $projectionStatus ?? 'allocation_pending',
+                    projectionStatus: $depKind === 'settlement_intent' ? 'allocation_pending' : 'parked_'.$depKind,
                 );
-            } catch (ProblemException) {
-                return new ImportObservationOutcome(status: ImportObservationOutcome::STATUS_ABSENT);
             }
-        }
 
-        return new ImportObservationOutcome(status: ImportObservationOutcome::STATUS_ABSENT);
+            if ($operationKind === 'charge') {
+                try {
+                    $status = $queries->paymentStatus($operationRef, $sourceAuthority);
+                    $projectionStatus = is_string($status['projectionStatus'] ?? null) ? $status['projectionStatus'] : null;
+                    if ($projectionStatus === 'held_discrepancy') {
+                        return new ImportObservationOutcome(
+                            status: ImportObservationOutcome::STATUS_HELD_DISCREPANCY,
+                            projectionStatus: $projectionStatus,
+                        );
+                    }
+
+                    return new ImportObservationOutcome(
+                        status: ImportObservationOutcome::STATUS_PARKED,
+                        projectionStatus: $projectionStatus ?? 'allocation_pending',
+                    );
+                } catch (ProblemException) {
+                    return new ImportObservationOutcome(status: ImportObservationOutcome::STATUS_ABSENT);
+                }
+            }
+
+            return new ImportObservationOutcome(status: ImportObservationOutcome::STATUS_ABSENT);
+        });
     }
 
     #[Override]
     public function inspectOriginalChargeForRefund(string $sourceAuthority, string $originalPaymentRef, Money $refundMoney): array
     {
         $caller = ($this->callers)()->current();
-        $db = $this->connection();
-        $payment = $db->selectOne(
-            'SELECT p.currency, p.captured_minor, p.refunded_minor, p.financial_hold, o.provider_account_ref '
-            .'FROM public.billium_payment p '
-            .'LEFT JOIN public.billium_observed_payment o ON o.installation_ref = p.installation_ref '
-            .'AND o.seller_ref = p.seller_ref AND o.environment = p.environment '
-            .'AND o.source_authority = p.source_authority AND o.source_lineage = p.source_lineage AND o.operation_ref = p.operation_ref '
-            .'WHERE p.installation_ref = ? AND p.seller_ref = ? AND p.environment = ? '
-            ."AND p.source_authority = ? AND p.payment_ref = ? AND p.kind = 'charge'",
-            [$caller->installationRef, $caller->sellerRef, $caller->environment, $sourceAuthority, $originalPaymentRef],
-        );
-        if (! is_object($payment)) {
-            return ['exists' => false];
-        }
 
-        $currency = self::strField($payment, 'currency');
-        $capturedMinor = self::intField($payment, 'captured_minor');
-        $refundedMinor = self::intField($payment, 'refunded_minor');
-        $hold = ($payment->financial_hold ?? false) === true;
-        $providerAccountRef = is_string($payment->provider_account_ref ?? null) ? $payment->provider_account_ref : '';
-        $rawExistingDetails = $db->scalar(
-            'SELECT COALESCE(SUM(latest.captured_minor), 0) FROM ('
-            .'SELECT DISTINCT ON (o.id) r.captured_minor '
-            .'FROM public.billium_observed_payment o '
-            .'JOIN public.billium_observed_payment_revision r '
-            .'ON r.observed_payment_id = o.id AND r.seller_ref = o.seller_ref AND r.environment = o.environment '
-            .'WHERE o.installation_ref = ? AND o.seller_ref = ? AND o.environment = ? '
-            ."AND o.source_authority = ? AND o.original_ref = ? AND o.kind = 'refund' "
-            .'ORDER BY o.id, r.revision DESC'
-            .') latest',
-            [$caller->installationRef, $caller->sellerRef, $caller->environment, $sourceAuthority, $originalPaymentRef],
-        );
-        $existingDetailsMinor = is_int($rawExistingDetails)
-            ? $rawExistingDetails
-            : (is_string($rawExistingDetails) && preg_match('/^-?[0-9]+$/', $rawExistingDetails) === 1 ? (int) $rawExistingDetails : 0);
+        return $this->readInScope($caller, static function (Connection $db) use ($caller, $sourceAuthority, $originalPaymentRef, $refundMoney): array {
+            $payment = $db->selectOne(
+                'SELECT p.currency, p.captured_minor, p.refunded_minor, p.financial_hold, o.provider_account_ref '
+                .'FROM '.BilliumSchema::current().'.billium_payment p '
+                .'LEFT JOIN '.BilliumSchema::current().'.billium_observed_payment o ON o.installation_ref = p.installation_ref '
+                .'AND o.seller_ref = p.seller_ref AND o.environment = p.environment '
+                .'AND o.source_authority = p.source_authority AND o.source_lineage = p.source_lineage AND o.operation_ref = p.operation_ref '
+                .'WHERE p.installation_ref = ? AND p.seller_ref = ? AND p.environment = ? '
+                ."AND p.source_authority = ? AND p.payment_ref = ? AND p.kind = 'charge'",
+                [$caller->installationRef, $caller->sellerRef, $caller->environment, $sourceAuthority, $originalPaymentRef],
+            );
+            if (! is_object($payment)) {
+                return ['exists' => false];
+            }
 
-        $effectiveCapacity = max(0, $capturedMinor - max($refundedMinor, $existingDetailsMinor));
+            $currency = self::strField($payment, 'currency');
+            $capturedMinor = self::intField($payment, 'captured_minor');
+            $refundedMinor = self::intField($payment, 'refunded_minor');
+            $hold = ($payment->financial_hold ?? false) === true;
+            $providerAccountRef = is_string($payment->provider_account_ref ?? null) ? $payment->provider_account_ref : '';
+            $rawExistingDetails = $db->scalar(
+                'SELECT COALESCE(SUM(latest.captured_minor), 0) FROM ('
+                .'SELECT DISTINCT ON (o.id) r.captured_minor '
+                .'FROM '.BilliumSchema::current().'.billium_observed_payment o '
+                .'JOIN '.BilliumSchema::current().'.billium_observed_payment_revision r '
+                .'ON r.observed_payment_id = o.id AND r.seller_ref = o.seller_ref AND r.environment = o.environment '
+                .'WHERE o.installation_ref = ? AND o.seller_ref = ? AND o.environment = ? '
+                ."AND o.source_authority = ? AND o.original_ref = ? AND o.kind = 'refund' "
+                .'ORDER BY o.id, r.revision DESC'
+                .') latest',
+                [$caller->installationRef, $caller->sellerRef, $caller->environment, $sourceAuthority, $originalPaymentRef],
+            );
+            $existingDetailsMinor = is_int($rawExistingDetails)
+                ? $rawExistingDetails
+                : (is_string($rawExistingDetails) && preg_match('/^-?[0-9]+$/', $rawExistingDetails) === 1 ? (int) $rawExistingDetails : 0);
 
-        return [
-            'exists' => true,
-            'currency' => $currency,
-            'providerAccountRef' => $providerAccountRef,
-            'normalCapacityMinor' => $effectiveCapacity,
-            'allowed' => ! $hold && $currency === $refundMoney->currency->code && $refundMoney->minor <= $effectiveCapacity,
-            'financialHold' => $hold,
-        ];
+            $effectiveCapacity = max(0, $capturedMinor - max($refundedMinor, $existingDetailsMinor));
+
+            return [
+                'exists' => true,
+                'currency' => $currency,
+                'providerAccountRef' => $providerAccountRef,
+                'normalCapacityMinor' => $effectiveCapacity,
+                'allowed' => ! $hold && $currency === $refundMoney->currency->code && $refundMoney->minor <= $effectiveCapacity,
+                'financialHold' => $hold,
+            ];
+        });
     }
 
     #[Override]
     public function inspectObligation(string $obligationRef): array
     {
         $caller = ($this->callers)()->current();
-        $db = $this->connection();
-        $row = $db->selectOne(
-            'SELECT o.billing_account_ref, o.customer_ref, o.component_ref, o.basis_ref, o.currency, '
-            .'o.amount_due_minor, o.open_minor, o.status, o.terms_digest, o.price_version_ref, o.tax_snapshot_ref, '
-            .'i.invoice_ref '
-            .'FROM public.billium_obligation o '
-            .'LEFT JOIN public.billium_invoice i ON i.id = o.billed_invoice_id '
-            .'WHERE o.installation_ref = ? AND o.seller_ref = ? AND o.environment = ? AND o.obligation_ref = ?',
-            [$caller->installationRef, $caller->sellerRef, $caller->environment, $obligationRef],
-        );
-        if (! is_object($row)) {
-            return ['exists' => false];
-        }
 
-        return [
-            'exists' => true,
-            'billingAccountRef' => self::strField($row, 'billing_account_ref'),
-            'customerRef' => self::strField($row, 'customer_ref'),
-            'componentRef' => self::strField($row, 'component_ref'),
-            'basisRef' => self::strField($row, 'basis_ref'),
-            'currency' => self::strField($row, 'currency'),
-            'dueMinor' => self::intField($row, 'amount_due_minor'),
-            'openMinor' => self::intField($row, 'open_minor'),
-            'status' => self::strField($row, 'status'),
-            'invoiceRef' => is_string($row->invoice_ref ?? null) ? $row->invoice_ref : null,
-            'termsDigest' => self::strField($row, 'terms_digest'),
-            'priceVersionRef' => is_string($row->price_version_ref ?? null) ? $row->price_version_ref : null,
-            'taxSnapshotRef' => is_string($row->tax_snapshot_ref ?? null) ? $row->tax_snapshot_ref : null,
-        ];
+        return $this->readInScope($caller, static function (Connection $db) use ($caller, $obligationRef): array {
+            $row = $db->selectOne(
+                'SELECT o.billing_account_ref, o.customer_ref, o.component_ref, o.basis_ref, o.currency, '
+                .'o.amount_due_minor, o.open_minor, o.status, o.terms_digest, o.price_version_ref, o.tax_snapshot_ref, '
+                .'i.invoice_ref '
+                .'FROM '.BilliumSchema::current().'.billium_obligation o '
+                .'LEFT JOIN '.BilliumSchema::current().'.billium_invoice i ON i.id = o.billed_invoice_id '
+                .'WHERE o.installation_ref = ? AND o.seller_ref = ? AND o.environment = ? AND o.obligation_ref = ?',
+                [$caller->installationRef, $caller->sellerRef, $caller->environment, $obligationRef],
+            );
+            if (! is_object($row)) {
+                return ['exists' => false];
+            }
+
+            return [
+                'exists' => true,
+                'billingAccountRef' => self::strField($row, 'billing_account_ref'),
+                'customerRef' => self::strField($row, 'customer_ref'),
+                'componentRef' => self::strField($row, 'component_ref'),
+                'basisRef' => self::strField($row, 'basis_ref'),
+                'currency' => self::strField($row, 'currency'),
+                'dueMinor' => self::intField($row, 'amount_due_minor'),
+                'openMinor' => self::intField($row, 'open_minor'),
+                'status' => self::strField($row, 'status'),
+                'invoiceRef' => is_string($row->invoice_ref ?? null) ? $row->invoice_ref : null,
+                'termsDigest' => self::strField($row, 'terms_digest'),
+                'priceVersionRef' => is_string($row->price_version_ref ?? null) ? $row->price_version_ref : null,
+                'taxSnapshotRef' => is_string($row->tax_snapshot_ref ?? null) ? $row->tax_snapshot_ref : null,
+            ];
+        });
     }
 
     #[Override]
@@ -340,92 +349,115 @@ final readonly class LedgerImportMonetaryAdapter implements ImportMonetaryPort
         if ($caller->installationRef === '' || $caller->sellerRef === '' || $caller->environment === '') {
             throw new ProblemException(ProblemCode::AuthDenied, 'Conservation read requires an authenticated caller');
         }
-        $db = $this->connection();
 
-        /** @var array<string, array<string, int>> $stats */
-        $stats = [];
-        $ensure = static function (string $currency) use (&$stats): void {
-            $stats[$currency] ??= [
-                'due' => 0,
-                'adjusted' => 0,
-                'credited' => 0,
-                'settled' => 0,
-                'writtenOff' => 0,
-                'open' => 0,
-                'captured' => 0,
-                'refunded' => 0,
-                'allocated' => 0,
-                'liveAllocations' => 0,
-            ];
-        };
+        return $this->readInScope($caller, static function (Connection $db) use ($caller): array {
+            /** @var array<string, array<string, int>> $stats */
+            $stats = [];
+            $ensure = static function (string $currency) use (&$stats): void {
+                $stats[$currency] ??= [
+                    'due' => 0,
+                    'adjusted' => 0,
+                    'credited' => 0,
+                    'settled' => 0,
+                    'writtenOff' => 0,
+                    'open' => 0,
+                    'captured' => 0,
+                    'refunded' => 0,
+                    'allocated' => 0,
+                    'liveAllocations' => 0,
+                ];
+            };
 
-        $obligations = $db->select(
-            'SELECT currency, COALESCE(SUM(amount_due_minor), 0) AS due_minor, COALESCE(SUM(adjusted_minor), 0) AS adjusted_minor, '
-            .'COALESCE(SUM(credited_minor), 0) AS credited_minor, COALESCE(SUM(allocated_minor), 0) AS settled_minor, '
-            .'COALESCE(SUM(open_minor), 0) AS open_minor '
-            .'FROM public.billium_obligation '
-            .'WHERE installation_ref = ? AND seller_ref = ? AND environment = ? GROUP BY currency',
-            [$caller->installationRef, $caller->sellerRef, $caller->environment],
-        );
-        foreach ($obligations as $row) {
-            $c = self::strField($row, 'currency');
-            $ensure($c);
-            $stats[$c]['due'] = self::intField($row, 'due_minor');
-            $stats[$c]['adjusted'] = self::intField($row, 'adjusted_minor');
-            $stats[$c]['credited'] = self::intField($row, 'credited_minor');
-            $stats[$c]['settled'] = self::intField($row, 'settled_minor');
-            $stats[$c]['open'] = self::intField($row, 'open_minor');
-        }
-
-        $payments = $db->select(
-            'SELECT currency, COALESCE(SUM(captured_minor), 0) AS captured_minor, '
-            .'COALESCE(SUM(refunded_minor), 0) AS refunded_minor, COALESCE(SUM(allocated_minor), 0) AS allocated_minor '
-            .'FROM public.billium_payment '
-            ."WHERE installation_ref = ? AND seller_ref = ? AND environment = ? AND kind = 'charge' GROUP BY currency",
-            [$caller->installationRef, $caller->sellerRef, $caller->environment],
-        );
-        foreach ($payments as $row) {
-            $c = self::strField($row, 'currency');
-            $ensure($c);
-            $stats[$c]['captured'] = self::intField($row, 'captured_minor');
-            $stats[$c]['refunded'] = self::intField($row, 'refunded_minor');
-            $stats[$c]['allocated'] = self::intField($row, 'allocated_minor');
-        }
-
-        $allocations = $db->select(
-            'SELECT currency, COALESCE(SUM(amount_minor), 0) AS live_minor '
-            .'FROM public.billium_allocation '
-            .'WHERE installation_ref = ? AND seller_ref = ? AND environment = ? GROUP BY currency',
-            [$caller->installationRef, $caller->sellerRef, $caller->environment],
-        );
-        foreach ($allocations as $row) {
-            $c = self::strField($row, 'currency');
-            $ensure($c);
-            $stats[$c]['liveAllocations'] = self::intField($row, 'live_minor');
-        }
-
-        ksort($stats, SORT_STRING);
-        $result = [];
-        foreach ($stats as $currency => $s) {
-            $obligationConserved = ($s['due'] + $s['adjusted'] - $s['credited'] - $s['settled'] - $s['writtenOff']) === $s['open'];
-            $allocationConserved = $s['settled'] === $s['liveAllocations'] && $s['allocated'] <= $s['liveAllocations'];
-            $result[$currency] = new ImportCurrencyConservation(
-                currency: $currency,
-                obligationsDueMinor: $s['due'],
-                obligationsAdjustedMinor: $s['adjusted'],
-                obligationsCreditedMinor: $s['credited'],
-                obligationsSettledMinor: $s['settled'],
-                obligationsWrittenOffMinor: $s['writtenOff'],
-                obligationsOpenMinor: $s['open'],
-                paymentsCapturedMinor: $s['captured'],
-                paymentsRefundedMinor: $s['refunded'],
-                paymentsAllocatedMinor: $s['allocated'],
-                allocationsLiveMinor: $s['liveAllocations'],
-                conserved: $obligationConserved && $allocationConserved,
+            $obligations = $db->select(
+                'SELECT currency, COALESCE(SUM(amount_due_minor), 0) AS due_minor, COALESCE(SUM(adjusted_minor), 0) AS adjusted_minor, '
+                .'COALESCE(SUM(credited_minor), 0) AS credited_minor, COALESCE(SUM(allocated_minor), 0) AS settled_minor, '
+                .'COALESCE(SUM(open_minor), 0) AS open_minor '
+                .'FROM '.BilliumSchema::current().'.billium_obligation '
+                .'WHERE installation_ref = ? AND seller_ref = ? AND environment = ? GROUP BY currency',
+                [$caller->installationRef, $caller->sellerRef, $caller->environment],
             );
+            foreach ($obligations as $row) {
+                $c = self::strField($row, 'currency');
+                $ensure($c);
+                $stats[$c]['due'] = self::intField($row, 'due_minor');
+                $stats[$c]['adjusted'] = self::intField($row, 'adjusted_minor');
+                $stats[$c]['credited'] = self::intField($row, 'credited_minor');
+                $stats[$c]['settled'] = self::intField($row, 'settled_minor');
+                $stats[$c]['open'] = self::intField($row, 'open_minor');
+            }
+
+            $payments = $db->select(
+                'SELECT currency, COALESCE(SUM(captured_minor), 0) AS captured_minor, '
+                .'COALESCE(SUM(refunded_minor), 0) AS refunded_minor, COALESCE(SUM(allocated_minor), 0) AS allocated_minor '
+                .'FROM '.BilliumSchema::current().'.billium_payment '
+                ."WHERE installation_ref = ? AND seller_ref = ? AND environment = ? AND kind = 'charge' GROUP BY currency",
+                [$caller->installationRef, $caller->sellerRef, $caller->environment],
+            );
+            foreach ($payments as $row) {
+                $c = self::strField($row, 'currency');
+                $ensure($c);
+                $stats[$c]['captured'] = self::intField($row, 'captured_minor');
+                $stats[$c]['refunded'] = self::intField($row, 'refunded_minor');
+                $stats[$c]['allocated'] = self::intField($row, 'allocated_minor');
+            }
+
+            $allocations = $db->select(
+                'SELECT currency, COALESCE(SUM(amount_minor), 0) AS live_minor '
+                .'FROM '.BilliumSchema::current().'.billium_allocation '
+                .'WHERE installation_ref = ? AND seller_ref = ? AND environment = ? GROUP BY currency',
+                [$caller->installationRef, $caller->sellerRef, $caller->environment],
+            );
+            foreach ($allocations as $row) {
+                $c = self::strField($row, 'currency');
+                $ensure($c);
+                $stats[$c]['liveAllocations'] = self::intField($row, 'live_minor');
+            }
+
+            ksort($stats, SORT_STRING);
+            $result = [];
+            foreach ($stats as $currency => $s) {
+                $obligationConserved = ($s['due'] + $s['adjusted'] - $s['credited'] - $s['settled'] - $s['writtenOff']) === $s['open'];
+                $allocationConserved = $s['settled'] === $s['liveAllocations'] && $s['allocated'] <= $s['liveAllocations'];
+                $result[$currency] = new ImportCurrencyConservation(
+                    currency: $currency,
+                    obligationsDueMinor: $s['due'],
+                    obligationsAdjustedMinor: $s['adjusted'],
+                    obligationsCreditedMinor: $s['credited'],
+                    obligationsSettledMinor: $s['settled'],
+                    obligationsWrittenOffMinor: $s['writtenOff'],
+                    obligationsOpenMinor: $s['open'],
+                    paymentsCapturedMinor: $s['captured'],
+                    paymentsRefundedMinor: $s['refunded'],
+                    paymentsAllocatedMinor: $s['allocated'],
+                    allocationsLiveMinor: $s['liveAllocations'],
+                    conserved: $obligationConserved && $allocationConserved,
+                );
+            }
+
+            return $result;
+        });
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(Connection): T  $read
+     * @return T
+     */
+    private function readInScope(Caller $caller, Closure $read): mixed
+    {
+        $db = $this->connection();
+        if ($db->transactionLevel() > 0) {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read($db);
         }
 
-        return $result;
+        return $db->transaction(static function () use ($db, $caller, $read): mixed {
+            RlsSessionContext::apply($db, $caller);
+
+            return $read($db);
+        });
     }
 
     private function connection(): Connection

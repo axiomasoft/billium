@@ -14,6 +14,7 @@ use Billium\Core\Contracts\Runtime\FinancialAuthorityEvidence;
 use Billium\Core\Contracts\Runtime\FinancialSessionAdmission;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\RecoveryCoverage;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\Support\Concurrency\WorkerApplication;
@@ -128,7 +129,9 @@ final class CounterIndependentRecoveryTest extends PlatformTestCase
             self::assertSame($copy, $db->scalar('SELECT current_database()'));
             self::assertSame($variant === 'lower' ? ['snapshot'] : ['committed-first', 'snapshot'], $this->facts($clone));
             if ($variant === 'greater') {
-                $db->insert("INSERT INTO billium_money_commit_log (kind, session_epoch) VALUES ('diagnostic.only', 1)");
+                $clone->make(DatabaseManager::class)->connection('billium_owner')->insert(
+                    'INSERT INTO '.BilliumSchema::qualify('billium_money_commit_log')." (kind, session_epoch) VALUES ('diagnostic.only', 1)",
+                );
                 self::assertSame(['committed-first', 'snapshot'], $this->facts($clone));
             }
             $copyCounter = self::integer($db->scalar('SELECT max(commit_no) FROM billium_money_commit_log'));
@@ -216,7 +219,7 @@ final class CounterIndependentRecoveryTest extends PlatformTestCase
         $barrier = new ProcessBarrier(new DurableJournal($path));
         $db = $app->make(DatabaseManager::class)->connection();
         $db->listen(static function (QueryExecuted $query) use ($barrier): void {
-            if (str_starts_with($query->sql, 'INSERT INTO public.billium_money_commit_log ')) {
+            if (str_starts_with($query->sql, 'SELECT '.BilliumSchema::qualify('billium_append_money_commit').'(')) {
                 $barrier->arrive('counter-assigned');
                 $barrier->await('commit-allowed', 1, 40_000);
             }

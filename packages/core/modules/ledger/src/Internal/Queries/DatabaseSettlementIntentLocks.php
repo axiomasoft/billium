@@ -8,6 +8,7 @@ use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Ledger\Contracts\SettlementIntentLocks;
 use Billium\Ledger\Data\Runtime\BillingAccountScope;
@@ -25,7 +26,7 @@ final readonly class DatabaseSettlementIntentLocks implements SettlementIntentLo
             if ($scope->sellerRef !== $caller->sellerRef || $scope->environment !== $caller->environment || $businessIntentRef === '') {
                 throw new ProblemException(ProblemCode::ReferenceUnknown, 'Unknown settlement intent in this scope');
             }
-            $key = $db->table('billium_settlement_intent')->where('installation_ref', $caller->installationRef)->where('seller_ref', $scope->sellerRef)
+            $key = $db->table(BilliumSchema::qualify('billium_settlement_intent'))->where('installation_ref', $caller->installationRef)->where('seller_ref', $scope->sellerRef)
                 ->where('environment', $scope->environment)->where('billing_account_ref', $scope->billingAccountRef)->where('business_intent_ref', $businessIntentRef)->value('id');
             if (! is_int($key) && (! is_string($key) || ! ctype_digit($key))) {
                 throw new ProblemException(ProblemCode::ReferenceUnknown, 'Unknown settlement intent in this scope');

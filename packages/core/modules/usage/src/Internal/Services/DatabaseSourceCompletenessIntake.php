@@ -9,6 +9,7 @@ use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runtime\FinancialMode;
@@ -42,19 +43,19 @@ final readonly class DatabaseSourceCompletenessIntake implements SourceCompleten
             body: function (TransactionContext $context) use ($command, $evidence): FreezeReceipt {
                 $this->runner->assertCurrent(context: $context, moduleId: 'usage');
                 $db = $this->store->database($context->connectionName());
-                $db->statement(query: 'INSERT INTO public.billium_usage_source_head (seller_ref,environment,source_ref)
+                $db->statement(query: 'INSERT INTO '.BilliumSchema::current().'.billium_usage_source_head (seller_ref,environment,source_ref)
                     VALUES (?,?,?) ON CONFLICT DO NOTHING', bindings: [$command->sellerRef, $command->environment, $evidence->sourceRef]);
                 $context->lock(new LockRequest(
                     rank: LockRank::UsageSeries, table: 'billium_usage_source_head', keys: [$evidence->sourceRef], keyColumn: 'source_ref',
                 ));
                 $scope = ['seller_ref' => $command->sellerRef, 'environment' => $command->environment,
                     'source_ref' => $evidence->sourceRef, 'evidence_seq' => $evidence->evidenceSeq];
-                $existing = $db->table('billium_usage_source_completeness')->where($scope)->first();
+                $existing = $db->table(BilliumSchema::qualify('billium_usage_source_completeness'))->where($scope)->first();
                 if ($existing !== null && $existing->evidence_digest !== $evidence->evidenceDigest) {
                     throw UsageProblems::error('completeness_conflict');
                 }
                 if ($existing === null) {
-                    $db->table('billium_usage_source_completeness')->insert([
+                    $db->table(BilliumSchema::qualify('billium_usage_source_completeness'))->insert([
                         ...$scope, 'status' => $evidence->status->value,
                         'range_start_micros' => $evidence->rangeStartMicros, 'range_end_micros' => $evidence->rangeEndMicros,
                         'watermark_micros' => $evidence->watermarkMicros, 'repair_or_replay_ref' => $evidence->repairOrReplayRef,

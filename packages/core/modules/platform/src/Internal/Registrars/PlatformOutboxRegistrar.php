@@ -179,6 +179,7 @@ final class PlatformOutboxRegistrar implements PackageRegistrar
             $app->make(DatabaseManager::class),
             $app->make(BilliumOptions::class),
             new Codec,
+            static fn (): CallerContext => $app->make(CallerContext::class),
         ));
         $app->singleton(ImportPreviewEvaluator::class, static fn (Application $app): DefaultImportPreviewEvaluator => new DefaultImportPreviewEvaluator(
             $app->make(ImportIdentityStore::class),

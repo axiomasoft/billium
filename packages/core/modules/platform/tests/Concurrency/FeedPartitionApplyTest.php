@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Platform\Tests\Concurrency;
 
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Support\Concurrency\ConcurrencyStand;
 use Billium\Core\Tests\TestEnvironment;
 use Billium\Platform\Data\Inbox\CustodyDisposition;
@@ -51,7 +52,7 @@ final class FeedPartitionApplyTest extends InboxTestCase
     {
         $paused = false;
         $this->owner()->listen(function (QueryExecuted $query) use (&$paused): void {
-            if ($paused || ! str_contains($query->sql, 'SELECT * FROM public.billium_feed_partition')
+            if ($paused || ! str_contains($query->sql, 'SELECT * FROM '.BilliumSchema::current().'.billium_feed_partition')
                 || ! str_contains($query->sql, "state <> 'retired'")) {
                 return;
             }

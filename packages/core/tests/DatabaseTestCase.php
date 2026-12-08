@@ -7,6 +7,7 @@ namespace Billium\Core\Tests;
 use Billium\Core\BilliumCoreServiceProvider;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Modules\ModuleRegistry;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Support\SimulatedFinancialAuthorityEvidence;
 use Billium\Platform\Internal\EventContracts\DatabaseEventContractRegistrar;
 use Illuminate\Database\QueryException;
@@ -127,15 +128,16 @@ abstract class DatabaseTestCase extends TestCase
         self::assertSame(0, $owner->transactionLevel());
         self::assertSame(0, $this->app['db']->connection('pgsql')->transactionLevel());
         TestEnvironment::truncateBilliumTables($owner->getPdo());
+        $eventContractTable = BilliumSchema::qualify('billium_event_contract');
         // Keep the fixed v1 migration backfill intact unless a test changed it.
-        $contractsIntact = $owner->scalar(<<<'SQL'
-            SELECT (SELECT count(*) FROM public.billium_event_contract) = 7 AND NOT EXISTS (
-                SELECT 1 FROM public.billium_event_contract
+        $contractsIntact = $owner->scalar(<<<SQL
+            SELECT (SELECT count(*) FROM {$eventContractTable}) = 7 AND NOT EXISTS (
+                SELECT 1 FROM {$eventContractTable}
                 WHERE contract_revision <> 'events-2026-10-v1' OR status <> 'registered'
             )
             SQL);
         if (! $contractsIntact) {
-            $owner->unprepared('TRUNCATE public.billium_event_contract RESTART IDENTITY CASCADE');
+            $owner->unprepared("TRUNCATE {$eventContractTable} RESTART IDENTITY CASCADE");
             $modules = $this->app->make(ModuleRegistry::class);
             $ledger = $modules->descriptor('ledger');
             if ($ledger !== null) {
