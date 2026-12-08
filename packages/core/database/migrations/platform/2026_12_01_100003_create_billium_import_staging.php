@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -336,13 +335,6 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT', 'billium_import_mapping');
         RuntimeGrants::grant('UPDATE (billium_target_kind, billium_target_ref, import_policy_version, status, tombstone_reason, tombstoned_at, superseded_by_revision)', 'billium_import_mapping');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_import_receipt');
-
-        BilliumRls::groupA(DB::connection($this->getConnection()), [
-            'billium_import_batch',
-            'billium_import_record',
-            'billium_import_mapping',
-            'billium_import_receipt',
-        ]);
     }
 
     public function down(): never

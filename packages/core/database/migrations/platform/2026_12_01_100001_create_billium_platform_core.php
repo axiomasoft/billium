@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use Billium\Core\Database\BilliumSchema;
-use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -418,22 +417,6 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT', 'billium_module_state');
         RuntimeGrants::grant('UPDATE (state, config_revision, schema_version, generation, last_transition_ref, updated_at)', 'billium_module_state');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_module_transitions');
-
-        $db = DB::connection($this->getConnection());
-        BilliumRls::groupB($db, [
-            'billium_idempotency_receipt',
-            'billium_outbox_event',
-        ]);
-        BilliumRls::groupC($db, [
-            'billium_installation_state',
-            'billium_financial_session',
-            'billium_module_state',
-            'billium_module_transitions',
-        ]);
-        BilliumRls::groupD3($db, [
-            'billium_financial_session_event' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_financial_session p WHERE p.id = __SCHEMA__.billium_financial_session_event.session_id)',
-        ]);
-        BilliumRls::groupD4($db, ['billium_event_contract', 'billium_outbox_watermark', 'billium_money_commit_log']);
     }
 
     public function down(): never

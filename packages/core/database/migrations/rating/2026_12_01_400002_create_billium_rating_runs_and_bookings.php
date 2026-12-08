@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -197,20 +196,6 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_event');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_correction');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_correction_booking');
-
-        $db = DB::connection($this->getConnection());
-        BilliumRls::groupB($db, [
-            'billium_rating_run',
-            'billium_rating_rated_basis',
-            'billium_rating_booking',
-            'billium_rating_source_frontier',
-            'billium_rating_event',
-            'billium_rating_correction',
-        ]);
-        BilliumRls::groupD3($db, [
-            'billium_rating_rated_line' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_rating_rated_basis p WHERE p.id = __SCHEMA__.billium_rating_rated_line.basis_id)',
-            'billium_rating_correction_booking' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_rating_correction p WHERE p.id = __SCHEMA__.billium_rating_correction_booking.correction_id)',
-        ]);
     }
 
     public function down(): never

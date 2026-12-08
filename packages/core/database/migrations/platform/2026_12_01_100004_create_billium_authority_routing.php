@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Illuminate\Support\Facades\DB;
 use Packman\Schema\Laravel\PackmanMigration;
@@ -46,11 +45,6 @@ return new class extends PackmanMigration
             CREATE TRIGGER billium_intent_binding_append_only BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_intent_binding
                 FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_append_only();
             SQL));
-
-        BilliumRls::groupD2b(DB::connection($this->getConnection()), [
-            'billium_authority_route',
-            'billium_intent_binding',
-        ]);
     }
 
     public function down(): never

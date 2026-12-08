@@ -122,7 +122,7 @@ def main():
     for slug in ("core", "contracts", "testkit"):
         packages.append(package_archive(root, Path("packages") / slug, "0.1.0", archives))
     for slug in ("core", "schema", "plugins"):
-        packages.append(package_archive(packman, Path("packages") / slug, "0.1.1", archives))
+        packages.append(package_archive(packman, Path("packages") / slug, "0.1.2", archives))
 
     contracts(consumer / "contracts", packages)
     laravel(consumer / "laravel", packages)

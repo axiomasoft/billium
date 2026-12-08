@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -195,18 +194,6 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_recon_review');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_original_replay');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_original_identity_import');
-
-        $db = DB::connection($this->getConnection());
-        BilliumRls::groupA($db, [
-            'billium_execution_recon_review',
-            'billium_execution_original_replay',
-            'billium_execution_original_identity_import',
-        ]);
-        BilliumRls::groupD3($db, [
-            'billium_execution_recon_binding' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_execution_reconciliation_run p WHERE p.id = __SCHEMA__.billium_execution_recon_binding.run_id)',
-            'billium_execution_recon_page' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_execution_recon_binding p WHERE p.run_id = __SCHEMA__.billium_execution_recon_page.run_id)',
-            'billium_execution_recon_item' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_execution_recon_page p WHERE p.run_id = __SCHEMA__.billium_execution_recon_item.run_id AND p.page_no = __SCHEMA__.billium_execution_recon_item.page_no)',
-        ]);
     }
 
     public function down(): never

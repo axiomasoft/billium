@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -285,22 +284,6 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT', 'billium_usage_aggregate_distinct_member');
         RuntimeGrants::grant('SELECT', 'billium_usage_aggregate_reproducibility_event');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_usage_aggregate_event');
-
-        $db = DB::connection($this->getConnection());
-        BilliumRls::groupB($db, [
-            'billium_usage_source_finality_contract',
-            'billium_usage_aggregation_policy',
-            'billium_usage_source_head',
-            'billium_usage_source_completeness',
-            'billium_usage_aggregate_series_head',
-            'billium_usage_aggregate_snapshot',
-            'billium_usage_aggregate_event',
-        ]);
-        BilliumRls::groupD3($db, [
-            'billium_usage_aggregate_member' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_usage_aggregate_snapshot p WHERE p.id = __SCHEMA__.billium_usage_aggregate_member.snapshot_id)',
-            'billium_usage_aggregate_distinct_member' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_usage_aggregate_snapshot p WHERE p.id = __SCHEMA__.billium_usage_aggregate_distinct_member.snapshot_id)',
-            'billium_usage_aggregate_reproducibility_event' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_usage_aggregate_snapshot p WHERE p.id = __SCHEMA__.billium_usage_aggregate_reproducibility_event.snapshot_id)',
-        ]);
     }
 
     public function down(): never

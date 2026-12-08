@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -168,17 +167,6 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('UPDATE (state, superseded_by_occurrence_ref, rated_basis_ref, row_version)', 'billium_schedule_billing_occurrence');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_schedule_occurrence_amendment');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_schedule_occurrence_outbox');
-
-        $db = DB::connection($this->getConnection());
-        BilliumRls::groupB($db, [
-            'billium_schedule_billing_schedule',
-            'billium_schedule_billing_occurrence',
-            'billium_schedule_occurrence_amendment',
-            'billium_schedule_occurrence_outbox',
-        ]);
-        BilliumRls::groupD3($db, [
-            'billium_schedule_billing_schedule_revision' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_schedule_billing_schedule p WHERE p.id = __SCHEMA__.billium_schedule_billing_schedule_revision.schedule_id)',
-        ]);
     }
 
     public function down(): never

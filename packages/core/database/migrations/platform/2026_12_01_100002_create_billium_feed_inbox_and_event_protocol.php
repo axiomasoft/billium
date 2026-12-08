@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -820,31 +819,6 @@ return new class extends PackmanMigration
         RuntimeGrants::revokeAll('billium_feed_bootstrap_pin_auth');
         RuntimeGrants::grant('EXECUTE', 'FUNCTION billium_feed_register_bootstrap_pin(p_lease_ref text, p_pin_secret_hash text, p_command_lease_key text)');
         RuntimeGrants::grant('EXECUTE', 'FUNCTION billium_feed_extend_bootstrap_pin(p_lease_ref text, p_subscription_ref text, p_snapshot_ref text, p_pin_secret text, p_ttl_seconds integer, p_lease_token text)');
-
-        $db = DB::connection($this->getConnection());
-        BilliumRls::groupA($db, [
-            'billium_feed_observation_root_scope',
-            'billium_feed_command_lease',
-        ]);
-        BilliumRls::groupB($db, [
-            'billium_feed_partition',
-            'billium_feed_bootstrap_session',
-            'billium_inbox_message',
-        ]);
-        BilliumRls::groupC($db, ['billium_feed_observation_command']);
-        BilliumRls::groupD2a($db, [
-            'billium_outbox_command',
-            'billium_feed_subscription',
-            'billium_feed_bootstrap_lease',
-        ]);
-        BilliumRls::groupD3($db, [
-            'billium_feed_bootstrap_item' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_feed_bootstrap_session p WHERE p.id = __SCHEMA__.billium_feed_bootstrap_item.session_id)',
-            'billium_inbox_conflict' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_inbox_message p WHERE p.id = __SCHEMA__.billium_inbox_conflict.inbox_id)',
-            'billium_outbox_delivery' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_outbox_event p WHERE p.event_id = __SCHEMA__.billium_outbox_delivery.event_id)',
-            'billium_outbox_command_delivery' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_outbox_command p WHERE p.command_ref = __SCHEMA__.billium_outbox_command_delivery.event_id)',
-            'billium_feed_observation_scope_link' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_feed_observation_root_scope p WHERE p.id = __SCHEMA__.billium_feed_observation_scope_link.scope_id)',
-            'billium_feed_bootstrap_pin_auth' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_feed_bootstrap_lease p WHERE p.lease_ref = __SCHEMA__.billium_feed_bootstrap_pin_auth.lease_ref)',
-        ]);
     }
 
     public function down(): never

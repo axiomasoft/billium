@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -92,13 +91,6 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT', 'billium_collection_authorization');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_collection_dispatch_permit');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_collection_no_effect');
-
-        $db = DB::connection($this->getConnection());
-        BilliumRls::groupA($db, ['billium_collection_authorization']);
-        BilliumRls::groupD3($db, [
-            'billium_collection_dispatch_permit' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_collection_authorization p WHERE p.step_id = __SCHEMA__.billium_collection_dispatch_permit.step_id)',
-            'billium_collection_no_effect' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_collection_authorization p WHERE p.step_id = __SCHEMA__.billium_collection_no_effect.step_id)',
-        ]);
     }
 
     public function down(): never

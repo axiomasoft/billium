@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Ledger\Internal\Repositories\LedgerPrivileges;
 use Illuminate\Support\Facades\DB;
@@ -606,26 +605,6 @@ return new class extends PackmanMigration
 
             CREATE TRIGGER billium_settlement_intent_guard BEFORE UPDATE OR DELETE ON __SCHEMA__.billium_settlement_intent FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_settlement_intent_guard();
             SQL));
-
-        BilliumRls::groupA(DB::connection($this->getConnection()), [
-            'billium_allocation_receipt',
-            'billium_invoice',
-            'billium_obligation',
-            'billium_adjustment',
-            'billium_customer_credit',
-            'billium_settlement_intent',
-            'billium_settlement_target',
-            'billium_settlement_intent_closure',
-            'billium_observed_payment',
-            'billium_observed_payment_revision',
-            'billium_payment',
-            'billium_payment_revision',
-            'billium_allocation',
-            'billium_invoice_line',
-            'billium_credit_note',
-            'billium_ledger_discrepancy',
-            'billium_discrepancy_event',
-        ]);
     }
 
     public function down(): never

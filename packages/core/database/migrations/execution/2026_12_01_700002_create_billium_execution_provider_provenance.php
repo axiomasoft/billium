@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -217,12 +216,6 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_certified_absence');
         RuntimeGrants::grant('EXECUTE', 'FUNCTION billium_execution_accept_provider_fact(f jsonb, i jsonb)');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_execution_child_identity');
-
-        BilliumRls::groupA(DB::connection($this->getConnection()), [
-            'billium_execution_provider_identity',
-            'billium_execution_certified_absence',
-            'billium_execution_child_identity',
-        ]);
     }
 
     public function down(): never

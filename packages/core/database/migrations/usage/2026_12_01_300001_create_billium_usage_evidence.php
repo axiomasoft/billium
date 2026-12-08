@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -129,12 +128,6 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT', 'billium_usage_stream');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_usage_metric');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_usage_fact');
-
-        BilliumRls::groupB(DB::connection($this->getConnection()), [
-            'billium_usage_stream',
-            'billium_usage_metric',
-            'billium_usage_fact',
-        ]);
     }
 
     public function down(): never

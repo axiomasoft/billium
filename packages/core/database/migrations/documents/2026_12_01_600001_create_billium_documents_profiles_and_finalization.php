@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -136,12 +135,6 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT', 'billium_document_profile');
         RuntimeGrants::grant('SELECT, INSERT, UPDATE', 'billium_document_finalization');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_document_finalization_event');
-
-        BilliumRls::groupB(DB::connection($this->getConnection()), [
-            'billium_document_profile',
-            'billium_document_finalization',
-            'billium_document_finalization_event',
-        ]);
     }
 
     public function down(): never

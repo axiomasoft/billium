@@ -37,6 +37,8 @@ final class ExecutionTables
     /** @var WeakMap<TransactionContext,array<string,bool>> */
     private WeakMap $held;
 
+    private ?Caller $scopedCaller = null;
+
     public function __construct(private readonly DatabaseManager $databases, private readonly OperationRunner $runner, private readonly CallerContext $callers, private readonly BilliumOptions $options)
     {
         $this->held = new WeakMap;
@@ -53,7 +55,7 @@ final class ExecutionTables
 
     public function caller(?TransactionContext $context = null): Caller
     {
-        return $context?->caller() ?? $this->callers->current();
+        return $context?->caller() ?? $this->scopedCaller ?? $this->callers->current();
     }
 
     public function financial(TransactionContext $context): void
@@ -154,21 +156,27 @@ final class ExecutionTables
             return $read();
         }
         $db = $this->database();
-        $caller = $this->caller();
         if ($db->transactionLevel() > 0) {
-            RlsSessionContext::apply($db, $caller, [
+            RlsSessionContext::applyForValues($db, $scope->installationRef, $scope->sellerRef, $scope->environment, [
                 'billium.intent_owner_namespace' => $scope->intentOwnerNamespace,
             ]);
 
             return $read();
         }
+        $caller = $this->caller();
 
-        return $db->transaction(static function () use ($db, $caller, $scope, $read): mixed {
-            RlsSessionContext::apply($db, $caller, [
-                'billium.intent_owner_namespace' => $scope->intentOwnerNamespace,
-            ]);
+        return $db->transaction(function () use ($db, $caller, $scope, $read): mixed {
+            $previous = $this->scopedCaller;
+            $this->scopedCaller = $caller;
+            try {
+                RlsSessionContext::apply($db, $caller, [
+                    'billium.intent_owner_namespace' => $scope->intentOwnerNamespace,
+                ]);
 
-            return $read();
+                return $read();
+            } finally {
+                $this->scopedCaller = $previous;
+            }
         });
     }
 
