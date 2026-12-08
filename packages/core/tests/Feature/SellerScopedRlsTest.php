@@ -70,9 +70,9 @@ final class SellerScopedRlsTest extends UsageTestCase
         $owner->statement('DROP TABLE billium_test_effect');
         $this->assertCatalogIsolation($owner, $runtime);
 
-        // 0. Every one of the 152 tables has ENABLE ROW LEVEL SECURITY and strictly NO FORCE ROW LEVEL SECURITY.
+        // 0. Each migrated table enables row-level security without forcing it for the owner.
         $expectedTables = array_keys(MigrationTables::ownership(dirname(__DIR__, 2).'/database/migrations'));
-        self::assertCount(152, $expectedTables);
+        self::assertCount(153, $expectedTables);
 
         $rlsRows = $owner->select(
             "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
