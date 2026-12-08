@@ -340,7 +340,7 @@ final class CollectionIntegrationTest extends ExecutableCollectionTestCase
             $clone->make(Repository::class)->set('billium.collection.enabled', true);
             $clone->register(CollectionServiceProvider::class);
             $clone->instance(CollectionConsentGuard::class, new Scenario);
-            $db = $clone->make(DatabaseManager::class)->connection();
+            $db = $clone->make(DatabaseManager::class)->connection('billium_owner');
             self::assertSame(1, $db->table('billium_collection_authorization')->count());
             self::assertSame(0, $db->table('billium_collection_dispatch_permit')->count());
             self::assertSame(0, $db->table('billium_payment')->count());

@@ -13,6 +13,7 @@ use Billium\Contracts\Data\Money;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Tests\ExecutionTestCase;
 use Billium\Core\Tests\TestEnvironment;
 use Billium\Execution\Contracts\ExecutionHistoryQueries;
@@ -106,7 +107,7 @@ final class OutcomeProjectionBoundaryTest extends ExecutionTestCase
             }
 
             // Simulate custody pruning by the fixture owner. The original business identity remains independently readable.
-            $this->owner()->statement('TRUNCATE billium_idempotency_receipt');
+            $this->owner()->statement('TRUNCATE billium_idempotency_receipt, billium_opaque_receipt_lookup');
             $history = $app->make(ExecutionHistoryQueries::class);
             $original = $history->business($scope, 'remote-billium', 'checkout', 'intent-a');
             self::assertSame($receiptRef, $original->receiptRef);
@@ -278,7 +279,7 @@ final class OutcomeProjectionBoundaryTest extends ExecutionTestCase
             $this->assertIndexed($reader, $log, 'business_identity_digest =',
                 'billium_execution_business_identity_digest_unique');
             $this->assertIndexed($reader, $log, '"command_key" =', 'billium_idempotency_receipt_scope_key');
-            $this->assertIndexed($reader, $log, "result#>>'{body,receiptRef}'", 'billium_idempotency_opaque_receipt_scope');
+            $this->assertIndexed($reader, $log, 'billium_opaque_receipt_lookup', 'billium_opaque_receipt_lookup_key');
             $this->assertIndexed($reader, $log, '."billium_execution_admission_conflict"', 'billium_execution_admission_conflict_history');
             $this->assertIndexed($reader, $log, '."billium_execution_capacity"', 'billium_execution_capacity_');
             $foreign = new ExecutionScope($scope->installationRef, 'seller-b', $scope->environment, $scope->intentOwnerNamespace);
@@ -334,7 +335,12 @@ final class OutcomeProjectionBoundaryTest extends ExecutionTestCase
         self::assertNotNull($execution, 'Missing executed query '.$needle);
         /** @var list<mixed> $bindings */
         $bindings = $execution['bindings'];
-        $explain = $db->selectOne('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) '.self::text($execution['query']), $bindings);
+        $caller = $this->callers->current();
+        $explain = $db->transaction(static function () use ($db, $caller, $execution, $bindings): mixed {
+            RlsSessionContext::apply($db, $caller);
+
+            return $db->selectOne('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) '.self::text($execution['query']), $bindings);
+        });
         self::assertInstanceOf(stdClass::class, $explain);
         $plan = self::text($explain->{'QUERY PLAN'});
         self::assertTrue(array_any($indexes, static fn (string $index): bool => str_contains($plan, $index)), $plan);

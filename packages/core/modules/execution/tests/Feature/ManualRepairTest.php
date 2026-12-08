@@ -178,7 +178,7 @@ final class ManualRepairTest extends ExecutionTestCase
                 }
             }
             try {
-                $db->table('billium_execution_recon_review')->update(['severity' => 'high']);
+                $app->make(DatabaseManager::class)->connection()->table('billium_execution_recon_review')->update(['severity' => 'high']);
                 self::fail('Allowed immutable review update');
             } catch (QueryException $error) {
                 self::assertSame('42501', $error->getCode());

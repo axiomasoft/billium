@@ -20,6 +20,7 @@ return new class extends PackmanMigration
                 VALIDATE CONSTRAINT billium_document_legal_invoice_fk,
                 VALIDATE CONSTRAINT billium_document_legal_closing_type_check,
                 VALIDATE CONSTRAINT billium_document_legal_invoice_link_check;
+            SELECT __SCHEMA__.billium_record_module_schema_upgrade('documents', 4, 6);
             SQL));
     }
 

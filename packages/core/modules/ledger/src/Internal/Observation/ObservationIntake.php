@@ -79,7 +79,7 @@ final readonly class ObservationIntake implements QualifiedObservationApplier
         if ($result->disposition === CustodyDisposition::Conflict) {
             throw new ProblemException(ProblemCode::ObservationConflict, 'the event identity carries another content digest');
         }
-        if ($scope !== null) {
+        if ($scope !== null && ObservationOwnership::legacyRevisions($this->roots->connection(), $scope, [$envelope]) !== []) {
             $this->roots->root(function (TransactionContext $ctx) use ($scope, $raw, $envelope, $proof): void {
                 $db = $this->roots->connection();
                 if (ObservationOwnership::hasLegacyRevision($db, $envelope)) {

@@ -8,7 +8,9 @@ use Billium\Contracts\Data\Envelopes\PaymentObservation;
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\TransactionContext;
+use Billium\Core\Data\Runtime\FinancialScope;
 use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder;
 use Packman\Attributes\Internal;
@@ -27,6 +29,29 @@ final class ObservationOwnership
     public static function bindingKey(string $alias): string
     {
         return "encode(sha256(convert_to(jsonb_build_array({$alias}.seller_ref,{$alias}.environment,{$alias}.source_authority,{$alias}.operation_ref)::text,'UTF8')),'hex')";
+    }
+
+    /**
+     * @param  list<PaymentObservation>  $items
+     * @return list<PaymentObservation>
+     */
+    public static function legacyRevisions(Connection $db, FinancialScope $scope, array $items): array
+    {
+        if ($items === [] || $scope->sellerRef === null || $scope->environment === null) {
+            return [];
+        }
+
+        return $db->transaction(static function () use ($db, $scope, $items): array {
+            $db->statement('SET TRANSACTION READ ONLY');
+            RlsSessionContext::applyForValues($db, $scope->installationRef, $scope->sellerRef, $scope->environment, [
+                'billium.intent_owner_namespace' => $scope->intentOwnerNamespace ?? '',
+            ]);
+
+            return array_values(array_filter($items, static fn (PaymentObservation $o): bool => [
+                $o->installationRef, $o->sellerRef, $o->environment, $o->sourceAuthority,
+            ] === [$scope->installationRef, $scope->sellerRef, $scope->environment, $scope->sourceAuthority]
+                && self::hasLegacyRevision($db, $o)));
+        });
     }
 
     public static function hasLegacyRevision(Connection $db, PaymentObservation $o): bool

@@ -383,7 +383,7 @@ final class BillingRecoveryDrillTest extends ExecutionTestCase
 
                 return self::receipt();
             })->orThrow();
-            $owner->statement('TRUNCATE billium_idempotency_receipt');
+            $owner->statement('TRUNCATE billium_idempotency_receipt, billium_opaque_receipt_lookup');
             self::assertSame(0, $this->rows('billium_idempotency_receipt'));
 
             $replayed = $commands->admit($scope, $originalWire)->orThrow();

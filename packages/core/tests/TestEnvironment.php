@@ -95,7 +95,8 @@ final class TestEnvironment
         {schema}.billium_import_mapping_insert_guard(),
         {schema}.billium_import_mapping_guard(),
         {schema}.billium_closing_invoice_guard(),
-        {schema}.billium_document_delivery_parent_guard()
+        {schema}.billium_document_delivery_parent_guard(),
+        {schema}.billium_index_opaque_receipt()
         SQL.', '.self::COLLECTION_WORK_ROUTINES;
 
     public static function prepareFreshRebuild(Application $app): void

@@ -273,7 +273,7 @@ final class ExecutionAcceptanceRacesTest extends ExecutionTestCase
     private static function dispatchAndDeliver(Application $app, string $path, string $op): void
     {
         $app->make(AttemptWorker::class)->dispatch(Fixture::scope(), RefundCapacityTest::attemptRef($op), 'sender', new DateTimeImmutable('+1 minute'))->orThrow();
-        $db = $app->make(DatabaseManager::class)->connection();
+        $db = $app->make(DatabaseManager::class)->connection('billium_owner');
         $work = self::text($db->scalar("SELECT work_ref FROM billium_execution_provider_work WHERE operation_hint=? AND state='due'", [$op]));
         $reduction = $app->make(EvidenceReducer::class)->reduce($work);
         self::assertSame(ReductionDisposition::Applied, $reduction->disposition);
@@ -449,7 +449,7 @@ final class ExecutionAcceptanceRacesTest extends ExecutionTestCase
         $event = Inputs::providerInput($app);
         $scope = Fixture::scope();
         if ($i === 0) {
-            $db = $app->make(DatabaseManager::class)->connection();
+            $db = $app->make(DatabaseManager::class)->connection('billium_owner');
             $db->selectOne("SELECT pg_sleep(greatest(0,extract(epoch FROM (due_at-clock_timestamp())))::double precision+0.01) FROM billium_execution_dispatch_work WHERE state='due'");
             $r = $app->make(AttemptWorker::class)->recover($scope, UnknownResultTest::attemptRef(), 'lookup', new DateTimeImmutable('+1 minute'))->orThrow();
             self::assertSame('pending', $r->body['status']);
@@ -500,7 +500,7 @@ final class ExecutionAcceptanceRacesTest extends ExecutionTestCase
         }
         if ($i === 1) {
             $barrier->await('admission', 1, 30_000);
-            if ($app->make(DatabaseManager::class)->connection()->table('billium_execution_operation')->where('operation_ref', 'refund-30')->doesntExist()) {
+            if ($app->make(DatabaseManager::class)->connection('billium_owner')->table('billium_execution_operation')->where('operation_ref', 'refund-30')->doesntExist()) {
                 self::assertSame(0, OutcomeDeliveryTest::relay($app, $path)->claimed);
 
                 return ['result' => 'no observation'];

@@ -205,14 +205,14 @@
         "maxExclusive": "2.0.0"
       },
       "migrationStream": "platform",
-      "currentSchemaVersion": 4,
+      "currentSchemaVersion": 5,
       "supportedSchemaReadRange": {
-        "min": 4,
-        "max": 4
+        "min": 5,
+        "max": 5
       },
       "supportedSchemaWriteRange": {
-        "min": 4,
-        "max": 4
+        "min": 5,
+        "max": 5
       },
       "requiresModules": [],
       "requiresPorts": [
@@ -224,37 +224,38 @@
       "emits": [],
       "consumes": [],
       "ownedTables": [
-        "billium_idempotency_receipt",
-        "billium_outbox_event",
-        "billium_outbox_watermark",
-        "billium_money_commit_log",
-        "billium_installation_state",
-        "billium_financial_session",
-        "billium_financial_session_event",
-        "billium_module_state",
-        "billium_module_transitions",
+        "billium_authority_route",
         "billium_event_contract",
-        "billium_outbox_delivery",
-        "billium_outbox_command",
-        "billium_outbox_command_delivery",
-        "billium_feed_subscription",
-        "billium_feed_bootstrap_lease",
-        "billium_feed_command_lease",
-        "billium_feed_bootstrap_pin_auth",
-        "billium_feed_partition",
-        "billium_feed_bootstrap_session",
         "billium_feed_bootstrap_item",
-        "billium_inbox_message",
-        "billium_inbox_conflict",
+        "billium_feed_bootstrap_lease",
+        "billium_feed_bootstrap_pin_auth",
+        "billium_feed_bootstrap_session",
+        "billium_feed_command_lease",
+        "billium_feed_observation_command",
         "billium_feed_observation_root_scope",
         "billium_feed_observation_scope_link",
-        "billium_feed_observation_command",
+        "billium_feed_partition",
+        "billium_feed_subscription",
+        "billium_financial_session",
+        "billium_financial_session_event",
+        "billium_idempotency_receipt",
         "billium_import_batch",
-        "billium_import_record",
         "billium_import_mapping",
         "billium_import_receipt",
-        "billium_authority_route",
-        "billium_intent_binding"
+        "billium_import_record",
+        "billium_inbox_conflict",
+        "billium_inbox_message",
+        "billium_installation_state",
+        "billium_intent_binding",
+        "billium_module_state",
+        "billium_module_transitions",
+        "billium_money_commit_log",
+        "billium_opaque_receipt_lookup",
+        "billium_outbox_command",
+        "billium_outbox_command_delivery",
+        "billium_outbox_delivery",
+        "billium_outbox_event",
+        "billium_outbox_watermark"
       ],
       "configKeys": [
         "billium.connection",
@@ -282,7 +283,7 @@
         {
           "id": "2026_12_01_100001_create_billium_platform_core",
           "version": 1,
-          "checksum": "sha256:e60f5c632f5629fa83b441412f015b8eaad424aafb0d09dac398d5f6c93916fa"
+          "checksum": "sha256:44305a9afb82b50207ac785ef88ae84889c738f2513d79c9a3524458ad423331"
         },
         {
           "id": "2026_12_01_100002_create_billium_feed_inbox_and_event_protocol",
@@ -298,6 +299,11 @@
           "id": "2026_12_01_100004_create_billium_authority_routing",
           "version": 4,
           "checksum": "sha256:98608c03d0130fb2950aee71643ccc5561f8a91fe8d3dbac371284b161f57218"
+        },
+        {
+          "id": "2026_12_02_100005_create_billium_opaque_receipt_lookup",
+          "version": 5,
+          "checksum": "sha256:2c5516a6f19cc14b1b8149f8ef26625c24e72497862dbc683418f94347ffd8a9"
         }
       ],
       "disablePolicy": {
@@ -928,7 +934,7 @@
         {
           "id": "2026_12_02_600006_validate_billium_closing_documents",
           "version": 6,
-          "checksum": "sha256:77b81041384608541caf03ef4d395f9bbe65031746da21c2440c7f2a99e8b84f"
+          "checksum": "sha256:9905629d9973bc841e803c895b328cf5d7287c932eedc6033dbf8963722df3e7"
         }
       ],
       "disablePolicy": {

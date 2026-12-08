@@ -67,7 +67,7 @@ final readonly class BootstrapPartitionCommand
         }
         $session = $this->roots->root(fn (TransactionContext $context): int => $grant === null ? $this->feed->stageBootstrap($context, $snapshot) : $this->feed->stageQualifiedBootstrap($context, $snapshot, $grant), self::KIND, $mode, sourceAuthority: $snapshot->sourceAuthority, scope: $grant?->scope);
         if ($grant !== null) {
-            foreach ($authenticatedItems as $o) {
+            foreach (ObservationOwnership::legacyRevisions($this->roots->connection(), $grant->scope, $authenticatedItems) as $o) {
                 $this->roots->root(function (TransactionContext $ctx) use ($o, $grant): void {
                     $db = $this->roots->connection();
                     if (ObservationOwnership::hasLegacyRevision($db, $o)) {
