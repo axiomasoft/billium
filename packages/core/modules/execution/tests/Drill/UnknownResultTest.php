@@ -202,9 +202,9 @@ final class UnknownResultTest extends ExecutionTestCase
             Fixture::host($app, $path, cap: $cap, mode: ResponseMode::AcceptedThenTimeout, clock: $clock);
             $admitted = $app->make(RootPaymentCommands::class)->admit(Fixture::scope(), Fixture::wire())->orThrow();
             $worker = $app->make(AttemptWorker::class);
-            self::assertSame('unknown', $worker->dispatch(Fixture::scope(), self::attemptRef(), 'original', new DateTimeImmutable('+2 seconds'))->body['status']);
+            self::assertSame('unknown', $worker->dispatch(Fixture::scope(), self::attemptRef(), 'original', new DateTimeImmutable('+1 minute'))->body['status']);
             $clock->advance(2);
-            usleep(1_100_000);
+            self::awaitDispatchDue($this->owner(), self::attemptRef());
             self::assertSame('unknown', $worker->recover(Fixture::scope(), self::attemptRef(), 'lookup', new DateTimeImmutable('+20 seconds'))->body['status']);
             $replay = $app->make(RootPaymentCommands::class)->admit(Fixture::scope(), Fixture::wire(['commandKey' => Fixture::key(71)]))->orThrow();
             self::assertSame($admitted->body['receiptRef'], $replay->body['receiptRef']);
