@@ -154,7 +154,7 @@ final class ProviderWorkRestartTest extends ExecutionTestCase
             self::assertNotNull($attempt);
             self::assertNotNull($attempt->requestDeadlineAt);
             $host->retire($ticket->claims, 'retired-fixture-egress');
-            UnknownResultTest::awaitRequestDeadline($this->owner(), $attemptRef, $attempt->requestDeadlineAt);
+            UnknownResultTest::awaitDispatchDue($this->owner(), $attemptRef, $attempt->requestDeadlineAt);
             $clock->now = new DateTimeImmutable;
             $verifier = new SimulatedAbsenceVerifier(new DurableJournal($path), new DurableJournal($path.'.host'), new DurableJournal($path.'.cert'), $clock, $cap, static fn (): int => $app->make(DatabaseManager::class)->connection()->transactionLevel());
             $certificate = $verifier->certify($operation->binding, $attempt->providerReference, $operation->createdAt->modify('-1 minute'), $clock->now);

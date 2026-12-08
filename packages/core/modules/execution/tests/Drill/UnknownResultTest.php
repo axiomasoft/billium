@@ -122,12 +122,12 @@ final class UnknownResultTest extends ExecutionTestCase
         return count(array_filter(new DurableJournal($path)->records(), static fn (object $row): bool => $row instanceof JournalEvent && $row->kind === $kind));
     }
 
-    public static function awaitRequestDeadline(Connection $owner, string $attemptRef, DateTimeImmutable $deadline): void
+    public static function awaitDispatchDue(Connection $owner, string $attemptRef, ?DateTimeImmutable $deadline = null): void
     {
         self::assertNotNull($owner->selectOne(
             "SELECT pg_sleep(greatest(0, extract(epoch FROM (greatest(due_at, ?::timestamptz) - clock_timestamp())))::double precision)
              FROM billium_execution_dispatch_work WHERE attempt_ref = ? AND state = 'due'",
-            [$deadline->format('Y-m-d H:i:s.uP'), $attemptRef],
+            [$deadline?->format('Y-m-d H:i:s.uP'), $attemptRef],
         ));
     }
 
@@ -342,7 +342,7 @@ final class UnknownResultTest extends ExecutionTestCase
             self::assertNotNull($attempt->requestDeadlineAt);
             self::assertNotNull($attempt->startedAt);
             $host->retire($ticket->claims, 'retired-all-fixture-egress');
-            self::awaitRequestDeadline($this->owner(), $attempt->attemptRef, $attempt->requestDeadlineAt);
+            self::awaitDispatchDue($this->owner(), $attempt->attemptRef, $attempt->requestDeadlineAt);
             $clock->now = $case === 'short-window' ? $attempt->startedAt : new DateTimeImmutable;
             $verifier = new SimulatedAbsenceVerifier(new DurableJournal($path), new DurableJournal($path.'.host'), new DurableJournal($path.'.cert'), $clock, $cap,
                 static fn (): int => $app->make(DatabaseManager::class)->connection()->transactionLevel());
@@ -392,7 +392,7 @@ final class UnknownResultTest extends ExecutionTestCase
             self::assertSame(1, $this->rows('billium_execution_dispatch_work', "state='due'"));
             self::assertSame(1, $this->rows('billium_execution_provider_evidence', "signature_verdict='local_transport'"));
             self::assertSame(0, $this->rows('billium_execution_provider_fact'));
-            usleep(1_100_000);
+            self::awaitDispatchDue($this->owner(), self::attemptRef());
             self::assertSame('pending', $worker->recover(Fixture::scope(), self::attemptRef(), 'takeover', new DateTimeImmutable('+1 minute'))->body['status']);
             self::assertSame(1, self::events($path, 'provider.call'));
             self::assertSame(1, self::events($path, 'provider.lookup'));

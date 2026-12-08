@@ -147,7 +147,7 @@ final readonly class BridgeScenarioActions
         $attempt = $this->app->make(ExecutionStore::class)->attemptForOperation($scope, $operation)
             ?? throw new LogicException("Attempt not found for {$operation}");
         $worker = $this->app->make(AttemptWorker::class);
-        $lease = new DateTimeImmutable($mode === ResponseMode::AcceptedThenTimeout ? '+1 second' : '+1 minute');
+        $lease = new DateTimeImmutable('+1 minute');
         $outcome = $action === 'lookup'
             ? $worker->recover($scope, $attempt->attemptRef, 'bridge-recovery', $lease)
             : $worker->dispatch($scope, $attempt->attemptRef, 'bridge-worker', $lease);

@@ -52,7 +52,7 @@ trait CertifiesAbsentRefund
         $ticket = array_find($tickets->records(), static fn (object $entry): bool => $entry instanceof DispatchTicket && $entry->claims->operationRef === 'old');
         self::assertInstanceOf(DispatchTicket::class, $ticket);
         $host->retire($ticket->claims, 'independent-egress-retirement');
-        UnknownResultTest::awaitRequestDeadline($this->owner(), $ref, $attempt->requestDeadlineAt);
+        UnknownResultTest::awaitDispatchDue($this->owner(), $ref, $attempt->requestDeadlineAt);
         $clock->now = new DateTimeImmutable;
         $verifier = new SimulatedAbsenceVerifier(new DurableJournal($path), $tickets, new DurableJournal($path.'.cert'), $clock, $cap,
             static fn (): int => $app->make(DatabaseManager::class)->connection()->transactionLevel());
