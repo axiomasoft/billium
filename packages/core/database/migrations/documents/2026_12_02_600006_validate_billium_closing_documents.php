@@ -11,7 +11,7 @@ return new class extends PackmanMigration
     public function up(): void
     {
         // Packman holds the expansion locks to the end of --modules. Run the validation scans
-        // afterwards with scripts/db/validate-closing-documents.sql in a separate owner session.
+        // afterwards with database/maintenance/validate-closing-documents.sql in a separate owner session.
         DB::unprepared(BilliumSchema::sql(<<<'SQL'
             SET LOCAL lock_timeout = '2s';
             SET LOCAL statement_timeout = '30s';
