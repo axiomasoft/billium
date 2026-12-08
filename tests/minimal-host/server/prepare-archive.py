@@ -32,8 +32,7 @@ def stage(root: Path, work: Path) -> None:
     packages = [p for p in lock["packages"] if not p["name"].startswith("axiomasoft/")]
     for slug in ("core", "contracts"):
         packages.append(consumer.package_archive(root, Path("packages") / slug, "0.1.0", archives))
-    for slug in ("core", "schema", "plugins"):
-        packages.append(consumer.package_archive(packman, Path("packages") / slug, "0.1.1", archives))
+    packages.extend(consumer.packman_archives(packman, lock["packages"], archives))
 
     # Include server worktree files so the smoke is also runnable before the coordinator commits.
     server = root / "packages/server"

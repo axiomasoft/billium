@@ -410,7 +410,7 @@ final readonly class LoopbackHost implements Authenticator, AuthorizationVerdict
         $app->instance(CallerContext::class, new FixedCallerContext(new Caller(self::SELLER, 'test', self::INSTALLATION,
             'fixture-host', ['remote-billium'], [self::DEFAULT_NAMESPACE])));
         $path = $this->directory.'/provider.journal';
-        $refs = self::database($app)->table('billium_outbox_command')->orderBy('id')->pluck('command_ref');
+        $refs = self::database($app, owner: true)->table('billium_outbox_command')->orderBy('id')->pluck('command_ref');
         foreach ($refs as $ref) {
             OutcomeDeliveryTest::attest($app, $path, $ref);
         }

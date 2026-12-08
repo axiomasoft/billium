@@ -143,24 +143,25 @@ final readonly class BridgeScenarioActions
         $this->host->setCaller(new Caller($seller, 'test', BridgeHost::INSTALLATION, 'bridge-worker', ['remote-billium'], [$namespace]));
         $this->host->drivers()->setMode($mode, $account);
 
-        $db = BridgeHost::database($this->app);
-        $attempt = $db->table('billium_execution_attempt')
-            ->where('seller_ref', $seller)
-            ->where('operation_ref', $operation)
-            ->value('attempt_ref');
-        if (! is_string($attempt)) {
-            throw new LogicException("Attempt not found for {$operation}");
-        }
         $scope = BridgeHost::scope($seller, $namespace);
+        $attempt = $this->app->make(ExecutionStore::class)->attemptForOperation($scope, $operation)
+            ?? throw new LogicException("Attempt not found for {$operation}");
         $worker = $this->app->make(AttemptWorker::class);
         $lease = new DateTimeImmutable($mode === ResponseMode::AcceptedThenTimeout ? '+1 second' : '+1 minute');
         $outcome = $action === 'lookup'
-            ? $worker->recover($scope, $attempt, 'bridge-recovery', $lease)
-            : $worker->dispatch($scope, $attempt, 'bridge-worker', $lease);
+            ? $worker->recover($scope, $attempt->attemptRef, 'bridge-recovery', $lease)
+            : $worker->dispatch($scope, $attempt->attemptRef, 'bridge-worker', $lease);
         $outcome->orThrow();
 
+        $due = BridgeHost::database($this->app, true)->table('billium_execution_provider_work')
+            ->where('installation_ref', $scope->installationRef)
+            ->where('seller_ref', $scope->sellerRef)
+            ->where('environment', $scope->environment)
+            ->where('operation_hint', $operation)
+            ->where('state', 'due')
+            ->pluck('work_ref');
         $dispositions = [];
-        foreach ($db->table('billium_execution_provider_work')->where('operation_hint', $operation)->where('state', 'due')->pluck('work_ref') as $workRef) {
+        foreach ($due as $workRef) {
             $reduced = $this->app->make(EvidenceReducer::class)->reduce((string) $workRef);
             $dispositions[] = $reduced->disposition->value;
         }
@@ -488,11 +489,11 @@ final readonly class BridgeScenarioActions
     {
         $operation = (string) ($args['operation'] ?? 'ct13-op-1');
         $scope = BridgeHost::scope();
+        $attempt = $this->app->make(ExecutionStore::class)->attemptForOperation($scope, $operation)
+            ?? throw new LogicException("Attempt not found for {$operation}");
         $this->host->writerHost()->retire(BridgeHost::dispatchSessionRequest($scope), 'CT-13 cloned worker fenced');
-        $db = BridgeHost::database($this->app);
-        $attempt = (string) $db->table('billium_execution_attempt')->where('operation_ref', $operation)->value('attempt_ref');
         try {
-            $outcome = $this->app->make(AttemptWorker::class)->dispatch($scope, $attempt, 'cloned-stale-worker', new DateTimeImmutable('+30 seconds'));
+            $outcome = $this->app->make(AttemptWorker::class)->dispatch($scope, $attempt->attemptRef, 'cloned-stale-worker', new DateTimeImmutable('+30 seconds'));
             $outcome->orThrow();
 
             return ['fencedBeforeProviderSend' => false, 'problem' => null];
@@ -533,7 +534,10 @@ final readonly class BridgeScenarioActions
             $amountMinor,
         );
         $this->app->make(CallbackCustody::class)->receive($scope, $opRecord->binding->merchantRevisionRef, $operation, $evidence)->orThrow();
-        $workRef = (string) BridgeHost::database($this->app)->table('billium_execution_provider_work')
+        $workRef = (string) BridgeHost::database($this->app, true)->table('billium_execution_provider_work')
+            ->where('installation_ref', $scope->installationRef)
+            ->where('seller_ref', $scope->sellerRef)
+            ->where('environment', $scope->environment)
             ->where('evidence_ref', $evidence->evidenceRef)
             ->value('work_ref');
         $reduced = $this->app->make(EvidenceReducer::class)->reduce($workRef);

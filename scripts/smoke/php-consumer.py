@@ -23,6 +23,15 @@ def package_archive(repo, path, version, output):
     return package
 
 
+def packman_archives(repo, locked, output):
+    versions = {package["name"]: package["version"] for package in locked}
+    components = {"core": "axiomasoft/packman", "schema": "axiomasoft/packman-schema", "plugins": "axiomasoft/packman-plugins"}
+    return [
+        package_archive(repo, Path("packages") / slug, versions[name], output)
+        for slug, name in components.items()
+    ]
+
+
 def run(consumer, *args):
     env = {**os.environ, "COMPOSER_DISABLE_NETWORK": "1"}
     subprocess.run(args, cwd=consumer, env=env, check=True)
@@ -121,8 +130,7 @@ def main():
     packages = [p for p in lock["packages"] if not p["name"].startswith("axiomasoft/")]
     for slug in ("core", "contracts", "testkit"):
         packages.append(package_archive(root, Path("packages") / slug, "0.1.0", archives))
-    for slug in ("core", "schema", "plugins"):
-        packages.append(package_archive(packman, Path("packages") / slug, "0.1.1", archives))
+    packages.extend(packman_archives(packman, lock["packages"], archives))
 
     contracts(consumer / "contracts", packages)
     laravel(consumer / "laravel", packages)
