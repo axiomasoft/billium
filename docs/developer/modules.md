@@ -10,12 +10,12 @@
 
 | Модуль | Назначение | Требует модули | Обязательные порты | Таблиц | Схема |
 |:--|:--|:--|:--|--:|--:|
-| `platform` | установка и финансовая сессия, идемпотентность, outbox и relay, inbox, feed, реестр контрактов событий, импорт, маршрутизация полномочий, учётные факты | — | `FinancialAuthorityEvidence` | 31 | 4 |
+| `platform` | установка и финансовая сессия, идемпотентность, outbox и relay, inbox, feed, реестр контрактов событий, импорт, маршрутизация полномочий, учётные факты | — | `FinancialAuthorityEvidence` | 32 | 7 |
 | `ledger` | обязательства, счета, кредит-ноты, распределения, customer credit, наблюдения платежей, расхождения, чтения | platform | `AuthContext`, `SellerContext`, `AuthorizationVerdict`, `FinancialSessionAdmission` | 21 | 5 |
 | `usage` | метрики, приём фактов, агрегаты и финальность | platform | — | 13 | 2 |
 | `rating` | версии цен, тарификация, налоговые снимки, проводка в ledger, коррекции | platform | — | 13 | 2 |
 | `schedule` | коммерческие периоды, графики, появления к оплате, коррекции | platform, rating | — | 11 | 3 |
-| `documents` | юридические документы, нумерация, рендеринг, коррекции | platform, ledger | `DocumentRenderer` | 10 | 4 |
+| `documents` | юридические документы, нумерация, рендеринг, коррекции | platform, ledger | `DocumentRenderer` | 11 | 6 |
 | `execution` | исполнение платежей, попытки, lookup, callback, возвраты, сверка с провайдером, фискализация | platform | `PaymentDrivers`, `WriterAdmission`, `DispatchEgress`, `MerchantCredentials`, `ProviderAbsenceVerifier`, `ExecutionOriginResolver`, `AdapterQualification`, `ExecutionReadiness` | 35 | 4 |
 | `collection` | согласия, dunning, авторизация взыскания, очередь работ, уведомления | platform, ledger, execution | `CollectionConsentGuard` | 17 | 5 |
 

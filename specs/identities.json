@@ -6394,6 +6394,20 @@
     },
     {
       "kind": "migration",
+      "id": "2026_12_02_100006_backfill_billium_opaque_receipt_lookup",
+      "status": "new",
+      "since": "2027-01",
+      "source": "packages/core/database/migrations/platform/2026_12_02_100006_backfill_billium_opaque_receipt_lookup.php"
+    },
+    {
+      "kind": "migration",
+      "id": "2026_12_02_100007_finalize_billium_opaque_receipt_lookup",
+      "status": "new",
+      "since": "2027-01",
+      "source": "packages/core/database/migrations/platform/2026_12_02_100007_finalize_billium_opaque_receipt_lookup.php"
+    },
+    {
+      "kind": "migration",
       "id": "2026_12_02_600005_extend_document_types_and_delivery_tracking",
       "status": "new",
       "since": "2027-01",

@@ -10,16 +10,11 @@ return new class extends PackmanMigration
 {
     public function up(): void
     {
+        // Packman holds the expansion locks to the end of --modules. Run the validation scans
+        // afterwards with scripts/db/validate-closing-documents.sql in a separate owner session.
         DB::unprepared(BilliumSchema::sql(<<<'SQL'
             SET LOCAL lock_timeout = '2s';
-            SET LOCAL statement_timeout = '5min';
-            ALTER TABLE __SCHEMA__.billium_document_finalization VALIDATE CONSTRAINT billium_document_finalization_document_type_check;
-            ALTER TABLE __SCHEMA__.billium_document_series VALIDATE CONSTRAINT billium_document_series_document_type_check;
-            ALTER TABLE __SCHEMA__.billium_document_legal
-                VALIDATE CONSTRAINT billium_document_legal_document_type_check,
-                VALIDATE CONSTRAINT billium_document_legal_invoice_fk,
-                VALIDATE CONSTRAINT billium_document_legal_closing_type_check,
-                VALIDATE CONSTRAINT billium_document_legal_invoice_link_check;
+            SET LOCAL statement_timeout = '30s';
             SELECT __SCHEMA__.billium_record_module_schema_upgrade('documents', 4, 6);
             SQL));
     }

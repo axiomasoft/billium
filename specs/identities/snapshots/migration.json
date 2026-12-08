@@ -29,6 +29,8 @@
   "2026_12_01_800004_create_billium_collection_work",
   "2026_12_01_800005_create_billium_collection_notifications_signals_and_interventions",
   "2026_12_02_100005_create_billium_opaque_receipt_lookup",
+  "2026_12_02_100006_backfill_billium_opaque_receipt_lookup",
+  "2026_12_02_100007_finalize_billium_opaque_receipt_lookup",
   "2026_12_02_600005_extend_document_types_and_delivery_tracking",
   "2026_12_02_600006_validate_billium_closing_documents"
 ]

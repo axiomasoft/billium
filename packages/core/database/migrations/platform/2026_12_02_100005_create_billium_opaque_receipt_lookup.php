@@ -81,23 +81,10 @@ return new class extends PackmanMigration
             END $$;
             REVOKE ALL ON FUNCTION __SCHEMA__.billium_index_opaque_receipt() FROM PUBLIC;
 
-            -- The trigger's lock on the source serializes the backfill with concurrent receipt writes.
             CREATE TRIGGER billium_index_opaque_receipt
                 AFTER INSERT OR UPDATE OF outcome ON __SCHEMA__.billium_idempotency_receipt
                 FOR EACH ROW EXECUTE FUNCTION __SCHEMA__.billium_index_opaque_receipt();
-
-            INSERT INTO __SCHEMA__.billium_opaque_receipt_lookup
-                (receipt_id, installation_ref, seller_ref, environment, receipt_class, receipt_ref)
-            SELECT id, financial_scope->>'installationRef', seller_ref, environment, result->>'class', result#>>'{body,receiptRef}'
-            FROM __SCHEMA__.billium_idempotency_receipt
-            WHERE outcome = 'accepted' AND (financial_scope->>'installationRef') IS NOT NULL
-              AND octet_length(result->>'class') BETWEEN 1 AND 200
-              AND octet_length(result#>>'{body,receiptRef}') BETWEEN 1 AND 200;
-
-            SELECT __SCHEMA__.billium_record_module_schema_upgrade('platform', 4, 5);
             SQL));
-        RuntimeGrants::revokeAll('billium_money_commit_log');
-        RuntimeGrants::grant('SELECT', 'billium_money_commit_log');
         RuntimeGrants::grant('EXECUTE', 'FUNCTION billium_append_money_commit(text,bigint)');
         RuntimeGrants::grant('SELECT', 'billium_opaque_receipt_lookup');
         BilliumRls::groupA($db, ['billium_opaque_receipt_lookup']);
