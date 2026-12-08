@@ -6,9 +6,9 @@ namespace Billium\Ledger\Internal\Queries;
 
 use Billium\Contracts\Enums\ProblemCode;
 use Billium\Contracts\Exceptions\ProblemException;
-use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runtime\Caller;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Runner\LockRank;
 use Billium\Ledger\Contracts\SettlementIntentLocks;
 use Billium\Ledger\Data\Runtime\BillingAccountScope;

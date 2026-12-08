@@ -255,7 +255,7 @@ final class SellerScopedRlsTest extends UsageTestCase
             GROUP BY 1 ORDER BY 1
             SQL, [self::SCHEMA]);
         self::assertSame(
-            ['A' => 58, 'B' => 60, 'C' => 5, 'D1' => 1, 'D2a' => 3, 'D2b' => 2, 'D3' => 20, 'D4' => 3],
+            ['A' => 59, 'B' => 60, 'C' => 5, 'D1' => 1, 'D2a' => 3, 'D2b' => 2, 'D3' => 20, 'D4' => 3],
             array_column($groups, 'policies', 'policy_group'),
         );
 

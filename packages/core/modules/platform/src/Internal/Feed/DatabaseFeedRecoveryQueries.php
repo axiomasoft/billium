@@ -26,6 +26,7 @@ final readonly class DatabaseFeedRecoveryQueries implements FeedRecoveryQueries
     public function state(string $connectionName, string $channel, ?string $sourceAuthority = null, ?string $partitionRef = null): array
     {
         $caller = $this->callers->current();
+
         return $this->inScope($caller, $connectionName, static function (Connection $db) use ($caller, $channel, $sourceAuthority, $partitionRef): array {
             $recovering = false;
             $bootstrap = 'not_started';

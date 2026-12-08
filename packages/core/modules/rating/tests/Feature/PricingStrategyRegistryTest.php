@@ -9,7 +9,6 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runtime\CallerContext;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Tests\Support\FixtureArguments;
-use Billium\Core\Tests\TestEnvironment;
 use Billium\Platform\Tests\PlatformTestCase;
 use Billium\Rating\Contracts\PriceVersionStore;
 use Billium\Rating\Contracts\TaxSnapshotPort;

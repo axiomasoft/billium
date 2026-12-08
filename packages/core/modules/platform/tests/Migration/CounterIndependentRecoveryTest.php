@@ -130,7 +130,7 @@ final class CounterIndependentRecoveryTest extends PlatformTestCase
             self::assertSame($variant === 'lower' ? ['snapshot'] : ['committed-first', 'snapshot'], $this->facts($clone));
             if ($variant === 'greater') {
                 $clone->make(DatabaseManager::class)->connection('billium_owner')->insert(
-                    "INSERT INTO ".BilliumSchema::qualify('billium_money_commit_log')." (kind, session_epoch) VALUES ('diagnostic.only', 1)",
+                    'INSERT INTO '.BilliumSchema::qualify('billium_money_commit_log')." (kind, session_epoch) VALUES ('diagnostic.only', 1)",
                 );
                 self::assertSame(['committed-first', 'snapshot'], $this->facts($clone));
             }
