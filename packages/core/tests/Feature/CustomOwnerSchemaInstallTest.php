@@ -44,6 +44,7 @@ final class CustomOwnerSchemaInstallTest extends TestCase
     {
         TestEnvironment::configure($app);
         $admin = TestEnvironment::pdo(owner: true);
+        $admin->exec('CREATE EXTENSION IF NOT EXISTS btree_gist');
         $admin->exec('REVOKE ALL ON SCHEMA public FROM PUBLIC');
         $suffix = bin2hex(random_bytes(6));
         foreach (['billium_owner' => 'commerce_migrator', 'pgsql' => 'commerce_runtime'] as $connection => $prefix) {

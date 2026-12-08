@@ -6,16 +6,12 @@ use Billium\Contracts\Contracts\Codec;
 use Billium\Contracts\Contracts\SpecRevision;
 use Billium\Contracts\Exceptions\ProblemException;
 
-it('pins the credit revision to its canonical packaged specifications', function (): void {
+it('pins the credit revision to the specification lock', function (): void {
     $revision = SpecRevision::CURRENT;
     expect($revision)->toBe('2027-01');
-    $root = dirname(__DIR__, 2).'/resources/spec/'.$revision;
-    $bundle = [];
-    foreach (['envelopes', 'schemas'] as $name) {
-        $bundle[$name] = json_decode((string) file_get_contents("{$root}/{$name}.json"), false, 512, JSON_THROW_ON_ERROR);
-    }
+    $lock = dirname(__DIR__, 4).'/specs/versions/0.3.0/revision.lock.json';
     $codec = Codec::forRevision($revision);
-    expect('sha256:'.hash('sha256', $codec->canonicalize($bundle)))->toBe(SpecRevision::HASHES[$revision])
+    expect('sha256:'.hash_file('sha256', $lock))->toBe(SpecRevision::HASHES[$revision])
         ->and($codec->supportedUnits())->toContain('credit');
 });
 

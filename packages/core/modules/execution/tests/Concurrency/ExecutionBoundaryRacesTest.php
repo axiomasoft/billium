@@ -115,7 +115,8 @@ final class ExecutionBoundaryRacesTest extends ExecutionTestCase
         $worker = $app->make(AttemptWorker::class);
         if ($role === 'apply') {
             $barrier->await('contend', 1, 25_000);
-            $work = self::text($db->scalar("SELECT work_ref FROM billium_execution_provider_work WHERE operation_hint='root-a'"));
+            $owner = $app->make(DatabaseManager::class)->connection('billium_owner');
+            $work = self::text($owner->scalar("SELECT work_ref FROM billium_execution_provider_work WHERE operation_hint='root-a'"));
             $result = $app->make(EvidenceReducer::class)->reduce($work);
             $journal->append(new JournalEvent('applied', ['status' => $result->disposition->value], ProcessIdentity::current()));
 

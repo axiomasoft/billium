@@ -18,10 +18,15 @@ void main() {
       final vector = jsonDecode(file.readAsStringSync()) as Map;
       final wire = vector['script'][0]['args']['json_text'] as String;
       expect(codec.supportedUnits(), contains('credit'));
-      expect(codec.digestOf(codec.decode(wire)), vector['expect'][0]['ok']['digest']);
+      expect(
+        codec.digestOf(codec.decode(wire)),
+        vector['expect'][0]['ok']['digest'],
+      );
       for (final revision in ['2026-10', '2026-12']) {
-        expect(() => Codec.forRevision(revision).decode(wire),
-            throwsA(isA<ProblemException>()));
+        expect(
+          () => Codec.forRevision(revision).decode(wire),
+          throwsA(isA<ProblemException>()),
+        );
       }
     });
   }

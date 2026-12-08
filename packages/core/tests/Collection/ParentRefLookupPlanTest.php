@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Billium\Core\Tests\Collection;
 
 use Billium\Collection\Enums\NotificationChannel;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Tests\Collection\Support\CollectionTestCase;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\DatabaseManager;
@@ -33,7 +34,8 @@ final class ParentRefLookupPlanTest extends CollectionTestCase
     {
         $lookups = [];
         $this->application()->make(Dispatcher::class)->listen(QueryExecuted::class, static function (QueryExecuted $query) use (&$lookups, $table): void {
-            if (str_contains($query->sql, 'from "'.$table.'"')) {
+            if (str_contains($query->sql, 'from "'.$table.'"')
+                || str_contains($query->sql, 'from "'.BilliumSchema::current().'"."'.$table.'"')) {
                 $lookups[] = $query;
             }
         });

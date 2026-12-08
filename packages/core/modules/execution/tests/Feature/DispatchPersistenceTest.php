@@ -144,7 +144,7 @@ final class DispatchPersistenceTest extends ExecutionTestCase
             self::assertSame(NamespaceState::Open, $this->store->lockNamespace($ctx, $scope)->state);
             $ctx->lock(new LockRequest(LockRank::FeedPartition, 'billium_execution_observation_partition', [1]));
             self::assertSame(1, $this->store->lockNamespace($ctx, $scope)->generation);
-            $second = TestEnvironment::pdo();
+            $second = TestEnvironment::pdo(owner: true);
             $second->exec("SET lock_timeout='80ms'");
             self::assertSame('55P03', self::sqlState($second, "UPDATE billium_execution_namespace SET state='closed' WHERE intent_owner_namespace='source-a'"));
         });

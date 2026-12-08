@@ -46,7 +46,7 @@ final readonly class BilliumSchema
             return self::assertValid($app->make(BilliumOptions::class)->schema);
         }
 
-        if ($app->bound(Repository::class)) {
+        if ($app->bound($app->getAlias(Repository::class))) {
             $configured = $app->make(Repository::class)->get('billium.schema', self::DEFAULT_NAME);
             if (! is_string($configured)) {
                 throw new LogicException('Billium schema must be a PostgreSQL identifier');

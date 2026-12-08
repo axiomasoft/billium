@@ -289,7 +289,7 @@ final class ProviderProcessingPersistenceTest extends ExecutionTestCase
         self::assertNull($this->store->operationByProviderId($foreign, 'provider-a', 'account-a', 'account/reference', $id));
         self::assertNull($this->store->providerOperationId($foreign, 'attempt-child'));
         $this->callers->set($caller);
-        $pdo = TestEnvironment::pdo();
+        $pdo = TestEnvironment::pdo(owner: true);
         $pdo->exec('SET enable_seqscan=off');
         try {
             foreach ([
@@ -321,6 +321,7 @@ final class ProviderProcessingPersistenceTest extends ExecutionTestCase
             self::assertTrue($this->store->appendFact($ctx, $sibling));
         });
         $runtime = TestEnvironment::pdo();
+        $runtime->exec("SELECT set_config('billium.installation_ref', 'inst-test', false), set_config('billium.seller_ref', 'seller-a', false), set_config('billium.environment', 'test', false)");
         foreach (['foreign-literal', 'local-literal', 'sibling-zero'] as $wrong) {
             self::assertSame('23514', self::sqlState($runtime, "UPDATE billium_execution_reservation SET state='released',version=version+1,release_evidence_ref=".$runtime->quote($wrong)." WHERE reservation_ref='reservation-child'"));
         }
@@ -356,6 +357,7 @@ final class ProviderProcessingPersistenceTest extends ExecutionTestCase
     public static function concurrentInsert(string $fixture, string $path): void
     {
         $pdo = TestEnvironment::pdo();
+        $pdo->exec("SELECT set_config('billium.installation_ref', 'inst-test', false), set_config('billium.seller_ref', 'seller-a', false), set_config('billium.environment', 'test', false)");
         $data = ExecutionCodec::map($fixture);
         $backend = self::backendPid($pdo);
         file_put_contents($path, (string) $backend);
@@ -386,6 +388,7 @@ final class ProviderProcessingPersistenceTest extends ExecutionTestCase
         };
         $path = sys_get_temp_dir().'/billium-fact-race-'.bin2hex(random_bytes(12));
         $pdo = TestEnvironment::pdo();
+        $pdo->exec("SELECT set_config('billium.installation_ref', 'inst-test', false), set_config('billium.seller_ref', 'seller-a', false), set_config('billium.environment', 'test', false)");
         $child = null;
         try {
             $pdo->beginTransaction();
@@ -583,6 +586,7 @@ final class ProviderProcessingPersistenceTest extends ExecutionTestCase
             }
         });
         $runtime = TestEnvironment::pdo();
+        $runtime->exec("SELECT set_config('billium.installation_ref', 'inst-test', false), set_config('billium.seller_ref', 'seller-a', false), set_config('billium.environment', 'test', false)");
         foreach ([['released', 0, 'zero'], ['consumed', 20, 'partial']] as [$state, $minor, $ref]) {
             self::assertSame('23514', self::sqlState($runtime, 'UPDATE billium_execution_reservation SET state='.$runtime->quote($state).',consumed_minor='.$minor.',version=version+1,release_evidence_ref='.$runtime->quote($ref)." WHERE reservation_ref='reservation-child'"));
         }

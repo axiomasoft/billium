@@ -7,6 +7,7 @@ namespace Billium\Ledger\Tests\Queries;
 use Billium\Contracts\Data\Money;
 use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Ledger\Data\Obligations\AdjustObligation;
 use Billium\Ledger\Internal\Snapshot\LedgerSnapshotSource;
 use Billium\Platform\Contracts\Feed\EventFeed;
@@ -74,6 +75,7 @@ final class LedgerSnapshotQueryCountTest extends QueryTestCase
         $db->beginTransaction();
         try {
             $db->statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+            RlsSessionContext::apply($db, $this->application()->make(CallerContext::class)->current());
             foreach (['ledger.obligations', 'ledger.invoices', 'ledger.allocations', 'ledger.discrepancies'] as $key) {
                 $source = new LedgerSnapshotSource($databases, $this->application()->make(CallerContext::class), $key, $this->application()->make(FeedRecoveryQueries::class));
                 $this->queries = 0;

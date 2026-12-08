@@ -37,6 +37,8 @@ final class ExecutionTables
     /** @var WeakMap<TransactionContext,array<string,bool>> */
     private WeakMap $held;
 
+    private ?Caller $readCaller = null;
+
     public function __construct(private readonly DatabaseManager $databases, private readonly OperationRunner $runner, private readonly CallerContext $callers, private readonly BilliumOptions $options)
     {
         $this->held = new WeakMap;
@@ -53,7 +55,7 @@ final class ExecutionTables
 
     public function caller(?TransactionContext $context = null): Caller
     {
-        return $context?->caller() ?? $this->callers->current();
+        return $context?->caller() ?? $this->readCaller ?? $this->callers->current();
     }
 
     public function financial(TransactionContext $context): void
@@ -149,27 +151,30 @@ final class ExecutionTables
      */
     public function withScope(ExecutionScope $scope, Closure $read, ?TransactionContext $context = null): mixed
     {
-        $this->assertScope($scope, $context);
-        if ($context !== null) {
-            return $read();
-        }
-        $db = $this->database(null);
-        $caller = $this->caller();
-        if ($db->transactionLevel() > 0) {
-            RlsSessionContext::apply($db, $caller, [
-                'billium.intent_owner_namespace' => $scope->intentOwnerNamespace,
-            ]);
+        if ($context !== null || $this->readCaller !== null) {
+            $this->assertScope($scope, $context);
 
             return $read();
         }
 
-        return $db->transaction(static function () use ($db, $caller, $scope, $read): mixed {
-            RlsSessionContext::apply($db, $caller, [
-                'billium.intent_owner_namespace' => $scope->intentOwnerNamespace,
-            ]);
+        // All reads nested in this storage operation use the same authenticated caller.
+        $caller = $this->callers->current();
+        $this->readCaller = $caller;
+        try {
+            $this->assertScope($scope);
+            $db = $this->database();
+            $scoped = static function () use ($db, $caller, $scope, $read): mixed {
+                RlsSessionContext::apply($db, $caller, [
+                    'billium.intent_owner_namespace' => $scope->intentOwnerNamespace,
+                ]);
 
-            return $read();
-        });
+                return $read();
+            };
+
+            return $db->transactionLevel() > 0 ? $scoped() : $db->transaction($scoped);
+        } finally {
+            $this->readCaller = null;
+        }
     }
 
     /** @param list<string> $keys root operation refs or "table:id" row keys proven locked in this transaction */

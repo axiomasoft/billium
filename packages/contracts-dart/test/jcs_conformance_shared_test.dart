@@ -8,7 +8,8 @@ String _sha256Hex(String canonical) =>
     sha256.convert(utf8.encode(canonical)).toString();
 
 String _bytesHex(String canonical) => [
-  for (final byte in utf8.encode(canonical)) byte.toRadixString(16).padLeft(2, '0'),
+  for (final byte in utf8.encode(canonical))
+    byte.toRadixString(16).padLeft(2, '0'),
 ].join();
 
 void main() {
@@ -130,9 +131,15 @@ void main() {
 
     test('JCS-V7: rejects lone UTF-16 surrogates (0xD800..0xDFFF)', () {
       for (final bad in [
-        {'badHighSurrogate': String.fromCharCodes([0xD800])},
-        {'badLowSurrogate': String.fromCharCodes([0xDEAD])},
-        {String.fromCharCodes([0xD83D]): 'unpairedKey'},
+        {
+          'badHighSurrogate': String.fromCharCodes([0xD800]),
+        },
+        {
+          'badLowSurrogate': String.fromCharCodes([0xDEAD]),
+        },
+        {
+          String.fromCharCodes([0xD83D]): 'unpairedKey',
+        },
       ]) {
         expect(
           () => codec.canonicalize(bad),
@@ -171,8 +178,7 @@ void main() {
       'schema': 'billium.accounting.fact.v1',
       'specRevision': specRev,
       'cursorSeq': cursorSeq,
-      'sourceFactRef':
-          'sha256:2ff95b1dbbcece1a2d74848e877115ef17993c141f3100dcfa655be45e0f5426',
+      'sourceFactRef': 'sha256:2ff95b1dbbcece1a2d74848e877115ef17993c141f3100dcfa655be45e0f5426',
       'installationRef': 'inst_axioma_cloud_ru1',
       'environment': 'prod',
       'sellerRef': 'seller_axioma_ooo',
@@ -295,30 +301,34 @@ void main() {
   });
 
   group('MoneyMath.allocate Hamilton largest-remainder conformance', () {
-    test('allocates without losing kopecks across equal and weighted ratios', () {
-      const math = MoneyMath();
-      final total = Money.parse('100.00', 'RUB');
-      final parts = math.allocate(total, ['1', '1', '1']);
-      expect(parts.map((m) => m.minor.toString()).toList(), [
-        '3334',
-        '3333',
-        '3333',
-      ]);
-      expect(
-        parts.fold(BigInt.zero, (acc, m) => acc + m.minor),
-        total.minor,
-      );
+    test(
+      'allocates without losing kopecks across equal and weighted ratios',
+      () {
+        const math = MoneyMath();
+        final total = Money.parse('100.00', 'RUB');
+        final parts = math.allocate(total, ['1', '1', '1']);
+        expect(parts.map((m) => m.minor.toString()).toList(), [
+          '3334',
+          '3333',
+          '3333',
+        ]);
+        expect(parts.fold(BigInt.zero, (acc, m) => acc + m.minor), total.minor);
 
-      final weighted = math.allocate(Money.parse('10.00', 'RUB'), ['1', '2', '3']);
-      expect(weighted.map((m) => m.minor.toString()).toList(), [
-        '167',
-        '333',
-        '500',
-      ]);
-      expect(
-        weighted.fold(BigInt.zero, (acc, m) => acc + m.minor),
-        BigInt.from(1000),
-      );
-    });
+        final weighted = math.allocate(Money.parse('10.00', 'RUB'), [
+          '1',
+          '2',
+          '3',
+        ]);
+        expect(weighted.map((m) => m.minor.toString()).toList(), [
+          '167',
+          '333',
+          '500',
+        ]);
+        expect(
+          weighted.fold(BigInt.zero, (acc, m) => acc + m.minor),
+          BigInt.from(1000),
+        );
+      },
+    );
   });
 }

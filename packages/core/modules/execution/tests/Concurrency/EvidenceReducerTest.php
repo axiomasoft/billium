@@ -294,7 +294,7 @@ final class EvidenceReducerTest extends ExecutionTestCase
             $origins->append(new SourceAuthorityGrant($selected->installationRef, self::text($selected->sellerRef), self::text($selected->environment), 'remote-billium', $expectedLineage, $dest, 'simulated-independent-origin', new DateTimeImmutable('+5 minutes'), 'sha256:'.hash_hmac('sha256', $binding, 'simulated-independent-origin-key'), $selected->intentOwnerNamespace, $binding));
             $app->make(PaymentObservationCommandReceiver::class)->receive($dest, $message);
         });
-        self::assertSame(count($expected), new CommandOutboxRelay($db, $publisher, budget: 1)->relay()->delivered);
+        self::assertSame(count($expected), new CommandOutboxRelay($this->owner(), $publisher, budget: 1)->relay()->delivered);
     }
 
     public function test_transaction_failure_after_factual_outbox_restores_entire_material_and_work_frontier(): void

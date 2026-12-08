@@ -8,34 +8,35 @@ void main() {
   const codec = Codec();
   final codec202612 = Codec.forRevision('2026-12');
 
-  List<Map<String, Object?>> loadExamples() =>
-      (jsonDecode(
-            File(
-              '../../specs/versions/0.2.0/examples/accounting/fact_v1_examples.json',
-            ).readAsStringSync(),
-          )
-          as List<Object?>)
-          .cast<Map<String, Object?>>();
+  List<Map<String, Object?>> loadExamples() => (jsonDecode(
+    File('../../specs/versions/0.3.0/examples/accounting/fact_v1_examples.json')
+        .readAsStringSync(),
+  ) as List<Object?>).cast<Map<String, Object?>>();
 
-  test('round-trips all 10 AccountingFactV1 fact types in 2026-12 and 2027-01', () {
+  test('accounting is unavailable in the 2026-12 revision', () {
+    expect(
+      () => codec202612.decode(jsonEncode(loadExamples().first)),
+      throwsA(isA<ProblemException>()),
+    );
+  });
+
+  test('round-trips all 10 AccountingFactV1 fact types in 2027-01', () {
     final examples = loadExamples();
     expect(examples, hasLength(10));
     final factTypes = <String>{};
 
     for (final raw in examples) {
-      for (final activeCodec in [codec202612, codec]) {
-        final decoded = activeCodec.decode(jsonEncode(raw));
-        expect(decoded, isA<AccountingFactV1>());
-        final fact = decoded as AccountingFactV1;
-        factTypes.add(fact.factType);
-        expect(fact.verifyDigest(activeCodec), isTrue);
-        expect(fact.computeSourceFactRef(), fact.sourceFactRef);
-        expect(fact.computeEconomicContentSha256(), startsWith('sha256:'));
+      final decoded = codec.decode(jsonEncode(raw));
+      expect(decoded, isA<AccountingFactV1>());
+      final fact = decoded as AccountingFactV1;
+      factTypes.add(fact.factType);
+      expect(fact.verifyDigest(codec), isTrue);
+      expect(fact.computeSourceFactRef(), fact.sourceFactRef);
+      expect(fact.computeEconomicContentSha256(), startsWith('sha256:'));
 
-        final reencoded = activeCodec.encode(fact);
-        final redecoded = activeCodec.decode(reencoded) as AccountingFactV1;
-        expect(redecoded.raw, fact.raw);
-      }
+      final reencoded = codec.encode(fact);
+      final redecoded = codec.decode(reencoded) as AccountingFactV1;
+      expect(redecoded.raw, fact.raw);
     }
 
     expect(factTypes, {
@@ -66,7 +67,9 @@ void main() {
     expect(settled[0].settledGrossMinor, '7320000');
 
     final creditNote = codec.decode(
-      jsonEncode(examples.firstWhere((e) => e['factType'] == 'credit_note.issued')),
+      jsonEncode(
+        examples.firstWhere((e) => e['factType'] == 'credit_note.issued'),
+      ),
     ) as AccountingFactV1;
     expect(creditNote.vatRateCode, 'VAT_20_ARCHIVE_2025');
     expect(creditNote.originalFactRef, startsWith('sha256:'));
@@ -92,7 +95,8 @@ void main() {
   });
 
   group('negative schema and subledger isolation barriers', () {
-    Map<String, Object?> validBase() => Map<String, Object?>.of(loadExamples().first);
+    Map<String, Object?> validBase() =>
+        Map<String, Object?>.of(loadExamples().first);
 
     void expectProblem(Map<String, Object?> raw, ProblemCode expected) {
       expect(
@@ -160,7 +164,10 @@ void main() {
       }
 
       final badPeriod = validBase()
-        ..['servicePeriod'] = {'startDate': '2026-04-31', 'endDate': '2026-05-01'};
+        ..['servicePeriod'] = {
+          'startDate': '2026-04-31',
+          'endDate': '2026-05-01',
+        };
       badPeriod['digest'] = codec.digest(badPeriod);
       expectProblem(badPeriod, ProblemCode.validationInvalid);
 
@@ -181,7 +188,13 @@ void main() {
       numCursor['digest'] = codec.digest(numCursor);
       expectProblem(numCursor, ProblemCode.validationInvalid);
 
-      for (final badAmount in ['-0.00', '+100.00', 146400.0, '73200.0', '146400.001']) {
+      for (final badAmount in [
+        '-0.00',
+        '+100.00',
+        146400.0,
+        '73200.0',
+        '146400.001',
+      ]) {
         final raw = validBase()
           ..['money'] = {'amount': badAmount, 'currency': 'RUB'}
           ..['digest'] = 'sha256:${'0' * 64}';

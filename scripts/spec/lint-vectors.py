@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT / "conformance/runner"))
 sys.path.insert(0, str(ROOT / "conformance/oracles/jcs"))
 
 import lint  # noqa: E402
-from spec_versions import wire_revision  # noqa: E402
+from spec_versions import SUPPORTED_REVISIONS, wire_revision  # noqa: E402
 import oracle  # noqa: E402
 from gate import ORACLE_FIELDS, oracle_value  # noqa: E402
 from protocol import Schemas  # noqa: E402
@@ -47,6 +47,10 @@ class CorpusLint:
         self.rev, self.vectors_dir, self.golden_dir, self.coverage_path, self.repo = rev, vectors_dir, golden_dir, coverage, repo
         self.findings: list[str] = []
         self.revision = wire_revision(rev)
+        self.future_prefixes = tuple(
+            f"revisions/{revision}/"
+            for revision in SUPPORTED_REVISIONS[SUPPORTED_REVISIONS.index(self.revision) + 1:]
+        )
 
     def error(self, where: str, message: str) -> None:
         self.findings.append(f"{where}: {message}")
@@ -56,7 +60,7 @@ class CorpusLint:
         all_vectors = load_vectors(self.vectors_dir, schemas)
         vectors = [
             v for v in all_vectors
-            if not (self.revision == "2026-10" and v.id.startswith("revisions/2026-12/"))
+            if not v.id.startswith(self.future_prefixes)
         ]
         valid = []
         for vector in vectors:
@@ -206,7 +210,7 @@ class CorpusLint:
         if self.golden_dir.is_dir():
             for path in sorted(self.golden_dir.rglob("*")):
                 rel = path.relative_to(self.golden_dir).as_posix()
-                if self.revision == "2026-10" and rel.startswith("revisions/2026-12/"):
+                if rel.startswith(self.future_prefixes):
                     continue
                 if path.is_file() and rel not in referenced:
                     self.error("golden", f"{rel} is not referenced by any vector")

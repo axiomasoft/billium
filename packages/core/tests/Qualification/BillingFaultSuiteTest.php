@@ -106,7 +106,7 @@ final class BillingFaultSuiteTest extends ExecutionTestCase
             self::assertNotNull($operation);
 
             $report = (new ConservationVerifier)->verify(
-                $app->make(DatabaseManager::class)->connection(),
+                $this->owner(),
                 new DurableJournal($path),
                 $operation->binding,
                 'root-a',
@@ -191,7 +191,7 @@ final class BillingFaultSuiteTest extends ExecutionTestCase
             self::assertNotNull($operation);
 
             $report = (new ConservationVerifier)->verify(
-                $app->make(DatabaseManager::class)->connection(),
+                $this->owner(),
                 new DurableJournal($path),
                 $operation->binding,
                 'root-a',
@@ -371,7 +371,7 @@ final class BillingFaultSuiteTest extends ExecutionTestCase
 
             $journal = new DurableJournal($path);
             $report = (new ConservationVerifier)->verify(
-                $app->make(DatabaseManager::class)->connection(),
+                $this->owner(),
                 $journal,
                 $operation->binding,
                 'root-a',
@@ -456,7 +456,7 @@ final class BillingFaultSuiteTest extends ExecutionTestCase
             self::assertNotNull($operation);
 
             $report = (new ConservationVerifier)->verify(
-                $app->make(DatabaseManager::class)->connection(),
+                $this->owner(),
                 new DurableJournal($path),
                 $operation->binding,
                 'root-a',

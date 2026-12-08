@@ -17,7 +17,7 @@ final class RenderBlobCleanupPlanTest extends DocumentsTestCase
         // The candidate read of DatabaseDocumentRenderService::cleanupOrphanBlobs.
         $source = file_get_contents(dirname(__DIR__, 2).'/modules/documents/src/Internal/Services/DatabaseDocumentRenderService.php');
         self::assertIsString($source);
-        self::assertMatchesRegularExpression("/table\\('billium_document_render_blob'\\)\\s*->where\\('seller_ref', [^)]+\\)\\s*->where\\('environment', [^)]+\\)\\s*->whereIn\\('status', \\['orphaned', 'deleting'\\]\\)\\s*->orderBy\\('id'\\)/", $source);
+        self::assertMatchesRegularExpression("/table\\(BilliumSchema::qualify\\('billium_document_render_blob'\\)\\)\\s*->where\\('seller_ref', [^)]+\\)\\s*->where\\('environment', [^)]+\\)\\s*->whereIn\\('status', \\['orphaned', 'deleting'\\]\\)\\s*->orderBy\\('id'\\)/", $source);
 
         $owner = $this->owner();
         $query = $owner->table('billium_document_render_blob')

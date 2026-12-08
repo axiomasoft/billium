@@ -6,6 +6,7 @@ namespace Billium\Rating\Tests\Feature;
 
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\OperationSpec;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\Support\FixtureArguments;
@@ -36,7 +37,7 @@ final class RatedLineBatchWriteTest extends RatingTestCase
             draft: FixtureArguments::construct(class: RatedBasisDraft::class, arguments: [...get_object_vars($single->draft), 'lines' => $lines]));
         $writes = 0;
         $this->application()->make(Dispatcher::class)->listen(QueryExecuted::class, static function (QueryExecuted $query) use (&$writes): void {
-            if (str_starts_with($query->sql, 'insert into "billium_rating_rated_line"')) {
+            if (str_starts_with($query->sql, 'insert into "'.BilliumSchema::current().'"."billium_rating_rated_line"')) {
                 $writes++;
             }
         });

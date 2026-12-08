@@ -575,7 +575,7 @@ final class QualifiedObservationHandoffTest extends ExecutionTestCase
         self::assertSame('remote-billium', $stored['sourceAuthority']);
         $legacy = $this->createMock(EventPublisher::class);
         $legacy->expects(self::never())->method('publish');
-        $relay = new CommandOutboxRelay($db, $legacy, budget: 1);
+        $relay = new CommandOutboxRelay($this->owner(), $legacy, budget: 1);
         self::assertSame(1, $relay->relay()->failed);
         self::assertTrue($relay->requeue($fact->commandRef, PreparedFactualCommand::DESTINATION));
         $calls = 0;
@@ -591,7 +591,7 @@ final class QualifiedObservationHandoffTest extends ExecutionTestCase
                 throw new LogicException('Lost acknowledgement after projection commit');
             }
         });
-        $relay = new CommandOutboxRelay($db, $host, budget: 1);
+        $relay = new CommandOutboxRelay($this->owner(), $host, budget: 1);
         self::assertSame(1, $relay->relay()->failed);
         self::assertSame(1, $this->rows('billium_observed_payment_revision'));
         self::assertSame(1, $this->rows('billium_payment_revision'));

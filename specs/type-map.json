@@ -551,5 +551,26 @@
     "php": null,
     "dart": "CapabilityCompatibility",
     "category": "Contracts"
+  },
+  {
+    "schema": null,
+    "variant": null,
+    "php": null,
+    "dart": "AccountingFactV1Digest",
+    "category": "Contracts"
+  },
+  {
+    "schema": null,
+    "variant": null,
+    "php": null,
+    "dart": "AccountingFactV1Helpers",
+    "category": "Contracts"
+  },
+  {
+    "schema": null,
+    "variant": null,
+    "php": null,
+    "dart": "SettledAdvanceRef",
+    "category": "Contracts"
   }
 ]

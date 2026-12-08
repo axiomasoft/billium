@@ -123,7 +123,7 @@ it('decodes a problem only when it matches its registry entry', function (): voi
 });
 
 it('enforces canonical sourceFactRef on billium.accounting.fact.v1 even when transport digest is recomputed', function (): void {
-    $examplesPath = dirname(__DIR__, 4).'/specs/versions/0.2.0/examples/accounting/fact_v1_examples.json';
+    $examplesPath = dirname(__DIR__, 4).'/specs/versions/0.3.0/examples/accounting/fact_v1_examples.json';
     /** @var list<array<string, mixed>> $examples */
     $examples = json_decode((string) file_get_contents($examplesPath), true, 512, JSON_THROW_ON_ERROR);
     $codec = new Codec;

@@ -56,12 +56,12 @@ final class CommercialMigrationRebuildTest extends RatingTestCase
             SELECT proname, oid::text AS function_oid, pg_get_userbyid(proowner) AS owner,
                 prosecdef AS security_definer, coalesce(proacl::text, '') AS acl,
                 coalesce(proconfig::text, '') AS settings
-            FROM pg_proc WHERE pronamespace='".BilliumSchema::current()."'::regnamespace AND proname IN (
+            FROM pg_proc WHERE pronamespace=?::regnamespace AND proname IN (
                 'billium_rating_check_price_shape', 'billium_rating_frontier_guard',
                 'billium_schedule_occurrence_guard', 'billium_schedule_correction_guard',
                 'billium_usage_guard_member_erasure', 'billium_usage_erase_distinct_members'
             ) ORDER BY proname
-            SQL);
+            SQL, [BilliumSchema::current()]);
         $functions = [];
         foreach ($rows as $row) {
             $functions[self::text($row['proname'])] = $row;

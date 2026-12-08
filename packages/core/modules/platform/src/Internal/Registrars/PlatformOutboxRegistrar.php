@@ -94,7 +94,7 @@ final class PlatformOutboxRegistrar implements PackageRegistrar
             $databases = $app->make(DatabaseManager::class);
 
             return new OutboxRelay(
-                $databases->connection($options->connection),
+                $databases->connection($options->outbox->maintenanceConnection ?? $options->connection),
                 $app->make(EventPublisher::class),
                 $options->outbox->claimSeconds,
                 $options->outbox->deliveryBackoffSeconds,
@@ -107,7 +107,7 @@ final class PlatformOutboxRegistrar implements PackageRegistrar
             $databases = $app->make(DatabaseManager::class);
 
             return new CommandOutboxRelay(
-                $databases->connection($options->connection),
+                $databases->connection($options->outbox->maintenanceConnection ?? $options->connection),
                 $app->make(EventPublisher::class),
                 $options->outbox->claimSeconds,
                 $options->outbox->deliveryBackoffSeconds,

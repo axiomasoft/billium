@@ -12,6 +12,7 @@ use Billium\Core\Data\Runner\Receipt;
 use Billium\Core\Data\Runner\StoredOutcome;
 use Billium\Core\Data\Runtime\Caller;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Tests\TestEnvironment;
 use Billium\Platform\Contracts\Idempotency\FinancialIdempotencyStore;
 use Billium\Platform\Contracts\Idempotency\IdempotencyStore;
@@ -153,6 +154,7 @@ final class IdempotencyStoreTest extends PlatformTestCase
         $db = $this->application()->make(DatabaseManager::class)->connection();
         $db->beginTransaction();
         try {
+            RlsSessionContext::apply($db, $this->callers->current());
             $store->claimScoped($this->callers->current(), $scope('shop-b'), 'ledger.test_effect', 'k-scoped', $digest);
             self::fail('a retained claim of another financial scope conflicts even with the same digest');
         } catch (ProblemException $problem) {

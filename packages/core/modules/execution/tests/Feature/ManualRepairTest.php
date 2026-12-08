@@ -120,7 +120,7 @@ final class ManualRepairTest extends ExecutionTestCase
             self::assertSame(1, $this->rows('billium_execution_recon_review', "status='open' AND event_ref=?", [$event]));
             self::assertSame(1, $this->rows('billium_execution_recon_review', "status='resolved' AND provenance='adopt_external_effect' AND receipt_ref=?", [$receipt->body['receiptRef']]));
             self::assertSame(1, $this->rows('billium_outbox_event', "type='execution.repair_recorded.v1' AND schema_version='billium.event.v3' AND contract_revision='events-2026-11-v3' AND aggregate_ref=?", [$receipt->body['receiptRef']]));
-            $db = $app->make(DatabaseManager::class)->connection();
+            $db = $this->owner();
             $outbox = $db->table('billium_outbox_event')->where('type', 'execution.repair_recorded.v1')->sole();
             $wire = EventRows::envelope($outbox);
             $codec = new Codec;

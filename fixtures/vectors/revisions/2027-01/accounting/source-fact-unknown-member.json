@@ -1,0 +1,27 @@
+{
+  "id": "revisions/2027-01/accounting/source-fact-unknown-member",
+  "description": "Reject an accounting envelope carrying a general-ledger account",
+  "spec_refs": [
+    "BC-ENV-49"
+  ],
+  "profiles": [
+    "php",
+    "dart"
+  ],
+  "given": {},
+  "script": [
+    {
+      "op": "envelope.decode",
+      "args": {
+        "json_text": "{\"advancePaymentRefs\":[],\"aggregateRef\":\"pay_01JEF901A2B3C4D5E6F7G8H9J0\",\"billiumLegalDocId\":\"9007199254741205\",\"buyerPartyRef\":\"party_01963a80_7c10_7000_8000_001122334455\",\"contractRef\":\"contract_saas_2026_0042\",\"cursorSeq\":\"10401\",\"digest\":\"sha256:14fff51984c9ec15ac123c8057531bccf9b37a6badf8168624c1ef34be75d767\",\"economicDate\":\"2026-04-02\",\"environment\":\"prod\",\"factType\":\"payment.captured\",\"glAccount\":\"62\",\"installationRef\":\"inst_cloud_ru1\",\"money\":{\"amount\":\"73200.00\",\"currency\":\"RUB\"},\"occurredAt\":\"2026-04-02T09:14:22Z\",\"originalFactRef\":null,\"revenueRecognitionPolicy\":\"NOT_APPLICABLE\",\"revision\":1,\"schema\":\"billium.accounting.fact.v1\",\"sellerRef\":\"seller_example_ooo\",\"servicePeriod\":null,\"settledAdvanceRefs\":[],\"settlementChannel\":\"bank_wire\",\"sourceFactRef\":\"sha256:c9fe65afb21a2ccc71e11819e46ff621ba0e73454c57d5b09463941cdb792cf1\",\"specRevision\":\"2026-12\",\"taxContext\":{\"priceIncludesVat\":true,\"taxabilityClass\":\"STANDARD_TAXABLE\",\"vatRateCode\":\"VAT_22_122\"}}"
+      }
+    }
+  ],
+  "expect": [
+    {
+      "error": {
+        "code": "billium.validation.invalid"
+      }
+    }
+  ]
+}

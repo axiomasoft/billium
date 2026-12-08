@@ -247,7 +247,7 @@ final class FiscalAccountingHandoffTest extends ExecutionTestCase
                 }
             }
         };
-        $relay = new OutboxRelay($db, $publisher, claimSeconds: 10, backoffSeconds: 1, budget: 2);
+        $relay = new OutboxRelay($this->owner(), $publisher, claimSeconds: 10, backoffSeconds: 1, budget: 2);
         self::assertSame(['pending', 'pending', 'pending'], self::states($queries->byEvent($feed, $first)));
         self::assertSame(6, $relay->relay()->failed);
         self::assertSame($payment, $ledger->paymentStatus('root-a', 'remote-billium'));

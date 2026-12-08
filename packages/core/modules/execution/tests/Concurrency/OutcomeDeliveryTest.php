@@ -470,7 +470,7 @@ final class OutcomeDeliveryTest extends ExecutionTestCase
     /** @return array{PaymentObservation, array<string,mixed>} */
     private static function command(Application $app, string $commandRef): array
     {
-        $row = $app->make(DatabaseManager::class)->connection()->table('billium_outbox_command')->where('command_ref', $commandRef)->first();
+        $row = $app->make(DatabaseManager::class)->connection('billium_owner')->table('billium_outbox_command')->where('command_ref', $commandRef)->first();
         self::assertNotNull($row);
         $payload = new Codec()->decode(self::text($row->payload));
         self::assertInstanceOf(PaymentObservation::class, $payload);
@@ -562,7 +562,7 @@ final class OutcomeDeliveryTest extends ExecutionTestCase
             }
         };
 
-        return new CommandOutboxRelay($db, $publisher, claimSeconds: 1, backoffSeconds: 1, budget: 4)->relay();
+        return new CommandOutboxRelay($app->make(DatabaseManager::class)->connection('billium_owner'), $publisher, claimSeconds: 1, backoffSeconds: 1, budget: 4)->relay();
     }
 
     private static function fixedCaller(CallerContext $context): FixedCallerContext

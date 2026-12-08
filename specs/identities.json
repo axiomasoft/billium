@@ -1,5 +1,5 @@
 {
-  "revision": "2026-12",
+  "revision": "2027-01",
   "entries": [
     {
       "kind": "envelope",
@@ -7,6 +7,13 @@
       "status": "new",
       "since": "2026-10",
       "source": "specs/versions/0.1.0/schema/allocation/reallocate.v1.json"
+    },
+    {
+      "kind": "envelope",
+      "id": "billium.accounting.fact.v1",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
     },
     {
       "kind": "envelope",
@@ -119,6 +126,13 @@
       "status": "new",
       "since": "2026-10",
       "source": "specs/versions/0.1.0/schema/query/query.v1.json"
+    },
+    {
+      "kind": "envelope",
+      "id": "billium.reconciliation.subledger_balance.v1",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/reconciliation/account_balance.v1.json"
     },
     {
       "kind": "envelope",
@@ -462,6 +476,174 @@
       "status": "new",
       "since": "2026-10",
       "source": "specs/versions/0.1.0/schema/allocation/reallocate.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/advancePaymentRefs",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/aggregateRef",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/billiumLegalDocId",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/buyerPartyRef",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/contractRef",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/cursorSeq",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/digest",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/economicDate",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/environment",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/factType",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/installationRef",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/money",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/occurredAt",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/originalFactRef",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/revenueRecognitionPolicy",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/revision",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/schema",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/sellerRef",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/servicePeriod",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/settledAdvanceRefs",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/settlementChannel",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/sourceFactRef",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/specRevision",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.accounting.fact.v1#/properties/taxContext",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/accounting/fact.v1.json"
     },
     {
       "kind": "envelope-field",
@@ -1652,6 +1834,55 @@
       "status": "new",
       "since": "2026-10",
       "source": "specs/versions/0.1.0/schema/query/query.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.reconciliation.subledger_balance.v1#/properties/atCursorSeq",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/reconciliation/account_balance.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.reconciliation.subledger_balance.v1#/properties/currency",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/reconciliation/account_balance.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.reconciliation.subledger_balance.v1#/properties/digest",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/reconciliation/account_balance.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.reconciliation.subledger_balance.v1#/properties/openExposuresMinor",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/reconciliation/account_balance.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.reconciliation.subledger_balance.v1#/properties/openReceivablesMinor",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/reconciliation/account_balance.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.reconciliation.subledger_balance.v1#/properties/schema",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/reconciliation/account_balance.v1.json"
+    },
+    {
+      "kind": "envelope-field",
+      "id": "billium.reconciliation.subledger_balance.v1#/properties/unappliedCashMinor",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/schema/reconciliation/account_balance.v1.json"
     },
     {
       "kind": "envelope-field",
@@ -5728,6 +5959,13 @@
       "source": "specs/versions/0.2.0/README.md"
     },
     {
+      "kind": "spec-revision",
+      "id": "2027-01",
+      "status": "new",
+      "since": "2027-01",
+      "source": "specs/versions/0.3.0/README.md"
+    },
+    {
       "kind": "config-key",
       "id": "billium-server.max_body_bytes",
       "status": "new",
@@ -5928,6 +6166,13 @@
       "id": "billium.schedule.enabled",
       "status": "new",
       "since": "2026-10",
+      "source": "packages/core/config/billium.php"
+    },
+    {
+      "kind": "config-key",
+      "id": "billium.schema",
+      "status": "new",
+      "since": "2027-01",
       "source": "packages/core/config/billium.php"
     },
     {
@@ -6139,6 +6384,20 @@
       "status": "new",
       "since": "2026-12",
       "source": "packages/core/database/migrations/collection/2026_12_01_800005_create_billium_collection_notifications_signals_and_interventions.php"
+    },
+    {
+      "kind": "migration",
+      "id": "2026_12_02_600005_extend_document_types_and_delivery_tracking",
+      "status": "new",
+      "since": "2027-01",
+      "source": "packages/core/database/migrations/documents/2026_12_02_600005_extend_document_types_and_delivery_tracking.php"
+    },
+    {
+      "kind": "migration",
+      "id": "2026_12_02_600006_validate_billium_closing_documents",
+      "status": "new",
+      "since": "2027-01",
+      "source": "packages/core/database/migrations/documents/2026_12_02_600006_validate_billium_closing_documents.php"
     },
     {
       "kind": "route",

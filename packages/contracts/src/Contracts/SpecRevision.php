@@ -20,7 +20,7 @@ final class SpecRevision
     /** @var array<string, string> */
     public const array HASHES = [
         '2026-10' => 'sha256:224975f07c97b8793498f4aec142bdd4aa2be29c3bded382853d0b7fa845a0ad',
-        '2026-12' => 'sha256:2d08f4cd35c9129c7ed9afe0021f84efb4022dbb10e16e736e2a94fa59d01655',
+        '2026-12' => 'sha256:852f019a75f61652efc119060941dd71e1c67bfea3509aca47778bd5a48400a2',
         '2027-01' => 'sha256:df22020ea1cd1761b84d9260ba733483ecce9bc6c6fa293f36b7fdf6b32e4147',
     ];
 }

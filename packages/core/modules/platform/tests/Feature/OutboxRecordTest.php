@@ -42,7 +42,7 @@ final class OutboxRecordTest extends PlatformTestCase
         });
 
         // A fresh connection (restart) still sees the committed event with every durable column (..089).
-        $statement = TestEnvironment::pdo()->query("SELECT * FROM billium_outbox_event WHERE event_id = '3V82FS6B9CH3MQY30QCXP8886K'");
+        $statement = TestEnvironment::pdo(owner: true)->query("SELECT * FROM billium_outbox_event WHERE event_id = '3V82FS6B9CH3MQY30QCXP8886K'");
         $row = $statement === false ? [] : (array) $statement->fetch();
         self::assertSame('obligation.created.v1', $row['type']);
         self::assertSame('billium.event.v1', $row['schema_version']);

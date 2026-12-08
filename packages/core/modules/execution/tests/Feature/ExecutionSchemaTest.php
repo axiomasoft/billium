@@ -120,6 +120,7 @@ class ExecutionSchemaTest extends ExecutionTestCase
             return self::receipt();
         });
         $pdo = TestEnvironment::pdo();
+        $pdo->exec("SELECT set_config('billium.installation_ref', 'inst-test', false), set_config('billium.seller_ref', 'seller-a', false), set_config('billium.environment', 'test', false)");
         self::assertSame('42501', self::sqlState($pdo, "UPDATE billium_execution_operation SET merchant_account_ref='substituted' WHERE operation_ref='root-a'"));
         self::assertSame('23505', self::sqlState($pdo, "INSERT INTO billium_execution_attempt(installation_ref,seller_ref,environment,attempt_ref,operation_ref,provider_reference,provider_id,merchant_account_ref,request_digest) SELECT installation_ref,seller_ref,environment,'attempt-b',operation_ref,'provider-ref-b',provider_id,merchant_account_ref,request_digest FROM billium_execution_attempt"));
         self::assertSame(1, $this->rows('billium_execution_attempt'));
@@ -153,6 +154,7 @@ class ExecutionSchemaTest extends ExecutionTestCase
             SQL);
         });
         $pdo = TestEnvironment::pdo();
+        $pdo->exec("SELECT set_config('billium.installation_ref', 'inst-test', false), set_config('billium.seller_ref', 'seller-a', false), set_config('billium.environment', 'test', false)");
         $pdo->exec('SET enable_seqscan=off');
         $statement = $pdo->query("EXPLAIN SELECT id FROM billium_execution_provider_work WHERE installation_ref='inst-test' AND seller_ref='seller-a' AND environment='test' AND state='due' AND due_at<=now() ORDER BY due_at,id LIMIT 100");
         self::assertNotFalse($statement);
@@ -194,6 +196,7 @@ class ExecutionSchemaTest extends ExecutionTestCase
             return self::receipt();
         });
         $runtime = TestEnvironment::pdo();
+        $runtime->exec("SELECT set_config('billium.installation_ref', 'inst-test', false), set_config('billium.seller_ref', 'seller-a', false), set_config('billium.environment', 'test', false)");
         self::assertSame('23514', self::sqlState($runtime, "INSERT INTO billium_execution_reservation(installation_ref,seller_ref,environment,reservation_ref,root_operation_ref,operation_ref,kind,requested_minor,currency,state) VALUES ('inst-test','seller-a','test','reserve-b','root-a','capture-b','capture',700,'RUB','held')"));
         self::assertSame('23514', self::sqlState($runtime, "UPDATE billium_execution_capacity SET confirmed_capture_minor=1200 WHERE root_operation_ref='root-a'"));
         $runtime->exec("UPDATE billium_execution_capacity SET confirmed_capture_minor=1200,financial_hold=true WHERE root_operation_ref='root-a'");

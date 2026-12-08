@@ -26,7 +26,7 @@ def uncomment(source: str) -> str:
 
 
 def lint(path: Path, source: str) -> list[str]:
-    code = uncomment(source)
+    code = uncomment(source).replace("__SCHEMA__.", "public.").replace("{schema}.", "public.")
     errors: list[str] = []
 
     def reject(condition: object, message: str) -> None:
