@@ -26,7 +26,7 @@ concurrency:
 
 env:
   PACKMAN_REPOSITORY: axiomasoft/packman
-  PACKMAN_REF: v0.1.1
+  PACKMAN_REF: v0.1.2
   PG_SHARDS: 8
 
 defaults:
