@@ -347,7 +347,7 @@ final class BusinessContextIdentityTest extends ExecutionTestCase
             SQL));
         $newInstallation = str_replace(['SELECT installation_ref', "'changed'"], ["SELECT 'new-installation'", "'commerz'"], $copy);
         $newInstallation = str_replace('binding ||', "jsonb_set(binding,'{scope,installationRef}','\"new-installation\"') ||", $newInstallation);
-        self::assertSame('23505', self::sqlState($runtime, $newInstallation));
+        self::assertSame('23505', self::sqlState($owner, $newInstallation));
         try {
             $this->write(function (TransactionContext $ctx): void {
                 $new = $this->binding('independent', 'rollback-root');

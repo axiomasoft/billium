@@ -279,8 +279,8 @@ final class OutcomeProjectionBoundaryTest extends ExecutionTestCase
                 'billium_execution_business_identity_digest_unique');
             $this->assertIndexed($reader, $log, '"command_key" =', 'billium_idempotency_receipt_scope_key');
             $this->assertIndexed($reader, $log, "result#>>'{body,receiptRef}'", 'billium_idempotency_opaque_receipt_scope');
-            $this->assertIndexed($reader, $log, 'from "billium_execution_admission_conflict"', 'billium_execution_admission_conflict_history');
-            $this->assertIndexed($reader, $log, 'from "billium_execution_capacity"', 'billium_execution_capacity_');
+            $this->assertIndexed($reader, $log, '."billium_execution_admission_conflict"', 'billium_execution_admission_conflict_history');
+            $this->assertIndexed($reader, $log, '."billium_execution_capacity"', 'billium_execution_capacity_');
             $foreign = new ExecutionScope($scope->installationRef, 'seller-b', $scope->environment, $scope->intentOwnerNamespace);
             $this->callers->set(new Caller($foreign->sellerRef, $foreign->environment, $foreign->installationRef, 'another-seller', ['remote-billium'], ['source-a']));
             $this->assertProblem(ProblemCode::ReferenceUnknown, fn () => $queries->status($foreign, 'root-a'));

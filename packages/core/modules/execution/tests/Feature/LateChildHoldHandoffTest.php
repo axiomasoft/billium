@@ -33,7 +33,6 @@ use Billium\Ledger\Data\Runtime\BillingAccountScope;
 use Billium\Ledger\Data\Settlements\DeclareSettlementIntent;
 use Billium\Platform\Contracts\Outbox\FactualCommandOutbox;
 use Billium\Platform\Data\EventContracts\PreparedFactualCommand;
-use Illuminate\Database\DatabaseManager;
 use Illuminate\Foundation\Application;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -94,7 +93,7 @@ final class LateChildHoldHandoffTest extends ExecutionTestCase
             $spendable = fn (): mixed => self::arr($queries->paymentStatus('root-a', 'remote-billium')['spendable'])['amount'];
             $remaining = $refund ? '0.30' : '0.50';
             self::assertSame($remaining, $spendable());
-            $db = $app->make(DatabaseManager::class)->connection();
+            $db = $this->owner();
             $previousDiscrepancy = null;
             $frontierRevision = '20';
             $publishedCapture = $captured;

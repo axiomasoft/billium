@@ -204,7 +204,7 @@ final class ExecutionRestoreTest extends ExecutionTestCase
         $app->instance(IncomingCommandAuthenticator::class, $channel);
         [$route, $message] = $channel->packet($binding);
         $app->make(InternalCommandReceiver::class)->receive($route, $message);
-        $db = $app->make(DatabaseManager::class)->connection();
+        $db = $app->make(DatabaseManager::class)->connection('billium_owner');
         new DurableJournal($journal.'.receiver')->append(new JournalEvent('applied', ['binding' => $binding, 'receipt' => $message['commandRef'],
             'database' => $db->scalar('SELECT current_database()'), 'backend' => $db->scalar('SELECT pg_backend_pid()'), 'projection' => $db->table('billium_payment_revision')->count(),
             'allocation' => $db->table('billium_allocation')->count(), 'inbox' => $db->table('billium_inbox_message')->where('status', 'applied')->count()], ProcessIdentity::current()));
@@ -261,7 +261,7 @@ final class ExecutionRestoreTest extends ExecutionTestCase
     public function test_postbackup_provider_effect_and_downstream_replay_survive_a_real_postgres_restore(): void
     {
         $app = $this->application();
-        $db = $app->make(DatabaseManager::class)->connection();
+        $db = $app->make(DatabaseManager::class)->connection('billium_owner');
         $scope = Fixture::scope();
         $path = Fixture::tempPath();
         $source = TestEnvironment::databaseName();
@@ -321,7 +321,7 @@ final class ExecutionRestoreTest extends ExecutionTestCase
             putenv('DB_DATABASE='.$cloneName);
             $clone = self::cloneApplication($app);
             $host = $writer;
-            $replica = $clone->make(DatabaseManager::class)->connection();
+            $replica = $clone->make(DatabaseManager::class)->connection('billium_owner');
             $tokens = $clone->make(FinancialSessionAdmission::class);
             $authority = $clone->make(SimulatedFinancialAuthorityEvidence::class);
             $session = $clone->make(Installation::class);
@@ -534,7 +534,7 @@ final class ExecutionRestoreTest extends ExecutionTestCase
             foreach (['providerOperationId', 'providerReference', 'operationRef'] as $field) {
                 AuthorizationLifecycleTest::refuses(ProblemCode::RecoveryRequired, $recover);
             }
-            $db = $clone->make(DatabaseManager::class)->connection();
+            $db = $clone->make(DatabaseManager::class)->connection('billium_owner');
             self::assertSame(3, $db->table('billium_execution_provider_evidence')->where('signature_verdict', 'unverified')->where('evidence_ref', 'like', 'review:%')->count());
             self::assertSame(0, $db->table('billium_execution_capacity')->value('confirmed_refund_minor'));
             self::assertSame(35, $db->table('billium_execution_capacity')->value('held_refund_minor'));
@@ -601,7 +601,7 @@ final class ExecutionRestoreTest extends ExecutionTestCase
             $_ENV['DB_DATABASE'] = $_SERVER['DB_DATABASE'] = $cloneName;
             putenv('DB_DATABASE='.$cloneName);
             $clone = self::cloneApplication($app);
-            $db = $clone->make(DatabaseManager::class)->connection();
+            $db = $clone->make(DatabaseManager::class)->connection('billium_owner');
             self::assertSame('admitted', $db->table('billium_execution_attempt')->value('state'));
             self::assertSame(0, $db->table('billium_allocation')->count());
             self::assertLessThan($latest, $db->table('billium_money_commit_log')->max('commit_no'));
@@ -695,7 +695,7 @@ final class ExecutionRestoreTest extends ExecutionTestCase
             putenv('DB_DATABASE='.$cloneName);
             $clone = self::cloneApplication($app);
             CollectionAdmissionGuardTest::guard($clone);
-            $db = $clone->make(DatabaseManager::class)->connection();
+            $db = $clone->make(DatabaseManager::class)->connection('billium_owner');
             $tokens = $clone->make(FinancialSessionAdmission::class);
             $candidate = FixedSessionAdmission::token(self::INSTALLATION, 'owner-2', 2, 2, 2);
             $tokens->set($candidate);
@@ -791,7 +791,7 @@ final class ExecutionRestoreTest extends ExecutionTestCase
             $_ENV['DB_DATABASE'] = $_SERVER['DB_DATABASE'] = $copy;
             putenv('DB_DATABASE='.$copy);
             $app = self::cloneApplication($app);
-            $db = $app->make(DatabaseManager::class)->connection();
+            $db = $app->make(DatabaseManager::class)->connection('billium_owner');
             self::assertSame(['visible'], $db->table('billium_test_effect')->pluck('ref')->all());
             self::assertSame($sourceMax, $db->table('billium_money_commit_log')->max('commit_no'));
             self::assertSame(0, $db->table('billium_money_commit_log')->where('kind', 'ledger.delayed_commit')->count());

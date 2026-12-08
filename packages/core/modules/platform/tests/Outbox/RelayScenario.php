@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Billium\Platform\Tests\Outbox;
 
+use Billium\Core\Configuration\BilliumOptions;
 use Billium\Core\Contracts\Runtime\EventPublisher;
 use Billium\Core\Tests\Support\Concurrency\Scenario;
 use Billium\Platform\Internal\Outbox\OutboxRelay;
@@ -26,6 +27,8 @@ final class RelayScenario implements Scenario
                 $db->statement('INSERT INTO billium_test_relay_receiver(event_id) VALUES (?) ON CONFLICT (event_id) DO UPDATE SET deliveries = billium_test_relay_receiver.deliveries + 1', [$message['eventId']]);
             }
         });
+        $app['config']->set('billium.outbox.maintenance_connection', 'billium_owner');
+        $app->forgetInstance(BilliumOptions::class);
         $sent = 0;
         do {
             $report = $app->make(OutboxRelay::class)->relay(10);

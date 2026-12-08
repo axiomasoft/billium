@@ -240,7 +240,7 @@ final class DispatchPersistenceTest extends ExecutionTestCase
             }
         });
         // Simulate an elapsed lease on both durable records, without depending on scheduler timing.
-        $pdo = TestEnvironment::pdo();
+        $pdo = TestEnvironment::pdo(owner: true);
         $pdo->exec("UPDATE billium_execution_dispatch_work SET lease_expires_at=clock_timestamp()-interval '1 second'");
         $pdo->exec("UPDATE billium_execution_attempt SET lease_expires_at=clock_timestamp()-interval '1 second'");
         $this->tx(function (TransactionContext $ctx) use ($scope) {

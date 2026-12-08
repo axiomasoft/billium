@@ -166,7 +166,7 @@ final class ManualRepairTest extends ExecutionTestCase
             InventoryReconciliationTest::enableInventory($app, $path);
             InventoryReconciliationTest::page($path, [DisputeSettlementTest::line('dispute', 75, 'case')]);
             InventoryReconciliationTest::scan($app, 'run', new DateTimeImmutable('-1 hour'), new DateTimeImmutable);
-            $db = $app->make(DatabaseManager::class)->connection();
+            $db = $this->owner();
             $review = (array) $db->table('billium_execution_recon_review')->sole();
             unset($review['id']);
             foreach ([['expected' => '[]'], ['expected' => '{"status":""}'], ['observed' => '{}'], ['observed' => '{"factRef":null}'], ['observed' => '{"lookupState":[]}'], ['code' => 'ordinary_refund'], ['status' => 'resolved', 'receipt_ref' => null, 'next_review_at' => null]] as $i => $invalid) {

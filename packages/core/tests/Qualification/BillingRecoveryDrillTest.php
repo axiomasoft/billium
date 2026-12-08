@@ -162,7 +162,7 @@ final class BillingRecoveryDrillTest extends ExecutionTestCase
             putenv('DB_DATABASE='.$cloneName);
 
             $clone = ExecutionRestoreTest::cloneApplication($app);
-            $replica = $clone->make(DatabaseManager::class)->connection();
+            $replica = $clone->make(DatabaseManager::class)->connection('billium_owner');
             $tokens = $clone->make(FinancialSessionAdmission::class);
             $authority = $clone->make(SimulatedFinancialAuthorityEvidence::class);
 

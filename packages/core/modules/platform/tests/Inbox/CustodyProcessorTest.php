@@ -397,6 +397,7 @@ final class CustodyProcessorTest extends InboxTestCase
     {
         $this->custody($this->envelope(1), new JournalHandler);
         $runtime = TestEnvironment::pdo();
+        $runtime->exec("SELECT set_config('billium.seller_ref', 'seller-a', false), set_config('billium.environment', 'test', false)");
         // An applied message is final, its identity immutable, and nothing is deleted.
         self::assertSame('55000', self::sqlState($runtime, "UPDATE billium_inbox_message SET status = 'ready'"));
         self::assertNotNull(self::sqlState($runtime, "UPDATE billium_inbox_message SET content_digest = 'sha256:".str_repeat('0', 64)."'"));

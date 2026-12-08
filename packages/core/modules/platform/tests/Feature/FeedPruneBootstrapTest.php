@@ -77,7 +77,7 @@ final class FeedPruneBootstrapTest extends OutboxTestCase
         $this->relay()->relay();
         self::assertSame(0, $this->pruner()->prune());
         $this->feed()->closeFeed($selection);
-        self::assertSame('23514', self::sqlState(TestEnvironment::pdo(), 'UPDATE billium_feed_subscription SET closed_at = NULL'));
+        self::assertSame('23514', self::sqlState(TestEnvironment::pdo(owner: true), 'UPDATE billium_feed_subscription SET closed_at = NULL'));
         self::assertSame(2, $this->pruner()->prune());
         try {
             $this->feed()->read($selection);
@@ -146,7 +146,7 @@ final class FeedPruneBootstrapTest extends OutboxTestCase
         $bootstrap = $this->feed()->bootstrap($selection);
         $page = $this->feed()->read($selection);
         $this->feed()->acknowledgeCursor($selection, $page->nextCursor->token);
-        self::assertSame('23514', self::sqlState(TestEnvironment::pdo(), "UPDATE billium_feed_subscription SET floor_tx_id = '0',floor_id = 0"));
+        self::assertSame('23514', self::sqlState(TestEnvironment::pdo(owner: true), "UPDATE billium_feed_subscription SET floor_tx_id = '0',floor_id = 0"));
         self::assertSame(0, $this->pruner()->prune(), 'bootstrap pin remains through staged transfer');
         $this->feed()->acknowledgeBootstrap($selection, $bootstrap->leaseRef, $bootstrap->snapshotDigest);
         self::assertSame(2, $this->pruner()->prune());

@@ -504,7 +504,7 @@ final class CollectionIntegrationTest extends ExecutableCollectionTestCase
         self::assertIsString($runbook);
         self::assertSame(1, preg_match('/<!-- collection-metrics -->\R```sql\R(.+?)\R```/s', $runbook, $matches));
 
-        $connection = $this->application()->make(DatabaseManager::class)->connection();
+        $connection = $this->owner();
 
         return self::assoc($connection->selectOne(
             $matches[1], [self::INSTALLATION, $seller, 'test', 'source-a', self::PROFILE, ($asOf ?? new DateTimeImmutable)->format('Y-m-d H:i:s.uP')],

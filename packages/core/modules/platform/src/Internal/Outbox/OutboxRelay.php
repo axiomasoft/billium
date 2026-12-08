@@ -135,7 +135,7 @@ final readonly class OutboxRelay
     {
         if ($this->db->scalar('SELECT row_security_active(?::regclass) OR row_security_active(?::regclass)', [
             BilliumSchema::qualify($content), BilliumSchema::qualify($delivery),
-        ]) === true) {
+        ], false) === true) {
             throw new LogicException('Outbox relay requires a maintenance connection with access to the full delivery queue');
         }
     }
