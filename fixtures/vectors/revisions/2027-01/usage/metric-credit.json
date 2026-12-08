@@ -1,0 +1,28 @@
+{
+  "id": "revisions/2027-01/usage/metric-credit",
+  "description": "Credit consumption metric",
+  "spec_refs": [
+    "BC-ENV-47"
+  ],
+  "profiles": [
+    "php",
+    "dart"
+  ],
+  "given": {},
+  "script": [
+    {
+      "op": "envelope.decode",
+      "args": {
+        "json_text": "{\"attributionPolicy\":{\"id\":\"immutable_host_snapshot\",\"version\":1},\"billableStream\":{\"commercialBasisRef\":\"commercial-units-1\",\"mode\":\"normalized_net_billable\",\"normalizationRef\":\"net-overage-1\",\"policy\":\"exclusive_commercial_basis/1\"},\"correctionPolicy\":{\"id\":\"replace_same_fact_revision\",\"version\":1},\"digest\":\"sha256:e78b7667671bc9fc0067d65590536519267c9395bb724db80a27694b42b1dec6\",\"effectiveCutoffPolicy\":{\"id\":\"event_at\",\"version\":1},\"extraction\":{\"field\":\"quantity\",\"kind\":\"decimal_field\"},\"finalityPolicy\":{\"id\":\"source_watermark\",\"version\":1},\"groupingDimensions\":[\"region\"],\"latePolicy\":{\"id\":\"original_period_adjustment\",\"version\":1},\"metricRef\":\"credits\",\"metricVersion\":\"credits/1\",\"model\":{\"id\":\"additive_sum\",\"version\":1},\"quantityPrecision\":\"decimal_24_9/1\",\"schema\":\"usage.metric.v1\",\"sellerRef\":\"seller-a\",\"sourceSelection\":{\"filters\":[{\"field\":\"billable\",\"operator\":\"equals\",\"value\":\"true\"}],\"sources\":[\"tariffler\"]},\"unit\":\"credit\"}"
+      }
+    }
+  ],
+  "expect": [
+    {
+      "ok": {
+        "schema": "usage.metric.v1",
+        "digest": "sha256:e78b7667671bc9fc0067d65590536519267c9395bb724db80a27694b42b1dec6"
+      }
+    }
+  ]
+}

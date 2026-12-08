@@ -36,12 +36,12 @@ final class FeedRecoveryTest extends ObservationTestCase
             UPDATE billium_feed_partition SET state='retired';
             SQL);
         // Ready evidence permits retirement, but the replacement cannot commit without adoption in the same Tx.
-        self::assertSame('55000', self::sqlState(TestEnvironment::pdo(), <<<'SQL'
+        self::assertSame('55000', self::sqlState(TestEnvironment::pdo(owner: true), <<<'SQL'
             INSERT INTO billium_feed_partition(channel,source_authority,source_lineage,seller_ref,environment,partition_ref,generation,state,custody_sequence,accounted_sequence)
             VALUES('payment.observation','embedded-commerz','L2','seller-a','test','part-1',2,'active',1,1)
             SQL));
         $this->owner()->update("UPDATE billium_feed_bootstrap_session SET status='failed'");
-        self::assertSame('55000', self::sqlState(TestEnvironment::pdo(), <<<'SQL'
+        self::assertSame('55000', self::sqlState(TestEnvironment::pdo(owner: true), <<<'SQL'
             INSERT INTO billium_feed_partition(channel,source_authority,source_lineage,seller_ref,environment,partition_ref,generation,state)
             VALUES('payment.observation','embedded-commerz','L2','seller-a','test','part-1',2,'active')
             SQL));
@@ -64,6 +64,7 @@ final class FeedRecoveryTest extends ObservationTestCase
         $restored = ObservationFactory::charge('op-1', 2, 600, fields: ['sourceLineage' => 'L2']);
         self::assertSame(ProblemCode::RecoveryRequired->value, $this->tryObserve($restored));
         $runtime = TestEnvironment::pdo();
+        $runtime->exec("SELECT set_config('billium.seller_ref', 'seller-a', false), set_config('billium.environment', 'test', false)");
         self::assertSame('55000', self::sqlState($runtime, "UPDATE billium_feed_partition SET state='retired'"));
         self::assertSame('recovery_required', $this->partition()['state']);
         self::assertSame('23505', self::sqlState($runtime, <<<'SQL'

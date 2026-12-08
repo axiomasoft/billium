@@ -116,7 +116,7 @@ final class CertifiedNoEffectHandoffTest extends ExecutionTestCase
                     Assert::assertSame(['id' => $wire->eventId, 'digest' => $wire->digest], $prior->data);
                 }
             };
-            $relay = new OutboxRelay($app->make(DatabaseManager::class)->connection(), $receiver);
+            $relay = new OutboxRelay($app->make(DatabaseManager::class)->connection('billium_owner'), $receiver);
             self::assertSame(1, $relay->relay()->failed);
             self::assertCount(1, new DurableJournal($path.'.receiver')->records());
             $this->owner()->update('UPDATE billium_outbox_delivery SET available_at=clock_timestamp() WHERE event_id=?', [$event]);

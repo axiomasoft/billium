@@ -3,6 +3,8 @@
 /// Dart is a contracts client; it never writes money state.
 library;
 
+export 'src/accounting_fact_helpers.dart'
+    show AccountingFactV1Digest, AccountingFactV1Helpers, SettledAdvanceRef;
 export 'src/capabilities_negotiator.dart'
     show CapabilitiesNegotiator, CapabilityCompatibility;
 export 'src/codec.dart' show Codec;

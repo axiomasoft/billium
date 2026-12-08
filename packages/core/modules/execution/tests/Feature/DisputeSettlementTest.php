@@ -15,7 +15,6 @@ use Billium\Execution\Tests\Concurrency\AdmissionIdentityTest as Fixture;
 use Billium\Execution\Tests\Concurrency\RefundCapacityTest as Refunds;
 use Billium\Execution\Tests\Drill\UnknownResultTest;
 use DateTimeImmutable;
-use Illuminate\Database\DatabaseManager;
 use PHPUnit\Framework\Attributes\Group;
 
 #[Group('pg')]
@@ -79,7 +78,7 @@ final class DisputeSettlementTest extends ExecutionTestCase
             }
             self::assertSame(1, self::integer($this->value("SELECT count(DISTINCT expected->>'rootRevision') FROM billium_execution_recon_review")));
             self::assertSame(4, self::integer($this->value("SELECT count(DISTINCT expected->>'contributingRevisionsDigest') FROM billium_execution_recon_review")));
-            $db = $app->make(DatabaseManager::class)->connection();
+            $db = $this->owner();
             for ($i = 1; $i <= 3; $i++) {
                 $op = 'refund-'.$i;
                 $app->make(AttemptWorker::class)->dispatch($scope, Refunds::attemptRef($op), 'refund-worker', new DateTimeImmutable('+1 minute'))->orThrow();

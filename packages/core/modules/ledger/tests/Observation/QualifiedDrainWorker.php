@@ -151,7 +151,7 @@ final readonly class QualifiedDrainWorker implements Scenario
                 }
             }
         };
-        $report = new CommandOutboxRelay($db, $publisher, claimSeconds: 1, budget: 3)->relay();
+        $report = new CommandOutboxRelay($app->make(DatabaseManager::class)->connection('billium_owner'), $publisher, claimSeconds: 1, budget: 3)->relay();
 
         return ['delivered' => $report->delivered, 'failed' => $report->failed, 'php' => getmypid(), 'pg' => $db->scalar('SELECT pg_backend_pid()')];
     }

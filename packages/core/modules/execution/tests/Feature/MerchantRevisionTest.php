@@ -167,6 +167,7 @@ $pid=$p->query('SELECT pg_backend_pid()')->fetchColumn();
 $q=$p->prepare('SELECT pg_advisory_lock_shared(?)'); $q->execute([(int)$argv[2]]);
 try {
  $p->beginTransaction();
+ $p->exec("SELECT set_config('billium.installation_ref', 'inst-test', true), set_config('billium.seller_ref', 'seller-a', true), set_config('billium.environment', 'test', true)");
  $q=$p->prepare("INSERT INTO billium_execution_merchant_lifecycle_event(installation_ref,seller_ref,environment,event_ref,revision_ref,action,purpose,effective_at,actor_ref,reason,evidence_ref) VALUES ('inst-test','seller-a','test',?,?,'enable_new','new','2026-11-17T00:00:00Z','actor-1','race fixture','independent-host-fixture')");
  $q->execute(['enable-'.$argv[1],$argv[1]]); $p->commit(); $status='committed';
 } catch (\PDOException $e) { if($p->inTransaction())$p->rollBack(); $status=$e->errorInfo[0]; }

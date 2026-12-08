@@ -413,6 +413,20 @@
     "category": "Data"
   },
   {
+    "schema": "billium.accounting.fact.v1",
+    "variant": null,
+    "php": "Billium\\Contracts\\Data\\Envelopes\\AccountingFactV1",
+    "dart": "AccountingFactV1",
+    "category": "Data"
+  },
+  {
+    "schema": "billium.reconciliation.subledger_balance.v1",
+    "variant": null,
+    "php": "Billium\\Contracts\\Data\\Envelopes\\SubledgerReconciliationSnapshotV1",
+    "dart": "SubledgerReconciliationSnapshotV1",
+    "category": "Data"
+  },
+  {
     "schema": null,
     "variant": null,
     "php": "Billium\\Contracts\\Data\\Money",
@@ -536,6 +550,27 @@
     "variant": null,
     "php": null,
     "dart": "CapabilityCompatibility",
+    "category": "Contracts"
+  },
+  {
+    "schema": null,
+    "variant": null,
+    "php": null,
+    "dart": "AccountingFactV1Digest",
+    "category": "Contracts"
+  },
+  {
+    "schema": null,
+    "variant": null,
+    "php": null,
+    "dart": "AccountingFactV1Helpers",
+    "category": "Contracts"
+  },
+  {
+    "schema": null,
+    "variant": null,
+    "php": null,
+    "dart": "SettledAdvanceRef",
     "category": "Contracts"
   }
 ]

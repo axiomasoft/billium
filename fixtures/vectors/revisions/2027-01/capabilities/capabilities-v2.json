@@ -1,0 +1,28 @@
+{
+  "id": "revisions/2027-01/capabilities/capabilities-v2",
+  "description": "Capabilities for the credit revision",
+  "spec_refs": [
+    "BC-ENV-47"
+  ],
+  "profiles": [
+    "php",
+    "dart"
+  ],
+  "given": {},
+  "script": [
+    {
+      "op": "envelope.decode",
+      "args": {
+        "json_text": "{\"acceptedCommandSchemas\":[\"usage.fact.v2\"],\"catalogs\":[{\"envelopeSchema\":\"billium.event.v1\",\"eventContractRevision\":\"2026-10\",\"eventTypes\":[\"obligation.recorded.v1\"]}],\"digest\":\"sha256:2b44ae5d0f5cfb6de60dc985bbe32811e0feb2323bf95671f64f39ac460c0e84\",\"effects\":{\"authorize\":false,\"cancel\":false,\"capture\":false,\"sale\":false,\"voidAuthorization\":false},\"enabledModules\":[{\"apiVersion\":\"1.0.0\",\"module\":\"platform\"},{\"apiVersion\":\"1.0.0\",\"module\":\"ledger\"},{\"apiVersion\":\"1.0.0\",\"module\":\"usage\"},{\"apiVersion\":\"1.0.0\",\"module\":\"rating\"},{\"apiVersion\":\"1.0.0\",\"module\":\"schedule\"}],\"environment\":\"test\",\"eventSchemas\":[\"billium.event.v1\"],\"features\":{\"charge\":true,\"document\":false,\"execution\":false,\"find\":true,\"receipt\":true,\"refund\":true},\"installationRef\":\"inst-1\",\"limits\":{\"maxBodyBytes\":1048576,\"maxDepth\":32},\"lookupCompletenessPolicyRef\":\"default/1\",\"moduleApiVersions\":{\"ledger\":\"1.0.0\",\"platform\":\"1.0.0\",\"rating\":\"1.0.0\",\"schedule\":\"1.0.0\",\"usage\":\"1.0.0\"},\"producedResponseSchemas\":[\"usage.receipt.v2\"],\"ratingStrategyVersions\":[\"fixed@1\",\"per_unit@1\",\"per_unit@2\",\"graduated@1\",\"volume@1\"],\"schema\":\"billium.capabilities.v2\",\"selectionMode\":\"explicit\",\"serverApiVersion\":\"1\",\"specHash\":\"sha256:1795bcd7665d30de73b9591f42dd016f163f29e57a017072ad3829e4516fb8de\",\"specRevision\":\"2027-01\",\"supportedSpecRevisions\":[{\"revision\":\"2026-10\",\"specHash\":\"sha256:224975f07c97b8793498f4aec142bdd4aa2be29c3bded382853d0b7fa845a0ad\"},{\"revision\":\"2026-12\",\"specHash\":\"sha256:852f019a75f61652efc119060941dd71e1c67bfea3509aca47778bd5a48400a2\"},{\"revision\":\"2027-01\",\"specHash\":\"sha256:1795bcd7665d30de73b9591f42dd016f163f29e57a017072ad3829e4516fb8de\"}],\"supportedUnits\":[\"call\",\"seat\",\"byte\",\"member\",\"second\",\"event\",\"token\",\"credit\"],\"usageIngressSchemas\":[\"usage.fact.v2\"]}"
+      }
+    }
+  ],
+  "expect": [
+    {
+      "ok": {
+        "schema": "billium.capabilities.v2",
+        "digest": "sha256:2b44ae5d0f5cfb6de60dc985bbe32811e0feb2323bf95671f64f39ac460c0e84"
+      }
+    }
+  ]
+}

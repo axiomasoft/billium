@@ -31,6 +31,10 @@ void validateCommercialWire(
 }) {
   _walk(value);
   final schema = value['schema'];
+  _require(
+    value['unit'] != 'credit' || specRevision == '2027-01',
+    'credit requires spec revision 2027-01',
+  );
   if (specRevision == '2026-10') {
     _require(value['unit'] != 'token', 'token unit is unsupported in 2026-10');
     final strategy = value['strategy'];

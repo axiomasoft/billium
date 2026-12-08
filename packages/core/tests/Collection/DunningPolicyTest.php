@@ -741,7 +741,7 @@ final class DunningPolicyTest extends CollectionTestCase
         }
         self::assertSame(1, $accepted);
         self::assertSame(5, $rejected);
-        $activeCount = (int) $this->app['db']->connection('pgsql')
+        $activeCount = (int) $this->owner()
             ->table('billium_collection_recurring_owner')
             ->where('seller_ref', 'seller-a')
             ->where('environment', 'test')
@@ -1205,7 +1205,7 @@ final class DunningPolicyTest extends CollectionTestCase
 
         try {
             // Skipping revision increment (+2 instead of +1) is rejected by DB trigger.
-            $pgsql->table('billium_collection_step')
+            $this->owner()->table('billium_collection_step')
                 ->where('id', $step->id)
                 ->update(['step_revision' => 3]);
             self::fail('Non-monotonic step_revision update must be rejected by DB trigger');

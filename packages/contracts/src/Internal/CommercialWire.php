@@ -35,7 +35,7 @@ final class CommercialWire
     public static function validate(stdClass $value, string $revision = SpecRevision::CURRENT): void
     {
         self::walk($value);
-        self::validateTokenProfile($value, $revision);
+        self::validateUnitProfile($value, $revision);
         if ($value->schema === 'usage.aggregate.v1') {
             $completeness = self::object($value->completeness);
             $window = self::object($value->window);
@@ -80,7 +80,7 @@ final class CommercialWire
         }
     }
 
-    private static function validateTokenProfile(stdClass $envelope, string $revision): void
+    private static function validateUnitProfile(stdClass $envelope, string $revision): void
     {
         $schema = is_string($envelope->schema ?? null) ? $envelope->schema : '';
         $unit = is_string($envelope->unit ?? null) ? $envelope->unit : null;
@@ -92,7 +92,11 @@ final class CommercialWire
             );
         }
 
-        if ($unit === 'token' && $revision === '2026-12' && in_array($schema, self::STRICT_COMMERCIAL_UNIT_SCHEMAS, true)) {
+        if ($unit === 'credit' && $revision !== '2027-01') {
+            throw new ProblemException(ProblemCode::ValidationInvalid, 'credit requires spec revision 2027-01');
+        }
+
+        if ($unit === 'token' && $revision !== '2026-10' && in_array($schema, self::STRICT_COMMERCIAL_UNIT_SCHEMAS, true)) {
             $quantity = self::extractQuantity($envelope);
             if ($quantity !== null && preg_match('/^(0|[1-9][0-9]{0,23})(\.0{1,9})?$/D', $quantity) !== 1) {
                 throw new ProblemException(

@@ -12,9 +12,9 @@ php artisan billium:installation:init
 
 Опция `--modules` включает модульные наборы среди зарегистрированных схем. Плагин platform объявляет семь потоков через `BilliumSchemaSetProvider` — platform, ledger, usage, schedule, rating, documents и collection. Поток execution отдельно предоставляет `ExecutionPlugin` через `ExecutionSchemaSetProvider`. Поэтому при включённой platform таблицы ряда выключенных модулей могут уже существовать. Активация определяет доступность сервисов, а выключение сохраняет историю. [Общие наборы](../../packages/core/src/Database/BilliumSchemaSetProvider.php) · [Набор execution](../../packages/core/src/Database/ExecutionSchemaSetProvider.php) · [Активация модулей](modules.md)
 
-Для новых установок 0.1.0 использует 29 базовых миграций. Базовые миграции рассчитаны на пустую схему. Порядок перехода с дорелизной базы описан в [руководстве по установке](../guide/installation.md).
+29 базовых миграций рассчитаны на пустую схему. Порядок перехода с дорелизной базы описан в [руководстве по установке](../guide/installation.md). Для обновления базы с квитанциями предусмотрены [отдельные этапы выкладки](../operations/deployment.md).
 
-| Поток | Миграции | Версия схемы |
+| Поток | Базовые миграции | Базовая версия схемы |
 |:--|:--|--:|
 | platform | `100001_create_billium_platform_core`, `100002_create_billium_feed_inbox_and_event_protocol`, `100003_create_billium_import_staging`, `100004_create_billium_authority_routing` | 4 |
 | ledger | `200001_create_billium_ledger_tables`, `200002_create_billium_ledger_guards`, `200003_create_billium_ledger_invoice_routines`, `200004_create_billium_ledger_allocation_routines`, `200005_create_billium_ledger_observation_routines` | 5 |
@@ -60,6 +60,8 @@ php artisan billium:installation:init
    затем `python3 scripts/spec/export-modules.py` и `python3 scripts/spec/check-module-compatibility.py`.
 6. Добавьте тест схемы (`tests/Schema`) и, если меняется денежный путь, конкурентный тест на PostgreSQL. Учения
    смешанных версий — `packages/core/tests/Drill/RollingUpgradeTest.php`.
+
+Packman с `--modules` держит внешнюю транзакцию для всего запуска. Для переноса данных с коммитом между порциями запускайте подготовительные миграции platform отдельно. Проверку ограничений на существующих таблицах выполняйте после коммита миграции, добавившей ограничения.
 
 ## Проверки
 

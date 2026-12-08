@@ -83,7 +83,7 @@ final class BillingFaultSuiteTest extends ExecutionTestCase
 
             $worker = $app->make(AttemptWorker::class);
             $attemptRef = UnknownResultTest::attemptRef();
-            $dispatched = $worker->dispatch($scope, $attemptRef, 'fault-worker-1', new DateTimeImmutable('+1 second'));
+            $dispatched = $worker->dispatch($scope, $attemptRef, 'fault-worker-1', new DateTimeImmutable('+1 minute'));
 
             // Timeout/crash after provider accept MUST remain unknown, never terminal failure.
             self::assertSame('unknown', $dispatched->body['status']);
@@ -92,8 +92,8 @@ final class BillingFaultSuiteTest extends ExecutionTestCase
             self::assertSame(0, $this->rows('billium_execution_provider_fact'));
             self::assertSame(['after_accept' => 1, 'before_accept' => 1], $planA->triggeredCounts());
 
-            // Lease expires -> recovery performs lookup only, never a second provider create.
-            usleep(1_100_000);
+            // Once the retry is due, recovery looks up the original provider request.
+            UnknownResultTest::awaitDispatchDue($this->owner(), $attemptRef);
             $recovered = $worker->recover($scope, $attemptRef, 'recovery-worker-1', new DateTimeImmutable('+1 minute'));
             self::assertSame('pending', $recovered->body['status']);
             self::assertSame(1, $this->rows('billium_execution_provider_work', "state='due'"));
@@ -106,7 +106,7 @@ final class BillingFaultSuiteTest extends ExecutionTestCase
             self::assertNotNull($operation);
 
             $report = (new ConservationVerifier)->verify(
-                $app->make(DatabaseManager::class)->connection(),
+                $this->owner(),
                 new DurableJournal($path),
                 $operation->binding,
                 'root-a',
@@ -191,7 +191,7 @@ final class BillingFaultSuiteTest extends ExecutionTestCase
             self::assertNotNull($operation);
 
             $report = (new ConservationVerifier)->verify(
-                $app->make(DatabaseManager::class)->connection(),
+                $this->owner(),
                 new DurableJournal($path),
                 $operation->binding,
                 'root-a',
@@ -256,9 +256,9 @@ final class BillingFaultSuiteTest extends ExecutionTestCase
             // 4. Provider TTL expiry + eventual lookup never becomes certified absence or new create.
             $worker = $app->make(AttemptWorker::class);
             $attemptRef = UnknownResultTest::attemptRef();
-            self::assertSame('unknown', $worker->dispatch($scope, $attemptRef, 'ttl-worker', new DateTimeImmutable('+1 second'))->body['status']);
+            self::assertSame('unknown', $worker->dispatch($scope, $attemptRef, 'ttl-worker', new DateTimeImmutable('+1 minute'))->body['status']);
             $clock->advance(2);
-            usleep(1_100_000);
+            UnknownResultTest::awaitDispatchDue($this->owner(), $attemptRef);
             $plan->recordEvent('ttl_expired_recover');
             self::assertSame('unknown', $worker->recover($scope, $attemptRef, 'ttl-recovery', new DateTimeImmutable('+20 seconds'))->body['status']);
             self::assertSame(1, UnknownResultTest::events($path, 'provider.call'));
@@ -371,7 +371,7 @@ final class BillingFaultSuiteTest extends ExecutionTestCase
 
             $journal = new DurableJournal($path);
             $report = (new ConservationVerifier)->verify(
-                $app->make(DatabaseManager::class)->connection(),
+                $this->owner(),
                 $journal,
                 $operation->binding,
                 'root-a',
@@ -431,7 +431,7 @@ final class BillingFaultSuiteTest extends ExecutionTestCase
             $worker = $app->make(AttemptWorker::class);
             $unknownAttempt = PaymentIdentity::reference($scope, 'ref-unknown', 'attempt');
             $plan->recordEvent('refund_accepted_then_timeout');
-            self::assertSame('unknown', $worker->dispatch($scope, $unknownAttempt, 'ref-worker-1', new DateTimeImmutable('+1 second'))->body['status']);
+            self::assertSame('unknown', $worker->dispatch($scope, $unknownAttempt, 'ref-worker-1', new DateTimeImmutable('+1 minute'))->body['status']);
 
             // Unknown refund MUST keep holding 6000 capacity: 5000 exceeds remaining 4000.
             $plan->recordEvent('unknown_holds_capacity');
@@ -444,7 +444,7 @@ final class BillingFaultSuiteTest extends ExecutionTestCase
             self::assertSame(1, $this->rows('billium_execution_capacity', 'confirmed_capture_minor=10000 AND confirmed_refund_minor=0 AND held_refund_minor=10000'));
 
             // Recover unknown refund via lookup (zero duplicate provider send), then dispatch ref-fit cleanly.
-            usleep(1_100_000);
+            UnknownResultTest::awaitDispatchDue($this->owner(), $unknownAttempt);
             Fixture::host($app, $path, mode: ResponseMode::Success);
             self::assertSame('pending', $worker->recover($scope, $unknownAttempt, 'ref-recovery', new DateTimeImmutable('+1 minute'))->body['status']);
             $workRef = self::text($this->value("SELECT work_ref FROM billium_execution_provider_work WHERE operation_hint='ref-unknown' AND state='due'"));
@@ -456,7 +456,7 @@ final class BillingFaultSuiteTest extends ExecutionTestCase
             self::assertNotNull($operation);
 
             $report = (new ConservationVerifier)->verify(
-                $app->make(DatabaseManager::class)->connection(),
+                $this->owner(),
                 new DurableJournal($path),
                 $operation->binding,
                 'root-a',

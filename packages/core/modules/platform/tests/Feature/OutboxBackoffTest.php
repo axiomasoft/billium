@@ -122,7 +122,18 @@ final class OutboxBackoffTest extends OutboxTestCase
         $this->events(1);
         $this->publisher();
         $this->expectException(LogicException::class);
-        self::connection('pgsql')->transaction(fn () => $this->relay()->relay(1));
+        $this->owner()->transaction(fn () => $this->relay()->relay(1));
+    }
+
+    public function test_shared_relay_refuses_a_connection_filtered_by_row_security(): void
+    {
+        $this->events(1);
+        $publisher = $this->createMock(EventPublisher::class);
+        $publisher->expects(self::never())->method('publish');
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Outbox relay requires a maintenance connection');
+        new OutboxRelay(self::connection('pgsql'), $publisher)->relay(1);
     }
 
     public function test_delivery_failure_and_prune_eligibility_are_per_destination(): void

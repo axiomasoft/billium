@@ -56,6 +56,7 @@ final class AppendOnlyTest extends PlatformTestCase
         self::assertSame('55000', self::sqlState($owner, "UPDATE billium_financial_session SET state = 'active'"), 'sealed is terminal');
         self::assertSame('42501', self::sqlState($runtime, 'UPDATE billium_financial_session SET sealed_at = now() - interval \'1 day\''));
         self::assertSame('42501', self::sqlState($runtime, 'UPDATE billium_financial_session SET activation_certificate_ref = \'forged\''));
+        $runtime->exec("SELECT set_config('billium.installation_ref', 'inst-test', false)");
         // A module row changes only as one lifecycle step with the next generation and a new transition ref.
         self::assertSame('55000', self::sqlState($runtime, "UPDATE billium_module_state SET state = 'retired', generation = generation + 1, last_transition_ref = 'x' WHERE module_id = 'ledger'"));
         self::assertSame('55000', self::sqlState($runtime, "UPDATE billium_module_state SET state = 'draining' WHERE module_id = 'ledger'"));

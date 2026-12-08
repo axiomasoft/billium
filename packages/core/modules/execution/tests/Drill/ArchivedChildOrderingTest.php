@@ -121,10 +121,10 @@ final class ArchivedChildOrderingTest extends ExecutionTestCase
             }
             $duplicate = "INSERT INTO billium_execution_reservation (installation_ref,seller_ref,environment,reservation_ref,root_operation_ref,operation_ref,kind,requested_minor,currency,state)
                 SELECT installation_ref,seller_ref,environment,'another-reservation',root_operation_ref,operation_ref,kind,requested_minor,currency,'held' FROM billium_execution_reservation";
-            self::assertSame('23514', self::sqlState(TestEnvironment::pdo(), $duplicate));
+            self::assertSame('23514', self::sqlState(TestEnvironment::pdo(owner: true), $duplicate));
 
             [$clone, $receiver, $receiverDb, $token] = $this->restorePair($app, $backup, $selected, $original->binding, $path, $key);
-            $db = $clone->make(DatabaseManager::class)->connection();
+            $db = $clone->make(DatabaseManager::class)->connection('billium_owner');
             self::assertSame(1, self::pdoValue($receiverDb, "SELECT count(*) FROM billium_inbox_message WHERE status='applied'"));
             self::assertSame($refund ? 100 : 0, self::pdoValue($receiverDb, "SELECT captured_minor FROM billium_payment WHERE operation_ref='root-a'"));
             $recover = fn () => $clone->make(OriginalIdentityRecovery::class)->recover($scope, 'remote-billium', 'account-a', $attempt->providerReference);
@@ -184,8 +184,8 @@ final class ArchivedChildOrderingTest extends ExecutionTestCase
             self::assertSame(0, $capacity->held_capture_minor);
             self::assertSame(0, $capacity->held_refund_minor);
             // An existing archive cannot exempt a terminal attempt or a reservation for a different seller.
-            self::assertSame('23514', self::sqlState(TestEnvironment::pdo(), $duplicate));
-            self::assertSame('23514', self::sqlState(TestEnvironment::pdo(), str_replace('SELECT installation_ref,seller_ref', "SELECT installation_ref,'foreign-seller'", $duplicate)));
+            self::assertSame('23514', self::sqlState(TestEnvironment::pdo(owner: true), $duplicate));
+            self::assertSame('23514', self::sqlState(TestEnvironment::pdo(owner: true), str_replace('SELECT installation_ref,seller_ref', "SELECT installation_ref,'foreign-seller'", $duplicate)));
             self::assertFalse($capacity->financial_hold);
             $reservation = $db->table('billium_execution_reservation')->where('operation_ref', $ref)->sole();
             self::assertSame(['consumed', 80, $childReport->evidenceRef], [$reservation->state, $reservation->consumed_minor, $reservation->release_evidence_ref]);
@@ -275,7 +275,7 @@ final class ArchivedChildOrderingTest extends ExecutionTestCase
             $root = $store->operation($scope, 'root-a');
             self::assertNotNull($root);
             [$clone, $receiver, $receiverDb, $token] = $this->restorePair($app, $backup, $selected, $root->binding, $path, $key);
-            $db = $clone->make(DatabaseManager::class)->connection();
+            $db = $clone->make(DatabaseManager::class)->connection('billium_owner');
             $report = Lifecycle::evidence($clone, 'root-a');
             if ($scenario === 'contradictory-children') {
                 // Two distinct authenticated actuals of forty cannot both fit a cumulative refund of forty.
@@ -407,7 +407,7 @@ final class ArchivedChildOrderingTest extends ExecutionTestCase
                 $result = Lifecycle::receive($app, $ref, $fact);
                 self::assertSame($i === 0 ? ReductionDisposition::Applied : ReductionDisposition::HeldDiscrepancy, $result->disposition);
             }
-            $db = $app->make(DatabaseManager::class)->connection();
+            $db = $this->owner();
             self::assertSame(0, $db->table('billium_execution_original_identity_import')->count());
             $capacity = $db->table('billium_execution_capacity')->sole();
             self::assertSame([40, 40, true], [$capacity->confirmed_refund_minor, $capacity->held_refund_minor, $capacity->financial_hold]);
@@ -434,11 +434,11 @@ final class ArchivedChildOrderingTest extends ExecutionTestCase
     {
         $receiver = $backup->restore();
         self::selectDatabase($receiver);
-        $receiverDb = TestEnvironment::pdo();
+        $receiverDb = TestEnvironment::pdo(owner: true);
         $receiverApp = Restore::receiverApplication();
         self::selectDatabase($backup->restore());
         $clone = Restore::cloneApplication($app);
-        $db = $clone->make(DatabaseManager::class)->connection();
+        $db = $clone->make(DatabaseManager::class)->connection('billium_owner');
         $authority = $clone->make(SimulatedFinancialAuthorityEvidence::class);
         $authority->issueTransition('open', 'archive-open', ['owner-2', 2, 2, 2, 'original-workers-retired']);
         $clone->make(Installation::class)->openSession('archive-open', 'owner-2', 2, 2, 2, 'original-workers-retired');

@@ -30,6 +30,6 @@ void main() {
   test('matches the spec-revision snapshot', () {
     expect(snapshot('spec-revision'), supportedSpecRevisions);
     expect(supportedSpecRevisions, containsAll(['2026-10', '2026-12']));
-    expect(specRevision, '2026-12');
+    expect(specRevision, '2027-01');
   });
 }

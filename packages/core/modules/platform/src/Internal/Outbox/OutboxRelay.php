@@ -70,6 +70,7 @@ final readonly class OutboxRelay
             throw new LogicException('Relay limit must be between 1 and 1000');
         }
         [$content, $delivery, $key] = $this->tables();
+        $this->assertQueueVisible($content, $delivery);
 
         return $this->db->transaction(function () use ($limit, $content, $delivery, $key): array {
             // A claim never moves available_at, so every in-flight row is already available. Bounding both branches by
@@ -124,9 +125,19 @@ final readonly class OutboxRelay
     public function requeue(string $eventId, string $destinationRef): bool
     {
         $this->outsideTransaction();
-        [, $delivery] = $this->tables();
+        [$content, $delivery] = $this->tables();
+        $this->assertQueueVisible($content, $delivery);
 
         return $this->db->update('UPDATE '.BilliumSchema::current().".{$delivery} SET status = 'pending',available_at = clock_timestamp(),consecutive_failures = 0,park_reason = NULL,last_error_class = NULL WHERE event_id = ? AND destination_ref = ? AND status = 'parked'", [$eventId, $destinationRef]) === 1;
+    }
+
+    private function assertQueueVisible(string $content, string $delivery): void
+    {
+        if ($this->db->scalar('SELECT row_security_active(?::regclass) OR row_security_active(?::regclass)', [
+            BilliumSchema::qualify($content), BilliumSchema::qualify($delivery),
+        ], false) === true) {
+            throw new LogicException('Outbox relay requires a maintenance connection with access to the full delivery queue');
+        }
     }
 
     private function fail(int $id, string $token, int $failures, string $class): bool

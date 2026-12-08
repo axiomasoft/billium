@@ -9,10 +9,12 @@ use Billium\Contracts\Exceptions\ProblemException;
 use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Contracts\Runtime\CallerContext;
+use Billium\Core\Data\Runner\LockRequest;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runner\StoredOutcome;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
+use Billium\Core\Enums\Runner\LockRank;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Documents\Contracts\DocumentProfileRegistry;
 use Billium\Documents\Contracts\DocumentsNumberingParticipant;
@@ -20,6 +22,7 @@ use Billium\Documents\Contracts\LedgerIssuePolicy;
 use Billium\Documents\Contracts\LegalDocumentIssuer;
 use Billium\Documents\Data\AllocateLegalNumberCommand;
 use Billium\Documents\Data\DocumentScope;
+use Billium\Documents\Data\IssueClosingDocument;
 use Billium\Documents\Data\IssueLegalDocument;
 use Billium\Documents\Data\LegalDocumentView;
 use Billium\Documents\Data\UpdateLegalDocumentDisplayMetadata;
@@ -58,11 +61,23 @@ final readonly class DatabaseLegalDocumentIssuer implements LegalDocumentIssuer
 
     public function issueInvoiceDocument(IssueLegalDocument $command): StoredOutcome
     {
+        return $this->issue($command, DocumentType::Invoice, $command->economicRef);
+    }
+
+    public function issueClosingDocument(IssueClosingDocument $command): StoredOutcome
+    {
+        return $this->issue($command, $command->documentType, $command->linkedInvoiceRef);
+    }
+
+    private function issue(IssueLegalDocument|IssueClosingDocument $command, DocumentType $type, string $economicRef): StoredOutcome
+    {
         $caller = $this->callers->current();
         RowCast::assertScope($caller, $command->scope);
         RowCast::bounded($command->commandKey, 'commandKey');
-        RowCast::bounded($command->invoiceRef, 'invoiceRef');
-        RowCast::bounded($command->economicRef, 'economicRef');
+        if ($command instanceof IssueLegalDocument) {
+            RowCast::bounded($command->invoiceRef, 'invoiceRef');
+        }
+        RowCast::bounded($economicRef, 'economicRef');
         RowCast::bounded($command->finalizationRef, 'finalizationRef');
         RowCast::bounded($command->approvedSnapshotDigest, 'approvedSnapshotDigest');
         RowCast::bounded($command->seriesRef, 'seriesRef');
@@ -74,23 +89,29 @@ final readonly class DatabaseLegalDocumentIssuer implements LegalDocumentIssuer
 
         $legalDocumentRef = $command->legalDocumentRef !== null
             ? RowCast::bounded($command->legalDocumentRef, 'legalDocumentRef')
-            : $this->preconditions->deterministicLegalDocumentRef($caller->sellerRef, $caller->environment, DocumentType::Invoice, $command->economicRef, $command->documentRevision);
+            : $this->preconditions->deterministicLegalDocumentRef($caller->sellerRef, $caller->environment, $type, $economicRef, $command->documentRevision);
 
-        $digest = $this->preconditions->computeIssueDigest($command, $legalDocumentRef);
+        $digest = $command instanceof IssueLegalDocument
+            ? $this->preconditions->computeIssueDigest($command, $legalDocumentRef)
+            : CanonicalJson::digest([
+                $caller->sellerRef, $caller->environment, $type->value, $economicRef, $command->documentRevision,
+                $command->finalizationRef, $command->approvedSnapshotDigest, $command->seriesRef, $command->periodKey,
+                $command->displayMetadata, $legalDocumentRef,
+            ]);
 
         return $this->runner->run(
             spec: new OperationSpec(
-                commandKind: 'documents.legal_document.issue.v1',
+                commandKind: $type->isClosing() ? 'documents.closing_document.issue.v1' : 'documents.legal_document.issue.v1',
                 sellerRef: $caller->sellerRef,
                 environment: $caller->environment,
-                mode: FinancialMode::Active,
+                mode: $type->isClosing() ? FinancialMode::Administrative : FinancialMode::Active,
                 operationClass: ModuleOperationClass::NewIntent,
                 modules: ['platform', 'ledger', 'documents'],
                 commandKey: $command->commandKey,
                 digest: $digest,
-                commitKind: 'documents.legal_document.issued',
+                commitKind: $type->isClosing() ? null : 'documents.legal_document.issued',
             ),
-            body: function (TransactionContext $context) use ($caller, $command, $legalDocumentRef): DocumentReceipt {
+            body: function (TransactionContext $context) use ($caller, $command, $legalDocumentRef, $type, $economicRef): DocumentReceipt {
                 $this->runner->assertCurrent($context, 'documents');
                 $db = $this->databases->connection($context->connectionName());
 
@@ -107,15 +128,15 @@ final readonly class DatabaseLegalDocumentIssuer implements LegalDocumentIssuer
 
                 $finalization = $this->preconditions->assertFinalizationReadyForIssue(
                     finalization: DatabaseDocumentFinalizationService::hydrate($finRow),
-                    expectedType: DocumentType::Invoice,
-                    expectedEconomicRef: $command->economicRef,
+                    expectedType: $type,
+                    expectedEconomicRef: $economicRef,
                     expectedApprovedSnapshotDigest: $command->approvedSnapshotDigest,
                 );
                 $profile = $this->profiles->requireComplete(
                     new DocumentScope($caller->sellerRef, $caller->environment),
                     RowCast::str($finRow->profile_ref, 'profile_ref'),
                     $finalization->profileVersion,
-                    DocumentType::Invoice,
+                    $type,
                 );
                 $this->preconditions->assertRequiredBuyerFields($profile, $finalization->buyerSnapshot);
 
@@ -132,28 +153,42 @@ final readonly class DatabaseLegalDocumentIssuer implements LegalDocumentIssuer
                 $this->preconditions->assertSeriesEligible(
                     active: RowCast::boolean($series->active, 'active'),
                     seriesType: DocumentType::from(RowCast::str($series->document_type, 'document_type')),
-                    expectedType: DocumentType::Invoice,
+                    expectedType: $type,
                 );
 
                 $seriesId = RowCast::integer($series->id, 'id');
 
-                // Step 1 in lock DAG: issue ledger invoice first (locks Obligation 70 -> Invoice 80) and capture locked snapshot.
-                $ledgerReceipt = $this->ledgerIssuePolicy->issue(
-                    $context,
-                    new IssueInvoice($command->commandKey, $command->scope, $command->invoiceRef),
-                    $legalDocumentRef,
-                );
-                $lockedInvoice = $this->lockedInvoiceSnapshots->lockedInvoiceSnapshot($context, $command->scope, $command->invoiceRef);
+                if ($command instanceof IssueLegalDocument) {
+                    $ledgerReceipt = $this->ledgerIssuePolicy->issue(
+                        $context,
+                        new IssueInvoice($command->commandKey, $command->scope, $command->invoiceRef),
+                        $legalDocumentRef,
+                    );
+                    $lockedInvoice = $this->lockedInvoiceSnapshots->lockedInvoiceSnapshot($context, $command->scope, $command->invoiceRef);
 
-                // Step 2: verify live locked invoice totals and every refreshed line under Obligation/Invoice lock match finalization.
-                $this->preconditions->assertLockedInvoiceMatchesFinalization($lockedInvoice, $ledgerReceipt->body(), $finalization, $legalDocumentRef);
+                    $this->preconditions->assertLockedInvoiceMatchesFinalization($lockedInvoice, $ledgerReceipt->body(), $finalization, $legalDocumentRef);
+                } else {
+                    // Serialize closing issues with each other and with voiding the parent invoice.
+                    $context->lock(new LockRequest(LockRank::LegalDocument, 'billium_document_legal',
+                        [$command->linkedInvoiceRef], keyColumn: 'legal_document_ref'));
+                    $invoice = $db->table(BilliumSchema::qualify('billium_document_legal'))
+                        ->where('seller_ref', $caller->sellerRef)
+                        ->where('environment', $caller->environment)
+                        ->where('document_type', DocumentType::Invoice->value)
+                        ->where('legal_document_ref', $command->linkedInvoiceRef)
+                        ->where('status', LegalDocumentStatus::Issued->value)
+                        ->first();
+                    if ($invoice === null) {
+                        throw new ProblemException(ProblemCode::ReferenceUnknown, 'billium.documents.issued_invoice_required');
+                    }
+                }
 
                 // Step 3: if another concurrent worker already committed this exact legal basis, replay cleanly without touching series.
                 $existingLegal = $db->table(BilliumSchema::qualify('billium_document_legal'))
                     ->where('seller_ref', $caller->sellerRef)
                     ->where('environment', $caller->environment)
-                    ->where('document_type', DocumentType::Invoice->value)
-                    ->where('economic_ref', $command->economicRef)
+                    ->where('document_type', $type->value)
+                    ->where('economic_ref', $economicRef)
                     ->where('document_revision', $command->documentRevision)
                     ->first();
 
@@ -191,8 +226,8 @@ final readonly class DatabaseLegalDocumentIssuer implements LegalDocumentIssuer
 
                 $view = $this->numberingParticipant->allocateAndRecord($context, new AllocateLegalNumberCommand(
                     legalDocumentRef: $legalDocumentRef,
-                    documentType: DocumentType::Invoice,
-                    economicRef: $command->economicRef,
+                    documentType: $type,
+                    economicRef: $economicRef,
                     documentRevision: $command->documentRevision,
                     seriesId: $seriesId,
                     profileId: $profile->id,
@@ -253,6 +288,13 @@ final readonly class DatabaseLegalDocumentIssuer implements LegalDocumentIssuer
 
                 if ($row === null) {
                     throw new ProblemException(ProblemCode::ReferenceUnknown, 'billium.documents.legal_document_not_found');
+                }
+
+                if (DocumentType::from(RowCast::str($row->document_type, 'document_type'))->isClosing()) {
+                    $policy = $db->table(BilliumSchema::qualify('billium_document_profile'))->where('id', $row->profile_id)->value('correction_policy');
+                    if ((RowCast::jsonObject($policy, 'correction_policy')['allowVoid'] ?? true) !== true) {
+                        throw new ProblemException(ProblemCode::InvoiceTransitionInvalid, 'billium.documents.void_forbidden');
+                    }
                 }
 
                 $status = LegalDocumentStatus::from(RowCast::str($row->status, 'status'));

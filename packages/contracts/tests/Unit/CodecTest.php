@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Billium\Contracts\Contracts\Codec;
+use Billium\Contracts\Data\Envelopes\AccountingFactV1;
 use Billium\Contracts\Data\Envelopes\ExecutePayment;
 use Billium\Contracts\Data\Envelopes\FindOperation;
 use Billium\Contracts\Data\Envelopes\FindResult;
@@ -119,4 +120,22 @@ it('decodes a problem only when it matches its registry entry', function (): voi
     }
 
     throw new LogicException('expected a ProblemException');
+});
+
+it('enforces canonical sourceFactRef on billium.accounting.fact.v1 even when transport digest is recomputed', function (): void {
+    $examplesPath = dirname(__DIR__, 4).'/specs/versions/0.3.0/examples/accounting/fact_v1_examples.json';
+    /** @var list<array<string, mixed>> $examples */
+    $examples = json_decode((string) file_get_contents($examplesPath), true, 512, JSON_THROW_ON_ERROR);
+    $codec = new Codec;
+
+    foreach ($examples as $example) {
+        $decoded = $codec->decode(json_encode($example, JSON_THROW_ON_ERROR));
+        expect($decoded)->toBeInstanceOf(AccountingFactV1::class);
+    }
+
+    $spoofed = $examples[0];
+    $spoofed['sourceFactRef'] = 'sha256:'.str_repeat('0', 64);
+    $spoofed['digest'] = $codec->digest($spoofed);
+
+    expect(decodeRefusal(json_encode($spoofed, JSON_THROW_ON_ERROR)))->toBe(ProblemCode::ValidationInvalid);
 });

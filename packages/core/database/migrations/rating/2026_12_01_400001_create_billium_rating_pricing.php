@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Platform\Internal\Installation\RuntimeGrants;
 use Illuminate\Support\Facades\DB;
@@ -174,6 +175,17 @@ return new class extends PackmanMigration
         RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_price_tier');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_commitment_term');
         RuntimeGrants::grant('SELECT, INSERT', 'billium_rating_tax_snapshot');
+
+        $db = DB::connection($this->getConnection());
+        BilliumRls::groupB($db, [
+            'billium_rating_price_publication',
+            'billium_rating_price_version',
+            'billium_rating_tax_snapshot',
+        ]);
+        BilliumRls::groupD1($db, ['billium_rating_commitment_term']);
+        BilliumRls::groupD3($db, [
+            'billium_rating_price_tier' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_rating_price_version p WHERE p.id = __SCHEMA__.billium_rating_price_tier.price_version_id)',
+        ]);
     }
 
     public function down(): never

@@ -144,7 +144,7 @@ final class DispatchPersistenceTest extends ExecutionTestCase
             self::assertSame(NamespaceState::Open, $this->store->lockNamespace($ctx, $scope)->state);
             $ctx->lock(new LockRequest(LockRank::FeedPartition, 'billium_execution_observation_partition', [1]));
             self::assertSame(1, $this->store->lockNamespace($ctx, $scope)->generation);
-            $second = TestEnvironment::pdo();
+            $second = TestEnvironment::pdo(owner: true);
             $second->exec("SET lock_timeout='80ms'");
             self::assertSame('55P03', self::sqlState($second, "UPDATE billium_execution_namespace SET state='closed' WHERE intent_owner_namespace='source-a'"));
         });
@@ -240,7 +240,7 @@ final class DispatchPersistenceTest extends ExecutionTestCase
             }
         });
         // Simulate an elapsed lease on both durable records, without depending on scheduler timing.
-        $pdo = TestEnvironment::pdo();
+        $pdo = TestEnvironment::pdo(owner: true);
         $pdo->exec("UPDATE billium_execution_dispatch_work SET lease_expires_at=clock_timestamp()-interval '1 second'");
         $pdo->exec("UPDATE billium_execution_attempt SET lease_expires_at=clock_timestamp()-interval '1 second'");
         $this->tx(function (TransactionContext $ctx) use ($scope) {

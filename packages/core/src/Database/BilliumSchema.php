@@ -21,7 +21,7 @@ final readonly class BilliumSchema
 {
     public const string DEFAULT_NAME = BilliumOptions::DEFAULT_SCHEMA;
 
-    public const string IDENTIFIER_PATTERN = '/^[a-z_][a-z0-9_]{0,62}$/';
+    public const string IDENTIFIER_PATTERN = '/\A[a-z_][a-z0-9_]{0,62}\z/';
 
     public const string PLACEHOLDER = '__SCHEMA__';
 
@@ -46,11 +46,13 @@ final readonly class BilliumSchema
             return self::assertValid($app->make(BilliumOptions::class)->schema);
         }
 
-        if ($app->bound(Repository::class)) {
-            $configured = $app->make(Repository::class)->get('billium.schema');
-            if (is_string($configured) && $configured !== '') {
-                return self::assertValid($configured);
+        if ($app->bound($app->getAlias(Repository::class))) {
+            $configured = $app->make(Repository::class)->get('billium.schema', self::DEFAULT_NAME);
+            if (! is_string($configured)) {
+                throw new LogicException('Billium schema must be a PostgreSQL identifier');
             }
+
+            return self::assertValid($configured);
         }
 
         return self::DEFAULT_NAME;
@@ -59,7 +61,7 @@ final readonly class BilliumSchema
     public static function qualify(string $object, ?string $schema = null): string
     {
         $target = self::assertValid($schema ?? self::current());
-        if (preg_match('/^[a-z_][a-z0-9_]*$/', $object) !== 1) {
+        if (preg_match('/\A[a-z_][a-z0-9_]*\z/', $object) !== 1) {
             throw new LogicException("Invalid PostgreSQL object identifier: {$object}");
         }
 
@@ -74,7 +76,7 @@ final readonly class BilliumSchema
     public static function quoteQualified(string $object, ?string $schema = null): string
     {
         $target = self::assertValid($schema ?? self::current());
-        if (preg_match('/^[a-z_][a-z0-9_]*$/', $object) !== 1) {
+        if (preg_match('/\A[a-z_][a-z0-9_]*\z/', $object) !== 1) {
             throw new LogicException("Invalid PostgreSQL object identifier: {$object}");
         }
 

@@ -159,10 +159,13 @@ final class BillingQueryPathsTest extends ExecutionTestCase
         $this->assertRejectedWith(LogicException::class, static fn () => $relay->claim(0));
         $this->assertRejectedWith(LogicException::class, static fn () => $relay->claim(1001));
 
+        $owner->enableQueryLog();
+        self::assertCount(5, $relay->claim(5));
+        $claimLog = $owner->getQueryLog();
+        $owner->disableQueryLog();
+
         $db = $this->runtimeConnection();
         $db->enableQueryLog();
-        self::assertCount(5, $relay->claim(5));
-
         $feed = $this->application()->make(EventFeed::class);
         $selection = $feed->openFeed(new FeedScope(self::INSTALLATION, 'seller-a', 'test', '1'), 'events-2026-10-v1', ['billium.event.v1'], ['obligation.created.v1']);
         $page = $feed->read($selection, null, 8);
@@ -171,7 +174,7 @@ final class BillingQueryPathsTest extends ExecutionTestCase
         $log = $db->getQueryLog();
         $db->disableQueryLog();
 
-        $claimSql = array_find($log, static fn (array $entry): bool => str_contains(self::text($entry['query']), 'SKIP LOCKED'));
+        $claimSql = array_find($claimLog, static fn (array $entry): bool => str_contains(self::text($entry['query']), 'SKIP LOCKED'));
         self::assertNotNull($claimSql);
         self::assertStringContainsString('LIMIT 5', self::text($claimSql['query']));
         $this->assertIndexedPlan(self::text($claimSql['query']), [], ['billium_outbox_delivery_due'], forbidSort: true);

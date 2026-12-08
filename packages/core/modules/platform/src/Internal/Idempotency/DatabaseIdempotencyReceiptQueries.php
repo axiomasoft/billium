@@ -51,9 +51,13 @@ final readonly class DatabaseIdempotencyReceiptQueries implements IdempotencyRec
             throw new ProblemException(ProblemCode::ValidationInvalid, 'A bounded receipt class and opaque reference are required');
         }
 
-        // Several command keys may legitimately replay the same original receipt. The first retained claim wins.
+        $candidates = $this->connection->table(BilliumSchema::qualify('billium_opaque_receipt_lookup'))
+            ->where('installation_ref', $scope->installationRef)->where('seller_ref', $scope->sellerRef)->where('environment', $scope->environment)
+            ->where('receipt_class', $class)->where('receipt_ref', $receiptRef)->select('receipt_id');
+
+        // Several command keys may replay the same receipt. Scope and payload are checked against the original.
         return $this->inReadScope($scope, fn (): ?StoredCommandReceipt => $this->receipt(
-            $query->where('outcome', 'accepted')->whereRaw("result->>'class' = ?", [$class])
+            $query->whereIn('id', $candidates)->where('outcome', 'accepted')->whereRaw("result->>'class' = ?", [$class])
                 ->whereRaw("result#>>'{body,receiptRef}' = ?", [$receiptRef])->orderBy('created_at')->orderBy('id')->first(),
         ));
     }

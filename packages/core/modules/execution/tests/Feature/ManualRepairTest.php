@@ -120,7 +120,7 @@ final class ManualRepairTest extends ExecutionTestCase
             self::assertSame(1, $this->rows('billium_execution_recon_review', "status='open' AND event_ref=?", [$event]));
             self::assertSame(1, $this->rows('billium_execution_recon_review', "status='resolved' AND provenance='adopt_external_effect' AND receipt_ref=?", [$receipt->body['receiptRef']]));
             self::assertSame(1, $this->rows('billium_outbox_event', "type='execution.repair_recorded.v1' AND schema_version='billium.event.v3' AND contract_revision='events-2026-11-v3' AND aggregate_ref=?", [$receipt->body['receiptRef']]));
-            $db = $app->make(DatabaseManager::class)->connection();
+            $db = $this->owner();
             $outbox = $db->table('billium_outbox_event')->where('type', 'execution.repair_recorded.v1')->sole();
             $wire = EventRows::envelope($outbox);
             $codec = new Codec;
@@ -166,7 +166,7 @@ final class ManualRepairTest extends ExecutionTestCase
             InventoryReconciliationTest::enableInventory($app, $path);
             InventoryReconciliationTest::page($path, [DisputeSettlementTest::line('dispute', 75, 'case')]);
             InventoryReconciliationTest::scan($app, 'run', new DateTimeImmutable('-1 hour'), new DateTimeImmutable);
-            $db = $app->make(DatabaseManager::class)->connection();
+            $db = $this->owner();
             $review = (array) $db->table('billium_execution_recon_review')->sole();
             unset($review['id']);
             foreach ([['expected' => '[]'], ['expected' => '{"status":""}'], ['observed' => '{}'], ['observed' => '{"factRef":null}'], ['observed' => '{"lookupState":[]}'], ['code' => 'ordinary_refund'], ['status' => 'resolved', 'receipt_ref' => null, 'next_review_at' => null]] as $i => $invalid) {
@@ -178,7 +178,7 @@ final class ManualRepairTest extends ExecutionTestCase
                 }
             }
             try {
-                $db->table('billium_execution_recon_review')->update(['severity' => 'high']);
+                $app->make(DatabaseManager::class)->connection()->table('billium_execution_recon_review')->update(['severity' => 'high']);
                 self::fail('Allowed immutable review update');
             } catch (QueryException $error) {
                 self::assertSame('42501', $error->getCode());

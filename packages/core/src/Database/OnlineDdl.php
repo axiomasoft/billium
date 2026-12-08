@@ -43,13 +43,20 @@ final readonly class OnlineDdl
         if ($db->transactionLevel() !== 0) {
             throw new LogicException('OnlineDdl::createIndexConcurrently() must run outside a transaction ($withinTransaction = false).');
         }
-        if (preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/', $indexName) !== 1) {
+        if (preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]{0,62}\z/', $indexName) !== 1) {
             throw new LogicException('Invalid index identifier.');
         }
         $targetSchema = BilliumSchema::assertValid($schema ?? BilliumSchema::current());
-        $schemaPattern = preg_quote($targetSchema, '/');
-        if (preg_match('/^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?"?'.$indexName.'"?\s+ON\s+(?:"?'.$schemaPattern.'"?\.)?"?[a-zA-Z_][a-zA-Z0-9_]*"?(?:\s|\(|$)/i', $createSql) !== 1) {
+        $identifier = '(?:"[a-zA-Z_][a-zA-Z0-9_]*"|[a-zA-Z_][a-zA-Z0-9_]*)';
+        $pattern = '/\A\s*(?i:CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?)'
+            .'(?<index>'.$identifier.')\s+(?i:ON)\s+(?:(?<schema>'.$identifier.')\.)?(?<table>'.$identifier.')(?=\s*\(|\s+(?i:USING)\s+)/';
+        if (preg_match($pattern, $createSql, $match, PREG_OFFSET_CAPTURE) !== 1
+            || self::identifierValue($match['index'][0]) !== $indexName
+            || ($match['schema'][0] !== '' && self::identifierValue($match['schema'][0]) !== $targetSchema)) {
             throw new LogicException("OnlineDdl::createIndexConcurrently() needs a CREATE INDEX CONCURRENTLY statement for {$indexName}.");
+        }
+        if ($match['schema'][0] === '') {
+            $createSql = substr_replace($createSql, BilliumSchema::quoteIdentifier($targetSchema).'.', $match['table'][1], 0);
         }
 
         $attempts = max(1, $maxRetries);
@@ -60,7 +67,7 @@ final readonly class OnlineDdl
                 return;
             }
             if ($status === false) {
-                $db->statement('DROP INDEX CONCURRENTLY IF EXISTS '.BilliumSchema::quoteQualified($indexName, $targetSchema));
+                $db->statement('DROP INDEX CONCURRENTLY IF EXISTS '.BilliumSchema::quoteIdentifier($targetSchema).'."'.$indexName.'"');
             }
 
             try {
@@ -83,6 +90,11 @@ final readonly class OnlineDdl
         if (self::indexStatus($db, $indexName, $targetSchema) !== true) {
             throw new RuntimeException("Index {$indexName} failed to reach pg_index.indisvalid = true.");
         }
+    }
+
+    private static function identifierValue(string $identifier): string
+    {
+        return str_starts_with($identifier, '"') ? trim($identifier, '"') : strtolower($identifier);
     }
 
     private static function currentLockTimeout(Connection $db): string

@@ -45,6 +45,9 @@ PLAIN = (
     ("Attributes/SpiKind", None),
     (None, "CapabilitiesNegotiator"),
     (None, "CapabilityCompatibility"),
+    (None, "AccountingFactV1Digest"),
+    (None, "AccountingFactV1Helpers"),
+    (None, "SettledAdvanceRef"),
 )
 
 

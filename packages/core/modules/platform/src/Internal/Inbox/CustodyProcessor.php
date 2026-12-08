@@ -362,25 +362,30 @@ final readonly class CustodyProcessor
             return null;
         }
         $authorities = implode(',', array_fill(0, count($caller->sourceAuthorities), '?'));
-        $row = $this->partitions->defaultConnection()->selectOne(BilliumSchema::sql(<<<SQL
-            SELECT m.id FROM {schema}.billium_inbox_message m
-            WHERE m.seller_ref = ? AND m.environment = ? AND m.channel = ?
-              AND m.status = 'parked_dependency' AND m.park_kind = 'operation_revision' AND m.park_ref LIKE 'inbox:%'
-              AND m.partition_id IS NOT NULL
-              AND m.source_authority IN ({$authorities}) AND (m.payload->>'installationRef') = ?
-              AND NOT EXISTS (SELECT FROM {schema}.billium_feed_observation_scope_link l JOIN {schema}.billium_feed_observation_root_scope r ON r.id=l.scope_id
-                   WHERE l.inbox_id=m.id AND (r.installation_ref<>? OR NOT (r.intent_owner_namespace IN (SELECT jsonb_array_elements_text(?::jsonb)))))
-              AND NOT (m.id = ANY(?::bigint[]))
-              AND NOT EXISTS (
-                SELECT 1 FROM {schema}.billium_inbox_message m2
-                WHERE m2.channel = m.channel AND m2.source_authority = m.source_authority
-                  AND m2.seller_ref = m.seller_ref AND m2.environment = m.environment AND m2.operation_ref = m.operation_ref
-                  AND (SELECT scope_id FROM {schema}.billium_feed_observation_scope_link WHERE inbox_id=m2.id)
-                      IS NOT DISTINCT FROM (SELECT scope_id FROM {schema}.billium_feed_observation_scope_link WHERE inbox_id=m.id)
-                  AND m2.status = 'parked_dependency' AND m2.operation_revision < m.operation_revision AND m2.id <> m.id)
-            ORDER BY m.operation_revision, m.id LIMIT 1
-            SQL), [$caller->sellerRef, $caller->environment, $channel, ...$caller->sourceAuthorities,
-            $caller->installationRef, $caller->installationRef, json_encode($caller->intentOwnerNamespaces, JSON_THROW_ON_ERROR), '{'.implode(',', $excludeInboxIds).'}']);
+        $db = $this->partitions->defaultConnection();
+        $row = $db->transaction(static function () use ($db, $caller, $channel, $authorities, $excludeInboxIds): mixed {
+            RlsSessionContext::apply($db, $caller);
+
+            return $db->selectOne(BilliumSchema::sql(<<<SQL
+                SELECT m.id FROM {schema}.billium_inbox_message m
+                WHERE m.seller_ref = ? AND m.environment = ? AND m.channel = ?
+                  AND m.status = 'parked_dependency' AND m.park_kind = 'operation_revision' AND m.park_ref LIKE 'inbox:%'
+                  AND m.partition_id IS NOT NULL
+                  AND m.source_authority IN ({$authorities}) AND (m.payload->>'installationRef') = ?
+                  AND NOT EXISTS (SELECT FROM {schema}.billium_feed_observation_scope_link l JOIN {schema}.billium_feed_observation_root_scope r ON r.id=l.scope_id
+                       WHERE l.inbox_id=m.id AND (r.installation_ref<>? OR NOT (r.intent_owner_namespace IN (SELECT jsonb_array_elements_text(?::jsonb)))))
+                  AND NOT (m.id = ANY(?::bigint[]))
+                  AND NOT EXISTS (
+                    SELECT 1 FROM {schema}.billium_inbox_message m2
+                    WHERE m2.channel = m.channel AND m2.source_authority = m.source_authority
+                      AND m2.seller_ref = m.seller_ref AND m2.environment = m.environment AND m2.operation_ref = m.operation_ref
+                      AND (SELECT scope_id FROM {schema}.billium_feed_observation_scope_link WHERE inbox_id=m2.id)
+                          IS NOT DISTINCT FROM (SELECT scope_id FROM {schema}.billium_feed_observation_scope_link WHERE inbox_id=m.id)
+                      AND m2.status = 'parked_dependency' AND m2.operation_revision < m.operation_revision AND m2.id <> m.id)
+                ORDER BY m.operation_revision, m.id LIMIT 1
+                SQL), [$caller->sellerRef, $caller->environment, $channel, ...$caller->sourceAuthorities,
+                $caller->installationRef, $caller->installationRef, json_encode($caller->intentOwnerNamespaces, JSON_THROW_ON_ERROR), '{'.implode(',', $excludeInboxIds).'}']);
+        });
 
         return $row === null ? null : Rows::int(Rows::field($row, 'id'));
     }

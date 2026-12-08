@@ -59,10 +59,10 @@ def write_zip(path, items):
             archive.writestr(info, data)
 
 
-def package_from_zip(filename):
+def package_from_zip(filename, version=None):
     with zipfile.ZipFile(filename) as archive:
         package = json.loads(archive.read("composer.json"))
-    package.update(version=package.get("version", "0.1.0"), dist={"type": "zip", "url": filename.resolve().as_uri()})
+    package.update(version=version or package.get("version", "0.1.0"), dist={"type": "zip", "url": filename.resolve().as_uri()})
     return package
 
 
@@ -199,11 +199,13 @@ def main():
     try:
         current_archives(work)
         lock = json.loads((ROOT / "composer.lock").read_text(encoding="utf-8"))
+        packman_version = next(package["version"] for package in lock["packages"] if package["name"] == "axiomasoft/packman")
+        packman_package = package_from_zip(work / "packman.zip", packman_version)
         packages = [package for package in lock["packages"] if not str(package["name"]).startswith("axiomasoft/")]
         packages.extend([
             package_from_zip(work / "current-contracts.zip"),
             package_from_zip(work / "current-client.zip"),
-            package_from_zip(work / "packman.zip"),
+            packman_package,
         ])
         # The packman archive is a git tree whose composer name is axiomasoft/packman.
         binary = composer_install(work / "current-php", packages)
@@ -231,7 +233,7 @@ def main():
         prior_packages.extend([
             package_from_zip(prior / "p2-php-contracts.zip"),
             package_from_zip(work / "current-client.zip"),
-            package_from_zip(work / "packman.zip"),
+            packman_package,
         ])
         prior_binary = composer_install(work / "prior-php", prior_packages)
         prove("prior-php", run_php(prior_binary, work / "prior-php", {"op": "prepare", "id": "pilot", "jsonText": PILOT}), golden)

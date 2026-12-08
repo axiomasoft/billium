@@ -93,7 +93,10 @@ final class TestEnvironment
         {schema}.billium_import_batch_guard(),
         {schema}.billium_import_record_guard(),
         {schema}.billium_import_mapping_insert_guard(),
-        {schema}.billium_import_mapping_guard()
+        {schema}.billium_import_mapping_guard(),
+        {schema}.billium_closing_invoice_guard(),
+        {schema}.billium_document_delivery_parent_guard(),
+        {schema}.billium_index_opaque_receipt()
         SQL.', '.self::COLLECTION_WORK_ROUTINES;
 
     public static function prepareFreshRebuild(Application $app): void
@@ -176,6 +179,7 @@ final class TestEnvironment
         $app['config']->set('database.connections.pgsql', self::connection());
         $app['config']->set('database.connections.billium_owner', self::connection(owner: true));
         $app['config']->set('billium.connection', 'pgsql');
+        $app['config']->set('billium.outbox.maintenance_connection', 'billium_owner');
 
         // A fixture wiped before the fresh-rebuild cleanup can still have these standalone routines.
         $app->make(Dispatcher::class)->listen(MigrationStarted::class, static function (MigrationStarted $event) use ($app): void {
@@ -187,6 +191,16 @@ final class TestEnvironment
             $owner = $app->make(DatabaseManager::class)->connection($event->migration->getConnection());
             if ($owner->getName() !== 'billium_owner'
                 || $owner->scalar('SELECT to_regclass(?) IS NULL', [BilliumSchema::qualify('billium_collection_work', $schema)]) !== true) {
+                return;
+            }
+
+            if ($owner->scalar(
+                'SELECT to_regprocedure(?) IS NOT NULL OR to_regprocedure(?) IS NOT NULL',
+                [
+                    $schema.'.billium_lock_collection_dunning_case(bigint[],text,text,boolean)',
+                    $schema.'.billium_collection_select_work(text,text,text,text,boolean,bigint,integer)',
+                ],
+            ) !== true) {
                 return;
             }
 

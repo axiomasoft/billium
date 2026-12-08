@@ -142,7 +142,7 @@ void main() {
 
   group('Multi-revision Codec & supportedUnits', () {
     test('exposes 2026-10 and 2026-12 units accurately', () {
-      expect(const Codec().specRevision, '2026-12');
+      expect(const Codec().specRevision, '2027-01');
       expect(codec202610.supportedUnits(), [
         'call',
         'seat',

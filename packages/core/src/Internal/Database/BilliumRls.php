@@ -109,7 +109,7 @@ final readonly class BilliumRls
     }
 
     /**
-     * @param  non-empty-array<string, string>  $parentJoins  table name => SQL EXISTS predicate template with __SCHEMA__
+     * @param  non-empty-array<string, literal-string>  $parentJoins  table name => SQL EXISTS predicate template with __SCHEMA__
      */
     public static function groupD3(Connection $db, array $parentJoins, ?string $schema = null): void
     {

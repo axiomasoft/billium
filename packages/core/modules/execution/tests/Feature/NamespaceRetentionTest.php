@@ -213,7 +213,7 @@ final class NamespaceRetentionTest extends ExecutionTestCase
 
             return self::receipt();
         });
-        $this->owner()->statement('TRUNCATE billium_idempotency_receipt');
+        $this->owner()->statement('TRUNCATE billium_idempotency_receipt, billium_opaque_receipt_lookup');
         self::assertSame(0, $this->rows('billium_idempotency_receipt'));
         $sameKey = $commands->admit($scope, $original)->orThrow();
         self::assertSame($first->body['receiptRef'], $sameKey->body['receiptRef']);

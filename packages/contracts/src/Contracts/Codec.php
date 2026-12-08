@@ -46,6 +46,7 @@ final readonly class Codec
     private const array UNITS_BY_REVISION = [
         '2026-10' => ['call', 'seat', 'byte', 'member', 'second', 'event'],
         '2026-12' => ['call', 'seat', 'byte', 'member', 'second', 'event', 'token'],
+        '2027-01' => ['call', 'seat', 'byte', 'member', 'second', 'event', 'token', 'credit'],
     ];
 
     /**
@@ -82,6 +83,9 @@ final readonly class Codec
         $problem = new SchemaValidator(Spec::schemas($this->specRevision))->check($entry['schemaId'], $value);
         if ($problem !== null) {
             throw new ProblemException($problem, "the object does not match {$value->schema}");
+        }
+        if ($value->schema === 'usage.fact.v1' && ($value->unit ?? null) === 'credit' && $this->specRevision !== '2027-01') {
+            throw new ProblemException(ProblemCode::ValidationInvalid, 'credit requires spec revision 2027-01');
         }
         if (in_array($value->schema, CommercialWire::SCHEMAS, true)) {
             CommercialWire::validate($value, $this->specRevision);
@@ -121,6 +125,22 @@ final readonly class Codec
         $member = $variant['digestMember'];
         if ($variant['verifyDigest'] && property_exists($value, $member) && $value->{$member} !== $this->digest($value, $member)) {
             throw new ProblemException(ProblemCode::ValidationInvalid, "{$member} differs from the digest of the canonical form");
+        }
+        if ($value->schema === 'billium.accounting.fact.v1') {
+            $expectedSourceFactRef = $this->digest([
+                'aggregateRef' => $value->aggregateRef ?? null,
+                'environment' => $value->environment ?? null,
+                'factType' => $value->factType ?? null,
+                'installationRef' => $value->installationRef ?? null,
+                'revision' => $value->revision ?? null,
+                'sellerRef' => $value->sellerRef ?? null,
+            ]);
+            if (($value->sourceFactRef ?? null) !== $expectedSourceFactRef) {
+                throw new ProblemException(
+                    ProblemCode::ValidationInvalid,
+                    'sourceFactRef differs from the canonical identity tuple digest',
+                );
+            }
         }
         if ($value->schema === 'billium.feed.page.v1' && is_array($value->events)) {
             foreach ($value->events as $event) {

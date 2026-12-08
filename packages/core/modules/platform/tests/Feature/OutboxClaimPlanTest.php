@@ -6,7 +6,6 @@ namespace Billium\Platform\Tests\Feature;
 
 use Billium\Platform\Data\Feed\FeedScope;
 use Billium\Platform\Tests\Outbox\OutboxTestCase;
-use Illuminate\Database\DatabaseManager;
 use PHPUnit\Framework\Attributes\Group;
 use stdClass;
 
@@ -48,7 +47,7 @@ final class OutboxClaimPlanTest extends OutboxTestCase
                 SQL, [$eventId, $status, $available, $claimUntil === null ? null : 'claim-'.$eventId, $claimUntil]);
         }
         $owner->statement('ANALYZE billium_outbox_event, billium_outbox_delivery');
-        $db = $this->application()->make(DatabaseManager::class)->connection();
+        $db = $this->owner();
         $db->enableQueryLog();
 
         $claims = $this->relay()->claim(10);

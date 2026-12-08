@@ -42,16 +42,17 @@ trait CertifiesAbsentRefund
         $clock = new FixtureClock(new DateTimeImmutable);
         $host = Fixture::host($app, $path, mode: ResponseMode::Unavailable, clock: $clock);
         $ref = Refunds::attemptRef('old');
-        $app->make(AttemptWorker::class)->dispatch($scope, $ref, 'old', new DateTimeImmutable('+1 second'))->orThrow();
+        $app->make(AttemptWorker::class)->dispatch($scope, $ref, 'old', new DateTimeImmutable(UnknownResultTest::ABSENCE_DISPATCH_LEASE))->orThrow();
         $old = $app->make(ExecutionStore::class)->operation($scope, 'old');
         $attempt = $app->make(ExecutionStore::class)->attempt($scope, $ref);
         self::assertNotNull($old);
         self::assertNotNull($attempt);
+        self::assertNotNull($attempt->requestDeadlineAt);
         $tickets = new DurableJournal($path.'.host');
         $ticket = array_find($tickets->records(), static fn (object $entry): bool => $entry instanceof DispatchTicket && $entry->claims->operationRef === 'old');
         self::assertInstanceOf(DispatchTicket::class, $ticket);
         $host->retire($ticket->claims, 'independent-egress-retirement');
-        usleep(1_100_000);
+        UnknownResultTest::awaitDispatchDue($this->owner(), $ref, $attempt->requestDeadlineAt);
         $clock->now = new DateTimeImmutable;
         $verifier = new SimulatedAbsenceVerifier(new DurableJournal($path), $tickets, new DurableJournal($path.'.cert'), $clock, $cap,
             static fn (): int => $app->make(DatabaseManager::class)->connection()->transactionLevel());

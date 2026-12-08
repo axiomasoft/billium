@@ -26,6 +26,17 @@ use Packman\Attributes\Internal;
  * - Receivable facts from bounded ledger projections (linked corrections via originalFactRef);
  * - NoncashAllocation facts kept separate from cash facts;
  * - Unknown/unsupported schemas preserved in quarantine rather than dropped.
+ *
+ * Unambiguous mapping between internal domain/export facts and `billium.accounting.fact.v1` wire envelopes:
+ * - `factKind` (`AccountingFactKind`) <-> wire `factType`
+ * - `money->minor` (`amountMinor`, `int64`) & `currency` <-> wire `money` (`{amount: money->amount(), currency}`, zero float/double)
+ * - `snapshotDigest` / `exportDigest` is internal only and MUST NOT be copied directly to wire `digest`;
+ *   wire `digest` MUST be recomputed via `Codec::digest()` (`sha256(Rfc8785Jcs(envelope \ {digest}))`),
+ *   `sourceFactRef` MUST equal `sha256(Rfc8785Jcs({aggregateRef, environment, factType, installationRef, revision, sellerRef}))`,
+ *   wire `originalFactRef` MUST reference the target fact's canonical `sha256:` `sourceFactRef` (never internal `fact:<kind>:<hash>`),
+ *   and `economicContentSha256` is computed independently over normalized economic fields (`money -> {currency, minorUnits}`,
+ *   accounting dates `YYYY-MM-DD`, sorted `advancePaymentRefs` and `settledAdvanceRefs`, excluding `cursorSeq`, `digest`, `specRevision`, `occurredAt`).
+ * - `settledAdvanceRefs` (line 5b) and `vatRateCode` synchronize from fact metadata when present.
  */
 #[Internal]
 final readonly class AccountingFactMapper implements AccountingMapper
@@ -190,6 +201,14 @@ final readonly class AccountingFactMapper implements AccountingMapper
         }
 
         $attributes = self::stripForbiddenGlFields($fact->metadata);
+        if (! array_key_exists('settledAdvanceRefs', $attributes) && isset($attributes['settled_advance_refs']) && is_array($attributes['settled_advance_refs'])) {
+            $attributes['settledAdvanceRefs'] = array_values($attributes['settled_advance_refs']);
+            unset($attributes['settled_advance_refs']);
+        }
+        if (! array_key_exists('vatRateCode', $attributes) && isset($attributes['vat_rate_code']) && is_string($attributes['vat_rate_code'])) {
+            $attributes['vatRateCode'] = $attributes['vat_rate_code'];
+            unset($attributes['vat_rate_code']);
+        }
         $attributes['economicEffectRef'] = $fact->economicEffectRef;
 
         $canonical = [

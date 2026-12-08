@@ -35,6 +35,7 @@ enum LockRank: int
     case ChildEffect = 110;
     case Capacity = 115;
     case Attempt = 120;
+    case LegalDocument = 125;
     case DocumentSeries = 130;
 
     public const int FUNDS_PAYMENT = 0;

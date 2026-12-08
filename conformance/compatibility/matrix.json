@@ -44,6 +44,7 @@
   },
   "currentOnlySchemas": [
     "allocation.reallocate.v1",
+    "billium.accounting.fact.v1",
     "billium.capabilities.v1",
     "billium.capabilities.v2",
     "billium.command_receipt.v1",
@@ -58,6 +59,7 @@
     "billium.feed.page.v1",
     "billium.feed.read.v1",
     "billium.feed.selection.v1",
+    "billium.reconciliation.subledger_balance.v1",
     "external.import.manifest.v1",
     "external.import.preview.v1",
     "external.import.v1",
@@ -117,7 +119,9 @@
       "denotes": "Baseline 2026-10 contracts artifact before 2026-12",
       "specRevision": "2026-10",
       "currentOnlySchemas": [
-        "billium.capabilities.v2"
+        "billium.accounting.fact.v1",
+        "billium.capabilities.v2",
+        "billium.reconciliation.subledger_balance.v1"
       ],
       "archives": {
         "php-contracts": {

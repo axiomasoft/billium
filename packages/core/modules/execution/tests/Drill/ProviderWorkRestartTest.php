@@ -144,7 +144,7 @@ final class ProviderWorkRestartTest extends ExecutionTestCase
             $scope = Fixture::scope();
             $attemptRef = UnknownResultTest::attemptRef();
             $app->make(RootPaymentCommands::class)->admit($scope, Fixture::wire(['schema' => $schema]))->orThrow();
-            $app->make(AttemptWorker::class)->dispatch($scope, $attemptRef, 'original', new DateTimeImmutable('+1 second'))->orThrow();
+            $app->make(AttemptWorker::class)->dispatch($scope, $attemptRef, 'original', new DateTimeImmutable(UnknownResultTest::ABSENCE_DISPATCH_LEASE))->orThrow();
             $ticket = array_find(new DurableJournal($path.'.host')->records(), static fn (object $entry): bool => $entry instanceof DispatchTicket);
             self::assertInstanceOf(DispatchTicket::class, $ticket);
             $store = $app->make(ExecutionStore::class);
@@ -152,8 +152,9 @@ final class ProviderWorkRestartTest extends ExecutionTestCase
             $attempt = $store->attempt($scope, $attemptRef);
             self::assertNotNull($operation);
             self::assertNotNull($attempt);
+            self::assertNotNull($attempt->requestDeadlineAt);
             $host->retire($ticket->claims, 'retired-fixture-egress');
-            usleep(1100000);
+            UnknownResultTest::awaitDispatchDue($this->owner(), $attemptRef, $attempt->requestDeadlineAt);
             $clock->now = new DateTimeImmutable;
             $verifier = new SimulatedAbsenceVerifier(new DurableJournal($path), new DurableJournal($path.'.host'), new DurableJournal($path.'.cert'), $clock, $cap, static fn (): int => $app->make(DatabaseManager::class)->connection()->transactionLevel());
             $certificate = $verifier->certify($operation->binding, $attempt->providerReference, $operation->createdAt->modify('-1 minute'), $clock->now);

@@ -17,7 +17,7 @@ final class CreditNoteLineLookupPlanTest extends DocumentsTestCase
         // The read DatabaseDocumentCorrectionService issues inside the correction transaction before it caps the credit.
         $source = file_get_contents(dirname(__DIR__, 2).'/modules/documents/src/Internal/Services/DatabaseDocumentCorrectionService.php');
         self::assertIsString($source);
-        self::assertMatchesRegularExpression("/table\\('billium_document_credit_note_line'\\)\\s*->where\\('seller_ref', [^)]+\\)\\s*->where\\('environment', [^)]+\\)\\s*->where\\('original_legal_document_id', /", $source);
+        self::assertMatchesRegularExpression("/table\\(BilliumSchema::qualify\\('billium_document_credit_note_line'\\)\\)\\s*->where\\('seller_ref', [^)]+\\)\\s*->where\\('environment', [^)]+\\)\\s*->where\\('original_legal_document_id', /", $source);
 
         $owner = $this->owner();
         $query = $owner->table('billium_document_credit_note_line')

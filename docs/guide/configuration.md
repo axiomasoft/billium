@@ -53,7 +53,7 @@ return [
 | `outbox.retention_floor_seconds` | `null` | минимальный возраст доставленных событий для очистки. Без него `billium:outbox:prune` отказывается работать (≥ 0) |
 | `outbox.delivery_backoff_seconds` | `5` | база экспоненциальной задержки после неудачной доставки |
 | `outbox.delivery_budget` | `10` | число неудач до парковки сообщения |
-| `outbox.maintenance_connection` | `null` | отдельное подключение для очистки outbox. По умолчанию используется `connection` |
+| `outbox.maintenance_connection` | `null` | подключение воркера для доставки и очистки outbox. При активном RLS для общей очереди требуется владельческое подключение |
 | `feed.bootstrap_lease_seconds` | `60` | срок аренды bootstrap-снимка feed |
 | `feed.signing_key` | `null` | ключ подписи токенов feed (строка, `base64:` или `SecretRef`). По умолчанию используется `app.key`. Задавайте независимо от копий базы |
 | `inbox.retry_backoff_seconds` | `5` | задержка повтора приёма входящего сообщения (≥ 0) |

@@ -79,10 +79,13 @@ final readonly class ObservationIntake implements QualifiedObservationApplier
         if ($result->disposition === CustodyDisposition::Conflict) {
             throw new ProblemException(ProblemCode::ObservationConflict, 'the event identity carries another content digest');
         }
-        if ($scope !== null && ObservationOwnership::hasLegacyRevision($this->roots->connection(), $envelope)) {
+        if ($scope !== null && ObservationOwnership::legacyRevisions($this->roots->connection(), $scope, [$envelope]) !== []) {
             $this->roots->root(function (TransactionContext $ctx) use ($scope, $raw, $envelope, $proof): void {
-                $this->origins->assertOrigin($ctx->caller(), $scope, $raw, $proof);
-                ObservationOwnership::prove($this->roots->connection(), $ctx, $envelope, $proof);
+                $db = $this->roots->connection();
+                if (ObservationOwnership::hasLegacyRevision($db, $envelope)) {
+                    $this->origins->assertOrigin($ctx->caller(), $scope, $raw, $proof);
+                    ObservationOwnership::prove($db, $ctx, $envelope, $proof);
+                }
             }, commitKind: null, scope: $scope);
         }
         // 2. Economic application in separate financial roots, one event each. A refused financial admission (sealed or

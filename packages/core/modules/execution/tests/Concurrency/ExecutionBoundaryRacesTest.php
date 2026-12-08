@@ -9,6 +9,7 @@ use Billium\Core\Contracts\Runner\OperationRunner;
 use Billium\Core\Contracts\Runner\TransactionContext;
 use Billium\Core\Data\Runner\OperationSpec;
 use Billium\Core\Data\Runtime\FinancialScope;
+use Billium\Core\Database\BilliumSchema;
 use Billium\Core\Enums\Modules\ModuleOperationClass;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\ExecutionTestCase;
@@ -115,7 +116,8 @@ final class ExecutionBoundaryRacesTest extends ExecutionTestCase
         $worker = $app->make(AttemptWorker::class);
         if ($role === 'apply') {
             $barrier->await('contend', 1, 25_000);
-            $work = self::text($db->scalar("SELECT work_ref FROM billium_execution_provider_work WHERE operation_hint='root-a'"));
+            $owner = $app->make(DatabaseManager::class)->connection('billium_owner');
+            $work = self::text($owner->scalar("SELECT work_ref FROM billium_execution_provider_work WHERE operation_hint='root-a'"));
             $result = $app->make(EvidenceReducer::class)->reduce($work);
             $journal->append(new JournalEvent('applied', ['status' => $result->disposition->value], ProcessIdentity::current()));
 
@@ -124,7 +126,7 @@ final class ExecutionBoundaryRacesTest extends ExecutionTestCase
         if ($role === 'current') {
             $barrier->await('takeover', 1, 20_000);
             $db->listen(static function (QueryExecuted $query) use ($barrier): void {
-                if (str_starts_with($query->sql, 'update "billium_execution_attempt" set') && str_contains($query->sql, '"finish_evidence_ref"')) {
+                if (str_starts_with($query->sql, 'update "'.BilliumSchema::current().'"."billium_execution_attempt" set') && str_contains($query->sql, '"finish_evidence_ref"')) {
                     $barrier->arrive('finish-locked');
                     $barrier->await('commit', 1, 20_000);
                 }

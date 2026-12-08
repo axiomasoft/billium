@@ -60,16 +60,19 @@ final readonly class BootstrapPartitionCommand
             // Decode independent copies while the verified complete manifest is current.
             foreach ($snapshot->items as $item) {
                 $o = ObservationHandler::decode($item->payload);
-                if ($o !== null && ObservationOwnership::hasLegacyRevision($this->roots->connection(), $o)) {
+                if ($o !== null) {
                     $authenticatedItems[] = $o;
                 }
             }
         }
         $session = $this->roots->root(fn (TransactionContext $context): int => $grant === null ? $this->feed->stageBootstrap($context, $snapshot) : $this->feed->stageQualifiedBootstrap($context, $snapshot, $grant), self::KIND, $mode, sourceAuthority: $snapshot->sourceAuthority, scope: $grant?->scope);
         if ($grant !== null) {
-            foreach ($authenticatedItems as $o) {
+            foreach (ObservationOwnership::legacyRevisions($this->roots->connection(), $grant->scope, $authenticatedItems) as $o) {
                 $this->roots->root(function (TransactionContext $ctx) use ($o, $grant): void {
-                    ObservationOwnership::prove($this->roots->connection(), $ctx, $o, $grant->proofDigest);
+                    $db = $this->roots->connection();
+                    if (ObservationOwnership::hasLegacyRevision($db, $o)) {
+                        ObservationOwnership::prove($db, $ctx, $o, $grant->proofDigest);
+                    }
                 }, self::KIND, $mode, commitKind: null, scope: $grant->scope);
             }
         }

@@ -55,7 +55,7 @@ final readonly class ReceivableFactMapper
                 ?? AccountingFactSupport::nonEmptyString($payload['billingAccountRef'] ?? null),
             'legalDocumentRef' => AccountingFactSupport::nonEmptyString($payload['legal_document_ref'] ?? null)
                 ?? AccountingFactSupport::nonEmptyString($payload['legalDocumentRef'] ?? null),
-        ]);
+        ]) + self::extractTaxAndAdvanceMetadata($payload);
 
         return AccountingMappingResult::mapped(new AccountingFactEnvelope(
             schemaVersion: AccountingFactEnvelope::SCHEMA_V1,
@@ -113,7 +113,7 @@ final readonly class ReceivableFactMapper
             'mode' => AccountingFactSupport::nonEmptyString($payload['mode'] ?? null),
             'legalDocumentRef' => AccountingFactSupport::nonEmptyString($payload['legal_document_ref'] ?? null)
                 ?? AccountingFactSupport::nonEmptyString($payload['legalDocumentRef'] ?? null),
-        ]);
+        ]) + self::extractTaxAndAdvanceMetadata($payload);
 
         return AccountingMappingResult::mapped(new AccountingFactEnvelope(
             schemaVersion: AccountingFactEnvelope::SCHEMA_V1,
@@ -212,5 +212,26 @@ final readonly class ReceivableFactMapper
         }
 
         return $counted > 0 ? new Money($sum, Currency::of($currencyCode)) : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private static function extractTaxAndAdvanceMetadata(array $payload): array
+    {
+        $settledAdvanceRefs = $payload['settledAdvanceRefs'] ?? $payload['settled_advance_refs'] ?? null;
+        $taxContext = is_array($payload['taxContext'] ?? null)
+            ? $payload['taxContext']
+            : (is_array($payload['tax_context'] ?? null) ? $payload['tax_context'] : []);
+        $vatRateCode = AccountingFactSupport::nonEmptyString($payload['vatRateCode'] ?? null)
+            ?? AccountingFactSupport::nonEmptyString($payload['vat_rate_code'] ?? null)
+            ?? AccountingFactSupport::nonEmptyString($taxContext['vatRateCode'] ?? null)
+            ?? AccountingFactSupport::nonEmptyString($taxContext['vat_rate_code'] ?? null);
+
+        return AccountingFactSupport::filterNonNull([
+            'settledAdvanceRefs' => is_array($settledAdvanceRefs) ? array_values($settledAdvanceRefs) : null,
+            'vatRateCode' => $vatRateCode,
+        ]);
     }
 }

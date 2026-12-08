@@ -17,6 +17,8 @@ use Billium\Core\Data\Runtime\RecoveryCoverage;
 use Billium\Core\Data\Runtime\RetirementProof;
 use Billium\Core\Data\Runtime\VerifiedProcessAdmission;
 use Billium\Core\Data\Runtime\VerifiedSessionAuthorization;
+use Billium\Core\Database\BilliumSchema;
+use Billium\Core\Database\RlsSessionContext;
 use Billium\Core\Enums\Runtime\FinancialMode;
 use Billium\Core\Tests\Support\FixedCallerContext;
 use Billium\Core\Tests\Support\FixedSessionAdmission;
@@ -210,17 +212,19 @@ function admitActiveInstallationSession(
     SimulatedFinancialAuthorityEvidence $authority,
 ): void {
     $db = $app->make(DatabaseManager::class)->connection('pgsql');
-    $tableExists = $db->scalar("SELECT to_regclass('public.billium_financial_session') IS NOT NULL");
-    if ($tableExists !== true) {
-        return;
-    }
+    $session = $db->transaction(static function () use ($db, $caller): mixed {
+        RlsSessionContext::apply($db, $caller);
+        if ($db->scalar('SELECT to_regclass(?) IS NOT NULL', [BilliumSchema::qualify('billium_financial_session')]) !== true) {
+            return null;
+        }
 
-    $session = $db->selectOne(
-        'SELECT id, epoch, external_owner_session_ref, deployment_generation, '
-        .'external_attachment_generation, authority_epoch, state, activation_certificate_ref, sealed_at '
-        .'FROM public.billium_financial_session WHERE installation_ref = ? ORDER BY epoch DESC LIMIT 1',
-        [$caller->installationRef],
-    );
+        return $db->selectOne(BilliumSchema::sql(<<<'SQL'
+            SELECT s.*, (SELECT transition_ref FROM {schema}.billium_financial_session_event
+                         WHERE session_id = s.id AND transition = 'activated' ORDER BY id DESC LIMIT 1) AS transition_ref
+            FROM {schema}.billium_financial_session s
+            WHERE s.installation_ref = ? ORDER BY epoch DESC LIMIT 1
+            SQL), [$caller->installationRef]);
+    });
     if (! is_object($session)
         || ($session->state ?? null) !== 'active'
         || ($session->sealed_at ?? null) !== null
@@ -230,7 +234,6 @@ function admitActiveInstallationSession(
         return;
     }
 
-    $sessionId = (int) $session->id;
     $epoch = (int) $session->epoch;
     $ownerSessionRef = (string) $session->external_owner_session_ref;
     $deploymentGen = (int) $session->deployment_generation;
@@ -238,13 +241,7 @@ function admitActiveInstallationSession(
     $authorityEpoch = (int) $session->authority_epoch;
     $certificateRef = (string) $session->activation_certificate_ref;
 
-    $activatedEvent = $db->selectOne(
-        "SELECT transition_ref FROM public.billium_financial_session_event WHERE session_id = ? AND transition = 'activated' ORDER BY id DESC LIMIT 1",
-        [$sessionId],
-    );
-    $transitionRef = is_object($activatedEvent) && is_string($activatedEvent->transition_ref ?? null)
-        ? $activatedEvent->transition_ref
-        : '';
+    $transitionRef = is_string($session->transition_ref ?? null) ? $session->transition_ref : '';
     if ($transitionRef === '') {
         return;
     }

@@ -80,6 +80,8 @@ ENVELOPES = (
     ("ExternalImport", "external.import.v1", "import/external.v1.json", None),
     ("ExternalImportManifest", "external.import.manifest.v1", "import/manifest.v1.json", None),
     ("ExternalImportPreview", "external.import.preview.v1", "import/preview.v1.json", None),
+    ("AccountingFactV1", "billium.accounting.fact.v1", "accounting/fact.v1.json", None),
+    ("SubledgerReconciliationSnapshotV1", "billium.reconciliation.subledger_balance.v1", "reconciliation/account_balance.v1.json", None),
 )
 
 KINDS = {"integer": "int", "string": "string", "object": "object", "array": "list", "boolean": "bool"}

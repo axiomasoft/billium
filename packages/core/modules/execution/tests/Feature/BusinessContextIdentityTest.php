@@ -281,6 +281,7 @@ final class BusinessContextIdentityTest extends ExecutionTestCase
         $binding = $this->binding();
         $this->admit($binding);
         $runtime = TestEnvironment::pdo();
+        $runtime->exec("SELECT set_config('billium.installation_ref', 'inst-test', false), set_config('billium.seller_ref', 'seller-a', false), set_config('billium.environment', 'test', false)");
         $runtime->exec(<<<'SQL'
             INSERT INTO billium_execution_business_binding(installation_ref,seller_ref,environment,intent_owner_namespace,source_context,business_intent_ref,operation_kind,semantic_digest,canonicalization_version,operation_ref,binding,tombstone_reason)
             SELECT installation_ref,seller_ref,environment,intent_owner_namespace,'archived',business_intent_ref,operation_kind,semantic_digest,canonicalization_version,'closed-root',
@@ -332,6 +333,7 @@ final class BusinessContextIdentityTest extends ExecutionTestCase
             self::assertSame('55000', self::sqlState($owner, "UPDATE billium_execution_{$table} SET source_context='different' WHERE operation_ref='root-a'"));
         }
         $runtime = TestEnvironment::pdo();
+        $runtime->exec("SELECT set_config('billium.installation_ref', 'inst-test', false), set_config('billium.seller_ref', 'seller-a', false), set_config('billium.environment', 'test', false)");
         $copy = <<<'SQL'
             INSERT INTO billium_execution_business_binding(installation_ref,seller_ref,environment,intent_owner_namespace,source_context,business_intent_ref,operation_kind,semantic_digest,canonicalization_version,operation_ref,binding)
             SELECT installation_ref,seller_ref,environment,intent_owner_namespace,'changed',business_intent_ref,operation_kind,semantic_digest,canonicalization_version,'root-c',
@@ -345,7 +347,7 @@ final class BusinessContextIdentityTest extends ExecutionTestCase
             SQL));
         $newInstallation = str_replace(['SELECT installation_ref', "'changed'"], ["SELECT 'new-installation'", "'commerz'"], $copy);
         $newInstallation = str_replace('binding ||', "jsonb_set(binding,'{scope,installationRef}','\"new-installation\"') ||", $newInstallation);
-        self::assertSame('23505', self::sqlState($runtime, $newInstallation));
+        self::assertSame('23505', self::sqlState($owner, $newInstallation));
         try {
             $this->write(function (TransactionContext $ctx): void {
                 $new = $this->binding('independent', 'rollback-root');

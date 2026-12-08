@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Billium\Core\Internal\Database\BilliumRls;
 use Billium\Core\Database\BilliumSchema;
 use Billium\Ledger\Internal\Repositories\LedgerPrivileges;
 use Illuminate\Support\Facades\DB;
@@ -465,6 +466,17 @@ return new class extends PackmanMigration
             END $$;
             REVOKE ALL ON FUNCTION __SCHEMA__.billium_prove_observation_revision(p_installation text, p_seller text, p_env text, p_source text, p_account text, p_op text, p_root text, p_owner text, p_payload jsonb, p_proof text) FROM PUBLIC;
             SQL));
+
+        $db = DB::connection($this->getConnection());
+        BilliumRls::groupA($db, [
+            'billium_observation_park',
+            'billium_observation_owner_binding',
+        ]);
+        BilliumRls::groupB($db, ['billium_refund_reconcile_progress']);
+        BilliumRls::groupD3($db, [
+            'billium_observed_revision_owner_proof' => 'EXISTS (SELECT 1 FROM __SCHEMA__.billium_observed_payment_revision p WHERE p.id = __SCHEMA__.billium_observed_revision_owner_proof.revision_id)',
+        ]);
+
         app(LedgerPrivileges::class)->grant();
     }
 

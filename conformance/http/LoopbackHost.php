@@ -114,6 +114,7 @@ final readonly class LoopbackHost implements Authenticator, AuthorizationVerdict
             $config->set('database.connections.server_owner.timezone', 'UTC');
             $config->set('database.connections.billium_owner', $config->get('database.connections.server_owner'));
             $config->set('billium.installation_ref', self::INSTALLATION);
+            $config->set('billium.outbox.maintenance_connection', 'server_owner');
             if ($this->profile === 'execution') {
                 SimulatedExecutionReadiness::install($app);
             }
@@ -339,7 +340,7 @@ final readonly class LoopbackHost implements Authenticator, AuthorizationVerdict
     public function worker(Application $app, string $operation, string $action, string $mode): array
     {
         $this->drivers($app, ResponseMode::from($mode));
-        $db = self::database($app);
+        $db = self::database($app, owner: true);
         $attempt = $db->table('billium_execution_attempt')->where('operation_ref', $operation)->value('attempt_ref');
         if (! is_string($attempt)) {
             throw new LogicException('Expected a durably admitted attempt');
@@ -409,7 +410,7 @@ final readonly class LoopbackHost implements Authenticator, AuthorizationVerdict
         $app->instance(CallerContext::class, new FixedCallerContext(new Caller(self::SELLER, 'test', self::INSTALLATION,
             'fixture-host', ['remote-billium'], [self::DEFAULT_NAMESPACE])));
         $path = $this->directory.'/provider.journal';
-        $refs = self::database($app)->table('billium_outbox_command')->orderBy('id')->pluck('command_ref');
+        $refs = self::database($app, owner: true)->table('billium_outbox_command')->orderBy('id')->pluck('command_ref');
         foreach ($refs as $ref) {
             OutcomeDeliveryTest::attest($app, $path, $ref);
         }

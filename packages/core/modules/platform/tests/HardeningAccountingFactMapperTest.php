@@ -152,6 +152,52 @@ final class HardeningAccountingFactMapperTest extends TestCase
         }
     }
 
+    public function test_invoice_issued_propagates_settled_advance_refs_and_vat_rate_code_to_finbridge_export(): void
+    {
+        $mapper = new AccountingFactMapper;
+        $at = new DateTimeImmutable('2026-11-21T00:00:00Z');
+        $settledAdvances = [
+            [
+                'docNo' => 'АВ-2026/0401',
+                'docDate' => '2026-04-01',
+                'vatRateCode' => 'VAT_22_122',
+                'settledGrossMinor' => '7320000',
+            ],
+        ];
+
+        $mapped = $mapper->map(new AccountingSourceRecord(
+            'billium.event.v1',
+            'invoice.issued',
+            'inst-test',
+            'seller-a',
+            'test',
+            'ledger:core',
+            'inv-5b',
+            1,
+            $at,
+            [
+                'invoice_ref' => 'inv-5b',
+                'total_minor' => '14640000',
+                'currency' => 'RUB',
+                'settledAdvanceRefs' => $settledAdvances,
+                'taxContext' => [
+                    'taxabilityClass' => 'STANDARD_TAXABLE',
+                    'priceIncludesVat' => true,
+                    'vatRateCode' => 'VAT_22',
+                ],
+            ],
+        ));
+
+        self::assertSame(AccountingMappingStatus::Mapped, $mapped->status);
+        self::assertNotNull($mapped->fact);
+        self::assertSame($settledAdvances, $mapped->fact->metadata['settledAdvanceRefs'] ?? null);
+        self::assertSame('VAT_22', $mapped->fact->metadata['vatRateCode'] ?? null);
+
+        $exported = $mapper->toFinBridge($mapped->fact);
+        self::assertSame($settledAdvances, $exported->attributes['settledAdvanceRefs'] ?? null);
+        self::assertSame('VAT_22', $exported->attributes['vatRateCode'] ?? null);
+    }
+
     /**
      * @param  array<string, mixed>  $payload
      */

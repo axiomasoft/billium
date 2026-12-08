@@ -110,6 +110,7 @@ final readonly class DatabaseDocumentsNumberingParticipant implements DocumentsN
             'terms_snapshot' => CanonicalJson::encodeObject($command->termsSnapshot),
             'lines_snapshot' => CanonicalJson::encode($command->linesSnapshot),
             'display_metadata' => CanonicalJson::encodeObject($command->displayMetadata),
+            ...($command->documentType->isClosing() ? ['linked_invoice_ref' => $command->economicRef] : []),
             'original_legal_document_ref' => $command->originalLegalDocumentRef,
             'void_reason' => null,
             'voided_at' => null,

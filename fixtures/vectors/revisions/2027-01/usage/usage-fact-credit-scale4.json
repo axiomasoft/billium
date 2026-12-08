@@ -1,0 +1,28 @@
+{
+  "id": "revisions/2027-01/usage/usage-fact-credit-scale4",
+  "description": "125.5000 credits consumed",
+  "spec_refs": [
+    "BC-ENV-47"
+  ],
+  "profiles": [
+    "php",
+    "dart"
+  ],
+  "given": {},
+  "script": [
+    {
+      "op": "envelope.decode",
+      "args": {
+        "json_text": "{\"attribution\":{\"agreementRef\":\"agreement-1\",\"agreementRevision\":1,\"attributionVersion\":\"host_snapshot/1\",\"billingAccountRef\":\"original-account\",\"componentRef\":\"component-1\",\"customerRef\":\"original-customer\",\"effectiveAt\":\"2026-10-01T00:00:00Z\",\"subjectRef\":\"subject-1\"},\"billableStream\":{\"commercialBasisRef\":\"commercial-units-1\",\"mode\":\"normalized_net_billable\",\"normalizationRef\":\"net-overage-1\",\"policy\":\"exclusive_commercial_basis/1\"},\"digest\":\"sha256:d12f46f376877d6340a7c04240e041c703cd1d85c1b2ee8ed79368060c9356c7\",\"eventAt\":\"2026-10-17T10:00:00Z\",\"factId\":\"fact-credit-1\",\"grouping\":[{\"name\":\"region\",\"value\":\"eu\"}],\"interval\":{\"end\":\"2026-11-01T00:00:00Z\",\"start\":\"2026-10-01T00:00:00Z\"},\"metricDigest\":\"sha256:e78b7667671bc9fc0067d65590536519267c9395bb724db80a27694b42b1dec6\",\"metricRef\":\"credits\",\"metricVersion\":\"credits/1\",\"provenance\":{\"collector\":\"host-adapter\",\"sourceDigest\":\"sha256:0000000000000000000000000000000000000000000000000000000000000000\",\"sourceRef\":\"overage-1\",\"version\":\"1\"},\"receivedAt\":\"2026-10-17T10:00:05Z\",\"revision\":1,\"schema\":\"usage.fact.v2\",\"sellerRef\":\"seller-a\",\"source\":\"tariffler\",\"unit\":\"credit\",\"value\":{\"kind\":\"decimal\",\"quantity\":\"125.5000\"}}"
+      }
+    }
+  ],
+  "expect": [
+    {
+      "ok": {
+        "schema": "usage.fact.v2",
+        "digest": "sha256:d12f46f376877d6340a7c04240e041c703cd1d85c1b2ee8ed79368060c9356c7"
+      }
+    }
+  ]
+}
