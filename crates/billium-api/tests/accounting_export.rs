@@ -10,7 +10,7 @@ use billium_core::PrefixedUlid;
 use billium_core::scan_json_strict;
 use billium_finbridge::FactProjector;
 use billium_platform::{FinancialTransaction, JsonObject, OutboxEvent};
-use billium_store_pg::{PgStore, TenantScope};
+use billium_store_pg::TenantScope;
 use billium_testkit::TestPg19;
 use billium_wire::{Ed25519Signer, Ed25519Verifier, WIRE_SIGNATURE_HEADER, sign_json, verify_json};
 use ed25519_dalek::SigningKey;
@@ -27,24 +27,10 @@ use tower::ServiceExt;
 #[path = "../../billium-finbridge/tests/support/inbox.rs"]
 mod inbox;
 
-#[path = "../../billium-store-pg/tests/support/historical_fact.rs"]
-mod historical_fact;
 #[path = "../../billium-store-pg/tests/support/mod.rs"]
 mod support;
-
-async fn seed(store: &PgStore, scope: &TenantScope) -> Result<Vec<u8>, Box<dyn Error>> {
-    let vectors: Value = serde_json::from_slice(include_bytes!(
-        "../../../plan/materials/schemas/rfc8785-jcs-and-source-fact-ref-vectors.json"
-    ))?;
-    let vector = vectors["vectors"]
-        .as_array()
-        .ok_or("missing vector list")?
-        .iter()
-        .find(|v| v["vectorId"] == "JCS-FINBRIDGE-SOURCE-FACT-REF-009")
-        .ok_or("missing vector 009")?;
-    let draft = vector["envelopeWithoutRootDigest"].clone();
-    historical_fact::seed(store, scope, draft).await
-}
+#[path = "support/wakeup_fact.rs"]
+mod wakeup_fact;
 
 fn keypair(seed: u8) -> (Ed25519Signer, Ed25519Verifier) {
     let key = SigningKey::from_bytes(&[seed; 32]);
@@ -89,7 +75,7 @@ async fn missed_wakeup_pull_ack_and_archive() -> Result<(), Box<dyn Error>> {
         scope.clone(),
         JsonObject::encode(&json!({"taxabilityClass":"STANDARD_TAXABLE","priceIncludesVat":true}))?,
     )?;
-    let expected = seed(&store, &scope).await?;
+    let expected = wakeup_fact::seed(&store, &scope).await?;
     let (client, ingress) = keypair(1);
     let (signer, verify) = keypair(2);
     let service = Arc::new(AccountingSubscriber::new(
@@ -99,11 +85,28 @@ async fn missed_wakeup_pull_ack_and_archive() -> Result<(), Box<dyn Error>> {
         ingress,
         signer,
     )?);
-    let (head, hint, sig) = service.wakeup().await.map_err(|p| p.title)?;
+    let golden: Value = serde_json::from_str(include_str!(
+        "../../../conformance/finbridge/accounting-wakeup.json"
+    ))?;
+    let nonce = URL_SAFE_NO_PAD.decode(golden["nonce"].as_str().ok_or("missing nonce")?)?;
+    let (head, hint, headers) = service
+        .wakeup(
+            golden["timestampSeconds"].as_i64().ok_or("missing time")?,
+            nonce.try_into().map_err(|_| "invalid nonce")?,
+        )
+        .await
+        .map_err(|p| p.title)?;
     assert_eq!(head, 10450);
-    let hint: Value = verify_json(&verify, &sig, &hint)?.1.decode()?;
-    assert_eq!(hint["cursorSeq"], "10450");
-    let app = accounting_router(service);
+    assert_eq!(std::str::from_utf8(&hint)?, golden["canonicalBody"]);
+    assert_eq!(
+        headers[WIRE_SIGNATURE_HEADER].to_str()?,
+        golden["signatureHeader"]
+    );
+    assert_eq!(
+        headers["Idempotency-Key"].to_str()?,
+        golden["idempotencyKey"]
+    );
+    let app = accounting_router(service.clone());
     let context = |schema: &str| json!({"schema":schema,"tenantRef":support::TENANT,"installationRef":"inst_axioma_cloud_ru1","sellerRef":"seller_axioma_ooo","subscriberRef":"books","environment":"test"});
     let request = |path: &str| {
         let mut value = context("billium.accounting.request.v1");
@@ -255,6 +258,12 @@ async fn missed_wakeup_pull_ack_and_archive() -> Result<(), Box<dyn Error>> {
             "sha256:8bf94ed8ee6ecc43b8350d08d401adb57071b13f188abb564abcdb0610df537c"
         )
     );
+    let (next_head, _, next_headers) = service
+        .wakeup(1_800_000_001, [42; 16])
+        .await
+        .map_err(|p| p.title)?;
+    assert_eq!(next_head, 10451);
+    assert_ne!(next_headers["Idempotency-Key"], headers["Idempotency-Key"]);
     assert_eq!(snapshot(10450).await?, invoice);
     assert_eq!(snapshot(0).await?, zero);
     assert!(start.elapsed() < Duration::from_secs(5));
