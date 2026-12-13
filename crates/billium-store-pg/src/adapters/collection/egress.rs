@@ -46,6 +46,7 @@ async fn check_charge(
     auth: &CollectionAuthorization,
     host: Option<&HostConsentAuthority>,
 ) -> Result<(), ProblemCode> {
+    super::dunning::charge::check_egress(tx, &ctx.namespace, auth).await?;
     let (binding, guard) = active_binding(tx, &ctx.namespace, &auth.key, host).await?;
     if guard.revision != auth.guard_revision.get()
         || ctx.financial.session.as_ref().map(|session| session.epoch)

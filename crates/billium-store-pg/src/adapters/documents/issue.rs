@@ -94,6 +94,11 @@ impl DocumentMutation for IssueDocumentCreditNote {
         }
         self.ledger.legal_document_ref = Some(self.document.legal_document_ref.to_string());
         let ledger = write_linked_ledger(tx, command, &self.ledger, at).await?;
+        let original =
+            super::corrections::issued_invoice(tx, &self.original_legal_document_ref).await?;
+        if self.tax_treatment == billium_documents::DocumentCreditTaxTreatment::OriginalRate {
+            super::credit::verify_original_tax(tx, &original, &basis.snapshot).await?;
+        }
         issue(
             tx,
             command,
@@ -107,13 +112,13 @@ impl DocumentMutation for IssueDocumentCreditNote {
     }
 }
 
-struct ApprovedBasis {
-    snapshot: DocumentFinalization,
-    totals: InvoiceTotals,
-    legal_entity_revision: DecimalId,
+pub(super) struct ApprovedBasis {
+    pub(super) snapshot: DocumentFinalization,
+    pub(super) totals: InvoiceTotals,
+    pub(super) legal_entity_revision: DecimalId,
 }
 
-async fn load_basis(
+pub(super) async fn load_basis(
     tx: &mut TenantTx,
     input: &IssueLegalDocument,
     kind: DocumentType,
@@ -187,16 +192,25 @@ pub(super) async fn load_document(
     tx: &mut TenantTx,
     reference: &PrefixedUlid,
 ) -> Result<Option<LegalDocument>, ProblemCode> {
-    let body: Option<String> =
-        sqlx::query_scalar("SELECT body FROM billium_document_legal WHERE id=$1")
-            .bind(reference.as_str())
-            .fetch_optional(tx.conn())
-            .await
-            .map_err(unavailable)?;
-    body.as_deref().map(decode).transpose()
+    let row: Option<(String, bool)> = sqlx::query_as(
+        "SELECT body,EXISTS(SELECT 1 FROM billium_document_replacement WHERE original_id=d.id)
+                       FROM billium_document_legal d WHERE id=$1",
+    )
+    .bind(reference.as_str())
+    .fetch_optional(tx.conn())
+    .await
+    .map_err(unavailable)?;
+    row.map(|(body, replaced)| {
+        let mut document: LegalDocument = decode(&body)?;
+        if replaced {
+            document.status = billium_documents::LegalDocumentStatus::Voided;
+        }
+        Ok(document)
+    })
+    .transpose()
 }
 
-async fn issue(
+pub(super) async fn issue(
     tx: &mut TenantTx,
     command: &FinancialCommand,
     at: UtcTimestamp,
@@ -237,6 +251,7 @@ async fn issue(
         .await
         .map_err(unavailable)?;
     let document = LegalDocument {
+        status: billium_documents::LegalDocumentStatus::Issued,
         billium_legal_doc_id: DecimalId::new(legacy).map_err(|_| ProblemCode::LookupUnavailable)?,
         receipt_ref: format!("legal-issue:{}", input.legal_document_ref),
         legal_document_ref: input.legal_document_ref,
@@ -267,8 +282,8 @@ async fn issue(
         payload: body.clone(),
     });
     let class = match document.document_type {
-        DocumentType::Invoice => "documents.legal_document.issued",
         DocumentType::CreditNote => "documents.correction.credit_note.issued",
+        _ => "documents.legal_document.issued",
     };
     Ok(AppliedCommand {
         class: class.into(),

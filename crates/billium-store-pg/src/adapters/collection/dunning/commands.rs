@@ -87,6 +87,15 @@ impl Mutation for DunningAction {
             }
             Self::OpenCase(input) => {
                 let policy = policy(tx, namespace, &input.policy_version_ref).await?;
+                if policy.steps.iter().any(|step| {
+                    matches!(step, billium_collection::DunningPolicyStep::Charge { .. })
+                }) && input.collection.is_none()
+                {
+                    return Err(ProblemCode::ValidationInvalid);
+                }
+                if let Some(target) = &input.collection {
+                    super::charge::check_owner(tx, namespace, target).await?;
+                }
                 let debt = debt(tx, &input.obligation_ref, now).await?;
                 policy.check_balance(debt.balance)?;
                 let next_attempt_at = policy.schedule(1, debt.eligible_at, debt.eligible_at)?;
@@ -103,7 +112,10 @@ impl Mutation for DunningAction {
                     status: DunningStatus::Open,
                     step_no: 1,
                     eligible_at: debt.eligible_at,
+                    opened_at: Some(now),
                     next_attempt_at,
+                    collection: input.collection,
+                    business_declines: 0,
                 };
                 let inserted = sqlx::query(
                     "INSERT INTO billium_collection_dunning_case (id,namespace,obligation_ref,policy_id,body)
@@ -156,6 +168,18 @@ impl Mutation for DunningAction {
                     }),
                 )
             }
+            Self::RegisterOwner(input) => {
+                return super::charge::register_owner(tx, cmd, op, input).await;
+            }
+            Self::AuthorizeCharge(input) => {
+                return super::charge::authorize(tx, cmd, op, input).await;
+            }
+            Self::ReconcileCharge(input) => {
+                return super::charge::reconcile(tx, cmd, op, input).await;
+            }
+            Self::EvaluateSignals(input) => {
+                return super::signals::evaluate(tx, cmd, op, input).await;
+            }
         };
         applied(cmd, topic, JsonObject::encode(&body)?, now, true)
     }
@@ -164,6 +188,9 @@ impl Mutation for DunningAction {
 async fn require_idle(tx: &mut TenantTx, namespace: &str, case: &DunningCase) -> ResultCode<()> {
     if !matches!(case.status, DunningStatus::Open | DunningStatus::Paused)
         || read_step(tx, namespace, &case.case_ref, case.step_no)
+            .await?
+            .is_some()
+        || super::charge::active_charge(tx, namespace, &case.case_ref)
             .await?
             .is_some()
     {

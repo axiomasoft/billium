@@ -10,9 +10,11 @@ pub use domain::{
     Commitment, CommitmentBasis, CommitmentScope, Decimal, IncrementMode, PriceKey, PriceQuote,
     PriceTerms, PriceVersion, PricingInput, QuantityRules, StrategyId, Tier,
 };
+pub use domain::{PublishTaxPolicyInput, TaxCorrectionPolicy, TaxPolicyHead, TaxPolicyPin};
 pub use ports::{PublishPrice, QuotePrice, ReadPrice};
+pub use ports::{PublishTaxPolicy, ReadTaxPolicy};
 
-pub use application::{RatingEngine, rerate_usage};
+pub use application::{RatingEngine, rerate_usage, rerate_usage_with_tax};
 pub use domain::{
     FrozenBasis, FrozenComponent, FrozenUsage, ProrationFraction, ProrationPolicy, RatedLine,
     RatedMoney, RatedResult, RatingComponent, RatingOccurrence, RatingPeriod, RatingRun,

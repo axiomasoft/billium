@@ -188,6 +188,51 @@ pub async fn migrate_platform(
             "plain metric columns for usage fact lookups",
             include_str!("../../../../migrations/usage/0034_usage_fact_metric_columns.sql"),
         ),
+        (
+            35,
+            "authenticated callback material and fiscal backoff",
+            include_str!("../../../../migrations/execution/0035_callback_material.sql"),
+        ),
+        (
+            36,
+            "guarded dunning charge progression",
+            include_str!("../../../../migrations/collection/0036_dunning_charge.sql"),
+        ),
+        (
+            37,
+            "document delivery history",
+            include_str!("../../../../migrations/documents/0037_delivery_history.sql"),
+        ),
+        (
+            38,
+            "commercial correction tax and credit parts",
+            include_str!("../../../../migrations/schedule/0038_commercial_corrections.sql"),
+        ),
+        (
+            39,
+            "document revision links and closing types",
+            include_str!("../../../../migrations/documents/0039_document_revisions.sql"),
+        ),
+        (
+            40,
+            "document storage lifecycle",
+            include_str!("../../../../migrations/documents/0040_document_storage.sql"),
+        ),
+        (
+            41,
+            "callback states and actual amounts",
+            include_str!("../../../../migrations/execution/0041_callback_states.sql"),
+        ),
+        (
+            42,
+            "fiscal correction basis and independent policy",
+            include_str!("../../../../migrations/execution/0042_fiscal_provenance.sql"),
+        ),
+        (
+            43,
+            "host tax policy frontier",
+            include_str!("../../../../migrations/rating/0043_tax_policy.sql"),
+        ),
     ];
     let migrations = scripts
         .into_iter()

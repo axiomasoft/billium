@@ -44,6 +44,12 @@ pub struct IssueInvoiceDocument {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IssueDocumentCreditNote {
+    /// Whether to conserve the original tax or use a newly approved host snapshot.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::DocumentCreditTaxTreatment::is_original_rate"
+    )]
+    pub tax_treatment: crate::DocumentCreditTaxTreatment,
     /// Legal issue input.
     pub document: IssueLegalDocument,
     /// Original legal invoice issued by the same seller.
@@ -54,3 +60,5 @@ pub struct IssueDocumentCreditNote {
 
 mod render;
 pub use render::*;
+mod corrections;
+pub use corrections::*;

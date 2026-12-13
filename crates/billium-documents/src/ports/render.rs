@@ -53,6 +53,15 @@ pub trait DocumentRenderer: Send + Sync {
 
 /// Host-provided storage. Object identity is scoped by all four coordinates.
 pub trait DocumentStorage: Send + Sync {
+    /// Irreversibly fence and delete an orphan. Return true for an already absent object.
+    /// The fence must reject later stores under this identity, including in-flight retries.
+    /// False or an error leaves the durable deleting fence for a subsequent retry.
+    fn delete_orphan<'a>(
+        &'a self,
+        scope: DocumentScope<'a>,
+        blob: &'a StoredBlob,
+    ) -> PortFuture<'a, bool>;
+
     /// Store the exact bytes under the supplied blob identity. Repeated writes of the
     /// same digest must succeed and writes of different bytes must be refused.
     fn store<'a>(

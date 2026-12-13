@@ -15,6 +15,20 @@ pub struct RegisterMerchant {
     pub capacity: Money,
 }
 
+/// Privileged, evidence-bound acknowledgement of a closed exceptional investigation.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResolveExecutionHold {
+    /// Stable investigation identity.
+    pub resolution_ref: String,
+    /// Host-attested resolution evidence retained by the operator.
+    pub evidence_ref: String,
+    /// Exact latest authenticated material of every root in the namespace.
+    pub material_refs: Vec<PrefixedUlid>,
+    /// Explicit policy acknowledgement when verified exceptional facts remain.
+    pub acknowledge_exceptional: bool,
+}
+
 /// Candidate receipt and trusted audit time accompanying a host command.
 pub struct ExecutionCommand<C> {
     /// Candidate command identity.

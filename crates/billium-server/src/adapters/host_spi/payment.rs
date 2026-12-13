@@ -1,5 +1,6 @@
 use std::{collections::BTreeMap, error::Error, sync::Arc};
 
+use billium_collection::CollectionConsentGuard;
 use billium_core::ProblemCode;
 use billium_execution::{
     ArchivedCallback, CallbackVerifier, MerchantRevision, PaymentAction, PaymentAttempt,
@@ -14,7 +15,7 @@ use super::transport::{Call, Endpoint, EndpointConfig, Transport};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct PaymentConfig {
-    namespace: String,
+    pub(super) namespace: String,
     #[serde(default)]
     manage: bool,
     active: String,
@@ -46,6 +47,7 @@ impl PaymentConfig {
         transport: Arc<Transport>,
         store: &PgStore,
         context: &FinancialContext,
+        collection_guard: Option<Arc<dyn CollectionConsentGuard<FinancialContext>>>,
     ) -> Result<(PgExecution, ExecutionContext), Box<dyn Error>> {
         if !self.drivers.contains_key(&self.active)
             || self.drivers.iter().any(|(key, driver)| {
@@ -72,11 +74,15 @@ impl PaymentConfig {
             writer: self.writer.build()?,
             drivers,
         });
+        let mut execution = PgExecution::new(store.clone(), Some(host.clone()))
+            .with_active_driver(self.active)
+            .with_driver(host.clone())
+            .with_callback_verifier(host);
+        if let Some(guard) = collection_guard {
+            execution = execution.with_collection_guard(guard);
+        }
         Ok((
-            PgExecution::new(store.clone(), Some(host.clone()))
-                .with_active_driver(self.active)
-                .with_driver(host.clone())
-                .with_callback_verifier(host),
+            execution,
             ExecutionContext::new(context.clone(), &self.namespace, self.manage)?,
         ))
     }

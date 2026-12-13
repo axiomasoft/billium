@@ -27,7 +27,7 @@ The [host OpenAPI](../../contracts/openapi/host-operations.json) defines the
 signed `execution-commands` and `render-commands` entry points. The existing
 `readRender` query resolves storage grants. Payment command inputs are
 `RegisterMerchant`, `PaymentIntent`, `ProviderOperation`, `ArchivedCallback`,
-and `ReduceCallback` from `billium-execution`. A 503 on dispatch can signal an
+`ReduceCallback`, and `ResolveExecutionHold` from `billium-execution`. A 503 on dispatch can signal an
 unknown provider outcome. Replay the original command and key to resolve it
 through lookup.
 
@@ -55,6 +55,31 @@ must verify the exact provider effect and use the attempt key for provider
 idempotency. Lookup only retrieves evidence. Unknown outcomes return a failure
 rather than `declined`. Hosts annotate provider callbacks with a secure archive
 ref and verify the original provider signature before returning `VerifiedCharge`.
+
+`VerifiedCharge.material` optionally supplies the authenticated `action`, decimal-string
+`providerRevision`, `state` (`pending`, `unknown`, `succeeded`, `failed`) and all four
+canonical Money cumulative totals. An omitted material preserves legacy immediate
+success. `money` is the actual operation amount, not the requested or cumulative
+amount; success requires a positive amount and stable economic `stableEffectId`.
+Failed outcomes require zero actual amount. Never report transport failure as a
+terminal provider failure. Partial effects and exceptional late effects are retained
+without inventing cash from aggregate totals.
+
+Exceptional material freezes new namespace admissions and egress, not callback
+custody, lookup or fiscal completion. Privileged `resolveHold` requires
+`resolutionRef`, retained operator `evidenceRef`, exact latest callback `materialRefs`
+for every root, and explicit `acknowledgeExceptional` policy approval. It recomputes
+held capacity under the namespace lock and refuses an insufficient ceiling; it does
+not erase provider facts or noncash exposure. The signed principal needs `manage`.
+
+Fiscal corrections accept `correctionBasisRef` with omitted/zero legacy `revision`:
+the original intent lock allocates the correction revision and protects basis replay.
+An independent `correction` policy cannot change the frozen fiscal route. Optional
+`exposureProvenance` must contain a retained `evidenceRef`; original exceptional
+callback evidence also travels in the fiscal intent. External `project` confirmations
+accept `status` (`pending`, `unknown`, `registered`, `rejected_terminal`); legacy input
+means `registered`. A registered status requires `receiptRef`. Each status is immutable,
+scoped to the original cash attempt and amount, and never triggers local fiscal egress.
 
 ## Smoke
 

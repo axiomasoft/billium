@@ -19,7 +19,7 @@ python3 tools/bin/check-contract-reference.py
 python3 tools/bin/check-contract-reference.py --upstream /home/vostrikov/projects/packages/billium
 ```
 
-Первая команда работает без сети и без PHP-репозитория, вторая также сверяет байты с Git-объектами указанного коммита. На этой ревизии Billium Rust приложение и Cargo workspace ещё предстоит собрать. Схемы и OpenAPI описывают протокол, запуск сервера появится в P2.4.
+Первая команда работает без сети и без PHP-репозитория, вторая также сверяет байты с Git-объектами указанного коммита. Cargo workspace, HTTP-сервер и Laravel-мост реализованы; все 46 срезов имеют статус PASS-1. Сборка и запуск описаны в [инструкции эксплуатации](../docs/operations/server.md). Статус PASS-1 не означает готовность к GA: оставшиеся проверки и ограничения PASS-2 перечислены в [TECH_DEBT.md](../TECH_DEBT.md).
 
 ## Компоновка поставки
 

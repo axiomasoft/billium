@@ -1,5 +1,5 @@
 mod correction;
-pub use correction::rerate_usage;
+pub use correction::{rerate_usage, rerate_usage_with_tax};
 
 mod run;
 pub use run::RatingEngine;

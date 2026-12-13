@@ -32,6 +32,8 @@ mod execution_fixture;
 mod fixture;
 #[path = "support/foreign_scopes.rs"]
 mod isolation;
+#[path = "support/replay_hold.rs"]
+mod replay_hold;
 #[path = "support/smoke_timer.rs"]
 mod smoke_timer;
 use smoke_timer::smoke;
@@ -426,6 +428,7 @@ async fn incomplete_review_retains_hold_and_only_certified_absence_releases_it()
         .unwrap_err();
     assert_eq!(expired.code(), ProblemCode::RecoveryRequired);
     assert_eq!(host.replays.load(Ordering::SeqCst), 0);
+    replay_hold::reject(&store, &scope, &operator, &service, &request, &host).await?;
     let lost = service
         .dispatch(&operator, "replay", command(24, request.clone()))
         .await

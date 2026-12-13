@@ -4,6 +4,8 @@
 import argparse
 import hashlib
 import json
+import os
+import stat
 import subprocess
 import sys
 import time
@@ -33,6 +35,54 @@ def pinned(repo, commit, path):
 
 def sha256(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def input_digests(paths):
+    return {path: sha256(path.read_bytes()) for path in paths}
+
+
+def verify_input_digests(expected):
+    for path, digest in expected.items():
+        if not path.is_file() or sha256(path.read_bytes()) != digest:
+            raise ValueError(f"qualification input changed during execution: {path}")
+
+
+def source_identity(root, working_tree, canonicalize):
+    base = git(root, "rev-parse", "HEAD").decode().strip()
+    if not working_tree:
+        if git(root, "status", "--porcelain"):
+            raise ValueError("run the release evidence gate from a clean candidate checkout")
+        return {"evidence_kind": "candidate-release", "candidate_sha": base}
+    paths = sorted(set(git(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+                       .decode().rstrip("\0").split("\0")) - {""})
+    files = []
+    for relative in paths:
+        path = root / relative
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            files.append({"path": relative, "mode": "missing", "digest": None})
+            continue
+        if stat.S_ISLNK(mode):
+            data = os.fsencode(os.readlink(path))
+            kind = "symlink"
+        elif stat.S_ISREG(mode):
+            data = path.read_bytes()
+            kind = "file"
+        else:
+            raise ValueError(f"unsupported source entry: {relative}")
+        files.append({"path": relative, "kind": kind,
+                      "mode": oct(stat.S_IMODE(mode)), "digest": sha256(data)})
+    return {"evidence_kind": "working-tree-qualification", "candidate_sha": None,
+            "base_sha": base, "source_tree_digest": sha256(canonicalize(json.dumps(files))),
+            "source_files": files}
+
+
+def report_path(path, root):
+    resolved = path.resolve()
+    if resolved.is_relative_to(root.resolve()):
+        raise ValueError("write qualification reports outside the source checkout")
+    return resolved
 
 
 def release_vectors(donor, source_sha, aifina, schemas, resolve_golden, first_error):
@@ -140,20 +190,26 @@ def main():
     parser.add_argument("--rust-adapter", type=Path, required=True)
     parser.add_argument("--dart", default="dart", help="standalone Dart VM executable")
     parser.add_argument("--ct-report", type=Path, required=True, help="pinned consumer loopback transcript")
+    parser.add_argument("--working-tree", action="store_true",
+                        help="qualify content-addressed working files without claiming a candidate SHA")
+    parser.add_argument("--report", type=Path, help="write JSON outside the checkout; required with --working-tree")
     args = parser.parse_args()
+    if args.working_tree and args.report is None:
+        parser.error("--working-tree requires --report outside the source checkout")
+    output = report_path(args.report, ROOT) if args.report else None
     donor = args.donor.resolve()
     adapter = args.rust_adapter.resolve()
     pin = json.loads((ROOT / "contracts/reference/billium/manifest.json").read_text())
     source_sha = pin["commit"]
     check_source(donor, source_sha)
-    candidate = git(ROOT, "rev-parse", "HEAD").decode().strip()
-    if git(ROOT, "status", "--porcelain"):
-        raise ValueError("run the release evidence gate from a clean candidate checkout")
-
     sys.path[:0] = [str(donor / f"conformance/{path}") for path in ("runner", "oracles/jcs")]
     from oracle import canonicalize
     from protocol import Schemas, Session, first_error
     from vectors import compare, resolve_golden, same
+
+    identity = source_identity(ROOT, args.working_tree, canonicalize)
+    candidate = identity["candidate_sha"]
+    external_inputs = input_digests((adapter, args.ct_report))
 
     def row(client, revision, scenario, expected, actual, refs, source=source_sha, input_revision=SPEC):
         return {
@@ -240,8 +296,8 @@ def main():
               "fixtures/integration/consumer/vectors/CT-20.json",
               "conformance/import/migration-drill-manifest.json", readiness_path]
     report = {
-        "candidate_sha": candidate, "source_sha": source_sha, "aifina_sha": AIFINA_SHA,
-        "adapter_digest": sha256(adapter.read_bytes()), "smoke_seconds": elapsed,
+        **identity, "source_sha": source_sha, "aifina_sha": AIFINA_SHA,
+        "adapter_digest": external_inputs[adapter], "smoke_seconds": elapsed,
         "smoke_pass": elapsed < SMOKE_SECONDS,
         "runtimes": {
             client: subprocess.check_output([commands[client][0], "--version"], text=True,
@@ -249,10 +305,17 @@ def main():
             for client in ("php", "dart")
         },
         "source_inputs": {path: sha256(pinned(donor, source_sha, path)) for path in inputs},
-        "ct_report_digest": sha256(args.ct_report.read_bytes()),
+        "ct_report_digest": external_inputs[args.ct_report],
         "open_upstream_gates": open_gates, "rows": rows,
     }
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if source_identity(ROOT, args.working_tree, canonicalize) != identity:
+        raise ValueError("source checkout changed during qualification; rerun on stable inputs")
+    verify_input_digests(external_inputs)
+    document = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+    if output:
+        output.write_text(document)
+    else:
+        print(document, end="")
     return 0 if report["smoke_pass"] and all(item["status"] == "pass" for item in rows) else 1
 
 

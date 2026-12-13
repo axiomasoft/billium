@@ -25,6 +25,16 @@ use serde_json::{Value, json};
 
 #[path = "../../billium-store-pg/tests/support/active_session.rs"]
 mod active_session;
+#[path = "host_spi/callbacks.rs"]
+mod callbacks;
+#[path = "host_spi/collection.rs"]
+mod collection;
+#[path = "host_spi/delivery.rs"]
+mod document_delivery;
+#[path = "host_spi/revisions.rs"]
+mod document_revisions;
+#[path = "host_spi/storage.rs"]
+mod document_storage;
 mod http_server;
 #[path = "../../billium-store-pg/tests/support/mod.rs"]
 mod support;
@@ -41,7 +51,7 @@ struct Provider {
 fn merchant(revision: &str) -> Value {
     json!({
         "accountRef": format!("account-{revision}"), "revisionRef":revision,
-        "route":{"executorRef":"host","routingEpoch":"1"},
+        "route":{"executorRef":"remote-billium","routingEpoch":"1"},
         "credentialRevisionRef": format!("credential-{revision}"),
         "credentialRef":format!("secret://fixture/{revision}"), "driverRef":revision,
         "qualificationEvidenceRef":"qualification-1",
@@ -72,38 +82,47 @@ async fn partner(
     }
     provider.calls.lock().unwrap().push(frame.clone());
     let binding = frame["binding"].as_str().unwrap();
-    let result = match frame["operation"].as_str().unwrap() {
-        "payment.admit" => json!({
-            "leaseRef":"lease-1", "ownerSessionRef":frame["input"]["ownerSessionRef"],
-            "authorityEpoch":frame["input"]["authorityEpoch"], "expiresAt":"2099-12-01T00:00:00Z",
-            "merchant":merchant(frame["input"]["intent"]["merchantRevisionRef"].as_str().unwrap()),
-        }),
-        "payment.perform" if binding == "v1" => {
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        }
-        "payment.perform" | "payment.find" => json!("confirmed"),
-        "document.render"
-            if binding == "v1"
-                && provider
-                    .calls
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .filter(|call| {
-                        call["operation"] == "document.render" && call["binding"] == "v1"
-                    })
-                    .count()
-                    == 1 =>
-        {
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        }
-        "document.render" => {
-            assert_eq!(frame["input"]["document"]["legalNumber"], "INV-2026-000001");
-            assert_eq!(frame["input"]["request"]["renderer"]["version"], binding);
-            json!({"contentType":"text/plain","bytes": if binding == "v1" { "djE" } else { "djI" }})
-        }
-        "document.store" => Value::Null,
-        operation => panic!("unexpected SPI call {operation}"),
+    let result = match document_storage::reply(&provider, &frame) {
+        Some(Ok(result)) => result,
+        Some(Err(status)) => return status.into_response(),
+        None => match frame["operation"].as_str().unwrap() {
+            "payment.admit" => json!({
+                "leaseRef":"lease-1", "ownerSessionRef":frame["input"]["ownerSessionRef"],
+                "authorityEpoch":frame["input"]["authorityEpoch"], "expiresAt":"2099-12-01T00:00:00Z",
+                "merchant":merchant(frame["input"]["intent"]["merchantRevisionRef"].as_str().unwrap()),
+            }),
+            "payment.perform" if binding == "v1" => {
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+            "payment.perform" | "payment.find" => json!("confirmed"),
+            "payment.verifyCallback" => callbacks::verified(&frame),
+            "collection.authority" => {
+                json!({"key":frame["input"],"fence":{"sourceRevision":"1","cancellationGeneration":"0"},"active":true})
+            }
+            "collection.notify" => Value::Null,
+            "document.render"
+                if binding == "v1"
+                    && provider
+                        .calls
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .filter(|call| {
+                            call["operation"] == "document.render" && call["binding"] == "v1"
+                        })
+                        .count()
+                        == 1 =>
+            {
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+            "document.render" => {
+                assert_eq!(frame["input"]["document"]["legalNumber"], "INV-2026-000001");
+                assert_eq!(frame["input"]["request"]["renderer"]["version"], binding);
+                json!({"contentType":"text/plain","bytes": if binding == "v1" { "djE" } else { "djI" }})
+            }
+            "document.store" => Value::Null,
+            operation => panic!("unexpected SPI call {operation}"),
+        },
     };
     let reply =
         json!({"schema":"billium.host.spi.result.v1","nonce":frame["nonce"],"result":result});
@@ -136,6 +155,7 @@ impl Client {
             "render" => "documents.host.render.v1",
             "legal-document" => "documents.legal.command.v1",
             "receivable" => "ledger.receivable.command.v1",
+            "collection" => "collection.host.command.v1",
             _ => panic!("unknown command lane"),
         };
         let request = json!({
@@ -170,7 +190,7 @@ impl Client {
 
     async fn accept(&self, lane: &str, key: &str, operation: &str, input: Value) -> Value {
         let (status, reply) = self.command(lane, key, operation, input).await;
-        assert_eq!(status, 200, "{reply}");
+        assert_eq!(status, 200, "{lane}/{operation} key={key}: {reply}");
         reply["result"].clone()
     }
 }
@@ -237,7 +257,8 @@ async fn rotation_keeps_the_frozen_payment_and_renderer_bindings() -> Result<(),
     sqlx::query(
         "INSERT INTO billium_module_state (id,tenant_id,installation_ref,module_id,state,config_revision,schema_version,generation)
          VALUES ('mod_01J00000000000000000000002',current_setting('billium.tenant_id'),current_setting('billium.installation_ref'),'execution','accepting',1,1,1),
-                ('mod_01J00000000000000000000003',current_setting('billium.tenant_id'),current_setting('billium.installation_ref'),'documents','accepting',1,1,1)",
+                ('mod_01J00000000000000000000003',current_setting('billium.tenant_id'),current_setting('billium.installation_ref'),'documents','accepting',1,1,1),
+                ('mod_01J00000000000000000000004',current_setting('billium.tenant_id'),current_setting('billium.installation_ref'),'collection','accepting',1,1,1)",
     ).execute(setup.conn()).await?;
     setup.commit().await?;
 
@@ -270,11 +291,16 @@ async fn rotation_keeps_the_frozen_payment_and_renderer_bindings() -> Result<(),
         "certificate":"certificate:1","expires_at":"2099-12-01T00:00:00Z",
         "host_operations":{"receivables":true,"documents":true},
         "host_spi":{
+            "collection":{"namespace":"checkout","manage":true,"guard":endpoint,"notifications":endpoint},
             "payment":{"namespace":"checkout","manage":true,"active":"v1","writer":endpoint,"drivers":{"v1":driver,"v2":driver}},
             "rendering":{"active":"v1","storage":endpoint,"delivery_channel":"render-delivery",
                 "renderers":{"v1":{"revision":version("pdf","v1"),"endpoint":endpoint},"v2":{"revision":version("pdf","v2"),"endpoint":endpoint}}},
         },
     });
+    if cfg!(feature = "remote") {
+        config["profile"] = json!("remote-billium");
+        config["outgoing_payments"] = json!(true);
+    }
     let (server, origin) = http_server::start(pg, &config, &server_key)?;
     let mut client = Client {
         http: reqwest::Client::builder()
@@ -284,6 +310,7 @@ async fn rotation_keeps_the_frozen_payment_and_renderer_bindings() -> Result<(),
         signer: Ed25519Signer::new("client".into(), client_key),
         verifier: endpoint_verifier("server", &server_key),
     };
+    collection::ready(&client).await?;
     let money = json!({"minor":"1000","currency":"RUB"});
     client
         .accept(
@@ -323,6 +350,8 @@ async fn rotation_keeps_the_frozen_payment_and_renderer_bindings() -> Result<(),
         "public_key":hex::encode(successor_key.verifying_key().as_bytes())});
     *provider.signer.lock().unwrap() = Ed25519Signer::new("successor".into(), successor_key);
     config["host_spi"]["payment"]["writer"] = successor_endpoint.clone();
+    config["host_spi"]["collection"]["guard"] = successor_endpoint.clone();
+    config["host_spi"]["collection"]["notifications"] = successor_endpoint.clone();
     config["host_spi"]["rendering"]["storage"] = successor_endpoint.clone();
     for version in ["v1", "v2"] {
         config["host_spi"]["payment"]["drivers"][version]["endpoint"] = successor_endpoint.clone();
@@ -397,6 +426,12 @@ async fn rotation_keeps_the_frozen_payment_and_renderer_bindings() -> Result<(),
     assert_eq!(previous["blob"]["byteSize"], "2");
     assert_eq!(current["blob"]["byteSize"], "2");
     assert_ne!(previous["renderRequestRef"], current["renderRequestRef"]);
+    document_delivery::verify(&client, &current).await;
+    document_storage::verify(&client, &provider).await;
+    document_revisions::verify(&client).await;
+    collection::exercise(&client, &provider).await?;
+    callbacks::complete(&client).await;
+    callbacks::permission(pg, &config, &server_key, &mut client).await?;
 
     let calls = provider.calls.lock().unwrap();
     let effects: Vec<_> = calls
@@ -416,6 +451,7 @@ async fn rotation_keeps_the_frozen_payment_and_renderer_bindings() -> Result<(),
         [
             (&json!("payment.perform"), &json!("v1")),
             (&json!("payment.find"), &json!("v1")),
+            (&json!("payment.perform"), &json!("v2")),
             (&json!("payment.perform"), &json!("v2"))
         ]
     );
@@ -424,7 +460,10 @@ async fn rotation_keeps_the_frozen_payment_and_renderer_bindings() -> Result<(),
     assert_eq!(effects[0]["input"]["operation"]["money"]["minor"], "100");
     let renderers: Vec<_> = calls
         .iter()
-        .filter(|call| call["operation"] == "document.render")
+        .filter(|call| {
+            call["operation"] == "document.render"
+                && call["input"]["request"]["template"]["name"] != "cleanup-fixture"
+        })
         .map(|call| &call["binding"])
         .collect();
     assert_eq!(renderers, [&json!("v1"), &json!("v1"), &json!("v2")]);

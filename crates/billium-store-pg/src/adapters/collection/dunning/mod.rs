@@ -1,4 +1,6 @@
+pub(super) mod charge;
 mod commands;
+mod signals;
 mod work;
 
 use std::sync::Arc;
@@ -21,6 +23,7 @@ use crate::adapters::query::problem;
 pub struct PgDunning {
     store: PgStore,
     notifications: Arc<dyn CollectionNotificationPort<FinancialContext>>,
+    guard: Option<Arc<super::Host>>,
 }
 
 impl PgDunning {
@@ -32,7 +35,14 @@ impl PgDunning {
         Self {
             store,
             notifications,
+            guard: None,
         }
+    }
+
+    /// Install the host authority used by saved-method charge admission.
+    pub fn with_collection_guard(mut self, guard: Arc<super::Host>) -> Self {
+        self.guard = Some(guard);
+        self
     }
 
     async fn mutate<C: Mutation + serde::de::DeserializeOwned>(
@@ -66,6 +76,23 @@ impl CommandBus<ExecutionCommand<DunningAction>> for PgDunning {
             if !ctx.manage {
                 return Err(ProblemCode::AuthDenied.into());
             }
+            if let DunningAction::AuthorizeCharge(input) = &command.input {
+                let mut tx = self
+                    .store
+                    .begin_read(&ctx.financial.scope)
+                    .await
+                    .map_err(problem)?;
+                let case = read_case(&mut tx, &ctx.namespace, &input.case_ref, false)
+                    .await?
+                    .ok_or(ProblemCode::ReferenceUnknown)?;
+                tx.commit().await.map_err(problem)?;
+                let target = case
+                    .collection
+                    .as_ref()
+                    .ok_or(ProblemCode::OperationFinancialHold)?;
+                let host = super::host_authority(self.guard.as_deref(), ctx, &target.key).await;
+                return dispatch_mutation(&self.store, ctx, key, command, host).await;
+            }
             self.mutate(ctx, key, command).await
         })
     }
@@ -97,8 +124,9 @@ impl SemanticQuery<ReadDunningCase> for PgDunning {
                 Some(number) => read_step(&mut tx, &ctx.namespace, &case.case_ref, number).await?,
                 None => None,
             };
+            let charge = charge::active_charge(&mut tx, &ctx.namespace, &case.case_ref).await?;
             tx.commit().await.map_err(problem)?;
-            Ok(Some(DunningCaseView { case, step }))
+            Ok(Some(DunningCaseView { case, step, charge }))
         })
     }
 }

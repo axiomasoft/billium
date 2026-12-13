@@ -1,3 +1,6 @@
+mod collection;
+#[cfg(test)]
+mod collection_tests;
 mod commercial;
 mod spi;
 pub use spi::HostSpi;

@@ -20,8 +20,12 @@ impl DocumentMutation for DocumentProfile {
     ) -> Result<AppliedCommand, ProblemCode> {
         if self.profile_ref.prefix() != "dpr"
             || self.supported_types.is_empty()
-            || self.supported_types.len() > 2
-            || matches!(self.supported_types.as_slice(), [left, right] if left == right)
+            || self.supported_types.len() > 5
+            || self
+                .supported_types
+                .iter()
+                .enumerate()
+                .any(|(index, kind)| self.supported_types[..index].contains(kind))
         {
             return Err(ProblemCode::ValidationInvalid);
         }

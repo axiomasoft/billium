@@ -1,6 +1,7 @@
 mod fiscal;
 pub use fiscal::PgFiscal;
 mod callback;
+mod hold;
 mod original_replay;
 mod provider;
 mod reconciliation;
@@ -310,8 +311,8 @@ impl FinancialOperation<TenantTx> for Reserve<'_> {
         intent.validate()?;
         let namespace = &self.ctx.namespace;
         // All writers for the same namespace serialize here, including revision rotation.
-        let (revision, currency, available): (String, String, i64) = sqlx::query_as(
-            "SELECT revision_ref,currency,ceiling_minor-held_minor FROM billium_execution_capacity
+        let (revision, currency, available, held): (String, String, i64, bool) = sqlx::query_as(
+            "SELECT revision_ref,currency,ceiling_minor-held_minor,financial_hold FROM billium_execution_capacity
              WHERE namespace=$1 FOR UPDATE",
         )
         .bind(namespace)
@@ -333,6 +334,9 @@ impl FinancialOperation<TenantTx> for Reserve<'_> {
                 self.at,
                 false,
             )?);
+        }
+        if held {
+            return Err(ProblemCode::RecoveryRequired.into());
         }
         let lease = self.lease.as_ref().map_err(|p| *p)?;
         let session = self

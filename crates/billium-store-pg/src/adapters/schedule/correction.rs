@@ -3,7 +3,7 @@ use billium_ledger::RecordObligation;
 use billium_platform::{
     AppliedCommand, FinancialCommand, JsonObject, OperationClass, OutboxEvent, valid_reference,
 };
-use billium_rating::{RatingRun, rerate_usage};
+use billium_rating::{RatingRun, rerate_usage_with_tax};
 use billium_schedule::{CorrectOccurrenceUsage, CorrectionOutcome, OccurrenceCorrection};
 use sha2::{Digest, Sha256};
 
@@ -37,10 +37,12 @@ pub(super) async fn apply(
         .ok_or(ProblemCode::ReferenceUnknown)?;
     let duplicate: Option<(String, String)> = sqlx::query_as(
         "SELECT input_digest,body FROM billium_schedule_usage_correction
-         WHERE occurrence_ref=$1 AND snapshot_ref=$2",
+         WHERE occurrence_ref=$1 AND snapshot_ref=$2
+           AND body::jsonb->>'predecessorBasisRef'=$3",
     )
     .bind(&input.occurrence_ref)
     .bind(input.usage.snapshot_ref.as_str())
+    .bind(input.expected_basis_ref.as_str())
     .fetch_optional(tx.conn())
     .await
     .map_err(unavailable)?;
@@ -69,9 +71,25 @@ pub(super) async fn apply(
     let previous = load_run(tx, predecessor)
         .await?
         .ok_or(ProblemCode::LookupUnavailable)?;
+    super::super::pricing::tax_policy::check(
+        tx,
+        scope,
+        input.tax.as_ref(),
+        input.tax_policy.as_ref(),
+    )
+    .await?;
+    if let Some(tax) = &input.tax
+        && previous.basis.components.iter().any(|component| {
+            component.input.tax.jurisdiction != tax.jurisdiction
+                || component.input.tax.tax_code != tax.tax_code
+        })
+    {
+        return Err(ProblemCode::ValidationInvalid);
+    }
     let slot_component = sponsored_slot::validate_correction(tx, &original, &input.usage).await?;
     let usage = correction_usage(tx, scope, &previous, &input.usage).await?;
-    let (corrected, delta) = rerate_usage(&previous, with_prefix(cmd.id(), "rat")?, usage)?;
+    let (corrected, delta) =
+        rerate_usage_with_tax(&previous, with_prefix(cmd.id(), "rat")?, usage, input.tax)?;
 
     let next = head
         .as_ref()
@@ -83,6 +101,7 @@ pub(super) async fn apply(
         Sha256::digest(format!("{}#{next}", input.occurrence_ref))
     );
     let mut booking = OccurrenceCorrection {
+        tax_policy: input.tax_policy,
         correction_ref: format!("corr_{}", &hash[..48]),
         occurrence_ref: input.occurrence_ref,
         correction_revision: DecimalId::new(next).map_err(|_| ProblemCode::ValidationInvalid)?,
@@ -132,10 +151,7 @@ pub(super) async fn apply(
         } else {
             let mode = input.credit_mode.ok_or(ProblemCode::ValidationInvalid)?;
             let account = &corrected.basis.occurrence.billing_account_ref;
-            let (credit_note_ref, effect) =
-                credit_usage(tx, cmd, &booking, account, mode, at).await?;
-            events = effect.events;
-            booking.outcome = CorrectionOutcome::CreditNote { credit_note_ref };
+            (booking.outcome, events) = credit_usage(tx, cmd, &booking, account, mode, at).await?;
         }
     }
 
@@ -149,9 +165,11 @@ pub(super) async fn apply(
     )
     .await?;
     let mut result = applied(&booking, events)?;
+    let event_part =
+        i32::try_from(result.events.len().max(1)).map_err(|_| ProblemCode::ValidationInvalid)?;
     result
         .events
-        .push(event(cmd, at, 1, APPLIED, result.body.clone())?);
+        .push(event(cmd, at, event_part, APPLIED, result.body.clone())?);
     Ok(result)
 }
 

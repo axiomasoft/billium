@@ -359,7 +359,10 @@ pub fn router_with_host_spi(
     spi: super::HostSpi,
 ) -> Result<Router, ProblemCode> {
     let bound = |name: &str| bindings.0.contains_key(name);
-    if profile == HttpProfile::RemoteBillium && !bound("billium.server.execution.execute") {
+    if profile == HttpProfile::RemoteBillium
+        && !bound("billium.server.execution.execute")
+        && spi.execution.is_none()
+    {
         return Err(ProblemCode::ModuleUnavailable);
     }
     Ok(assemble(host, profile, bindings, operations, spi))

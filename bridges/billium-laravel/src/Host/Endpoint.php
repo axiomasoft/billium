@@ -61,7 +61,7 @@ final readonly class Endpoint
         $now = new DateTimeImmutable();
         if ($deadline === false || $deadline <= $now || $deadline > $now->modify('+35 seconds')
             || $request->headers->all('Idempotency-Key') !== ($idempotencyKey === null ? [] : [$idempotencyKey])
-            || (in_array($operation, ['payment.perform', 'payment.find', 'document.store'], true) && $idempotencyKey === null)) {
+            || (in_array($operation, ['payment.perform', 'payment.find', 'document.store', 'document.deleteOrphan', 'collection.notify'], true) && $idempotencyKey === null)) {
             return new Response('', 403);
         }
 

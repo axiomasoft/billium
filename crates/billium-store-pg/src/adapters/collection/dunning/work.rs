@@ -1,7 +1,7 @@
 use billium_collection::{
     CollectionNotification, DunningSignal, DunningStatus, RunDunningStep, add_seconds,
 };
-use billium_core::{PrefixedUlid, ProblemCode, UtcTimestamp};
+use billium_core::{PrefixedUlid, ProblemCode};
 use billium_execution::ExecutionCommand;
 use billium_platform::{
     AppliedCommand, CommandReceipt, FinancialCommand, JsonObject, OperationClass, ReceiptResult,
@@ -28,7 +28,6 @@ const LEASE_SECONDS: u32 = 30;
 #[derive(Serialize, Deserialize)]
 struct Claim {
     case_ref: PrefixedUlid,
-    at: UtcTimestamp,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -68,7 +67,6 @@ impl CommandBus<RunDunningStep> for PgDunning {
                         at: run.at,
                         input: Claim {
                             case_ref: run.case_ref,
-                            at: run.at,
                         },
                     },
                 )
@@ -124,10 +122,10 @@ impl Mutation for Claim {
         let now = transaction_time(tx).await?;
         let policy = policy(tx, namespace, &case.policy_version_ref).await?;
         if case.status != DunningStatus::Open
-            || self.at.inner() > now.inner()
+            || op.at.inner() > now.inner()
             || case
                 .next_attempt_at
-                .is_none_or(|due| due.inner() > self.at.inner())
+                .is_none_or(|due| due.inner() > op.at.inner())
             || now.inner() > policy.deadline(case.eligible_at)?.inner()
         {
             return Err(ProblemCode::OperationFinancialHold);
@@ -160,13 +158,22 @@ impl Mutation for Claim {
             let definition = policy
                 .step(case.step_no)
                 .ok_or(ProblemCode::LookupUnavailable)?;
+            let billium_collection::DunningPolicyStep::Notification {
+                template_ref,
+                template_revision,
+                channel,
+                ..
+            } = definition
+            else {
+                return Err(ProblemCode::CapabilityUnsupported);
+            };
             let message = CollectionNotification {
                 message_id: with_prefix(cmd.id(), "ntf")?,
                 case_ref: case.case_ref,
                 step_no: case.step_no,
-                template_ref: definition.template_ref.clone(),
-                template_revision: definition.template_revision.clone(),
-                channel: definition.channel,
+                template_ref: template_ref.clone(),
+                template_revision: template_revision.clone(),
+                channel: *channel,
                 recipient_ref: debt.recipient,
                 outstanding: debt.balance,
             };

@@ -41,7 +41,7 @@ pub trait PaymentDriver<Scope>: Send + Sync {
 /// Host SPI for the original merchant's authenticated callback format.
 pub trait CallbackVerifier<Scope>: Send + Sync {
     /// Resolve the archive within this scope, check its byte digest, verify the
-    /// original provider signature and return only a successful immediate charge.
+    /// original provider signature and return a successful operation with authenticated totals.
     /// Archive access and verification run outside the reducer transaction.
     fn verify_charge<'a>(
         &'a self,

@@ -27,6 +27,12 @@ impl RenderVersion {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RequestRender {
+    /// Host-local assets; remote URLs and traversal are forbidden.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asset_refs: Vec<String>,
+    /// Retain an unattached artifact until this instant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retention_pinned_until: Option<UtcTimestamp>,
     /// Issued legal document.
     pub legal_document_ref: PrefixedUlid,
     /// Versioned template.
@@ -53,6 +59,10 @@ impl RequestRender {
 
 /// A verified binary render kept out of the command wire.
 pub struct RenderedArtifact {
+    /// Host diagnostics, always redacted before persistence.
+    pub diagnostics: billium_platform::JsonObject,
+    /// Assets actually used by the renderer, validated independently of input.
+    pub asset_refs: Vec<String>,
     /// Media type of the bytes.
     pub content_type: String,
     /// Bytes returned by the renderer.
@@ -141,6 +151,8 @@ mod tests {
             ("application/pdf\r\nX-Header: injected", vec![1]),
         ] {
             let artifact = RenderedArtifact {
+                diagnostics: billium_platform::JsonObject::parse(b"{}")?,
+                asset_refs: vec![],
                 content_type: content_type.into(),
                 bytes,
             };

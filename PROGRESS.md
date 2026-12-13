@@ -2,6 +2,8 @@
 
 Контрактный снимок проверен отдельно (`python3 tools/bin/check-contract-reference.py`). Статус карточки меняется после приёмки. В поле прохода указывают `[PASS-1: CORE]` или `[PASS-2: HARDENED]`.
 
+Локальный hardening и независимые проверки описаны в [handoff](docs/release/local-hardening.md). Они не подменяют формальную приёмку на чистом SHA кандидата и не меняют автоматически badges ниже.
+
 | Единица работы | Карточка | Профиль | Статус | Проход | Candidate / evidence |
 |---|---|---|---|---|---|
 | P0.1 | [P0.1 Workspace и первый проверяемый пакет](plan/phases/phase-00-foundation/P0.1-workspace-gate.md) | M1-Core | [DONE] | [PASS-1: CORE] | `09c975140dd1` |

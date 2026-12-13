@@ -63,6 +63,32 @@ final class HostSpiTest extends TestCase
         self::assertSame('confirmed', $document->string('result'));
         self::assertSame([['payment.find', 'att_01J00000000000000000000001', 'att_01J00000000000000000000001']], $selected->calls);
 
+        foreach (['document.deleteOrphan', 'collection.notify'] as $operation) {
+            $config->set('billium.spi.bindings', ['v1' => [$operation => 'payments-v1']]);
+            foreach ([null, 'effect-key'] as $key) {
+                $effectBody = (new JCS)->canonicalizeValue([
+                    'schema' => 'billium.host.spi.request.v1', 'nonce' => str_repeat('b', 32),
+                    'expiresAt' => (new DateTimeImmutable('+15 seconds', new DateTimeZone('UTC')))->format('Y-m-d\TH:i:s.u\Z'),
+                    'scope' => $scope, 'namespace' => 'checkout', 'operation' => $operation, 'binding' => 'v1',
+                    'idempotencyKey' => $key, 'input' => ['attemptRef' => 'effect-ref'],
+                ]);
+                $effectRequest = Request::create('/billium/host-spi/v1', 'POST', server: [
+                    'CONTENT_TYPE' => 'application/json', 'HTTP_X_AXIOMA_WIRE_SIGNATURE' => $rust->sign($effectBody),
+                ], content: $effectBody);
+                if ($key !== null) {
+                    $effectRequest->headers->set('Idempotency-Key', $key);
+                }
+                self::assertSame($key === null ? 403 : 200, $endpoint($effectRequest)->getStatusCode());
+                if ($key !== null) {
+                    self::assertSame([$operation, 'effect-ref', $key], $selected->calls[array_key_last($selected->calls)]);
+                    $effectRequest->headers->set('Idempotency-Key', 'different-key');
+                    self::assertSame(403, $endpoint($effectRequest)->getStatusCode());
+                }
+            }
+        }
+        self::assertCount(3, $selected->calls);
+        $config->set('billium.spi.bindings', ['v1' => ['payment.find' => 'payments-v1']]);
+
         $nextSeed = str_repeat('24', SODIUM_CRYPTO_SIGN_SEEDBYTES);
         $config->set('billium.spi.rust_kid', 'successor');
         $config->set('billium.spi.rust_public_key', self::publicKey($nextSeed));
@@ -76,7 +102,7 @@ final class HostSpiTest extends TestCase
         $config->set('billium.spi.tenant_ref', 'tenant');
         $config->set('billium.spi.bindings', []);
         self::assertSame(404, $endpoint($request)->getStatusCode());
-        self::assertCount(2, $selected->calls);
+        self::assertCount(4, $selected->calls);
     }
 
     private static function publicKey(string $seed): string

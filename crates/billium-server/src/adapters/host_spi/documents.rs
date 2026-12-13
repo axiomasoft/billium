@@ -85,8 +85,18 @@ impl RenderConfig {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Artifact {
+    #[serde(default)]
+    asset_refs: Vec<String>,
+    #[serde(default)]
+    diagnostics: Option<JsonObject>,
     content_type: String,
     bytes: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeletedBlob {
+    deleted: bool,
 }
 
 impl DocumentRenderer for Documents {
@@ -130,6 +140,8 @@ impl DocumentRenderer for Documents {
                 )
                 .await?;
             Ok(RenderedArtifact {
+                asset_refs: artifact.asset_refs,
+                diagnostics: artifact.diagnostics.unwrap_or(JsonObject::parse(b"{}")?),
                 content_type: artifact.content_type,
                 bytes: URL_SAFE_NO_PAD
                     .decode(artifact.bytes)
@@ -140,6 +152,30 @@ impl DocumentRenderer for Documents {
 }
 
 impl DocumentStorage for Documents {
+    fn delete_orphan<'a>(
+        &'a self,
+        scope: DocumentScope<'a>,
+        blob: &'a StoredBlob,
+    ) -> PortFuture<'a, bool> {
+        Box::pin(async move {
+            let result: DeletedBlob = self
+                .transport
+                .invoke(
+                    &self.storage,
+                    Call {
+                        operation: "document.deleteOrphan",
+                        scope: scope.into(),
+                        binding: "storage",
+                        namespace: None,
+                        idempotency_key: Some(blob.blob_ref.as_str()),
+                    },
+                    serde_json::json!({"blob": blob}),
+                )
+                .await?;
+            Ok(result.deleted)
+        })
+    }
+
     fn store<'a>(
         &'a self,
         scope: DocumentScope<'a>,

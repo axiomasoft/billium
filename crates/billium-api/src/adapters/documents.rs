@@ -18,6 +18,7 @@ use super::{LedgerHost, Outcome, request_id};
     deny_unknown_fields
 )]
 enum Command {
+    CleanupDocumentBlob(billium_documents::CleanupDocumentBlob),
     RequestRender(RequestRender),
     RecordDeliveryAttempt(RecordDocumentDeliveryAttempt),
 }
@@ -38,6 +39,12 @@ pub(super) async fn dispatch(
     let id = request_id(now, "cmd")?;
     let context = &host.context.financial;
     let (schema, result) = match command {
+        Command::CleanupDocumentBlob(input) => {
+            let result = docs
+                .dispatch(context, key, DocumentCommand { id, at, input })
+                .await?;
+            ("documents.storage.cleanup.v1", json!(result))
+        }
         Command::RequestRender(input) => {
             let ready = docs
                 .dispatch(
@@ -160,6 +167,10 @@ fn timestamp(now: jiff::Timestamp) -> Result<UtcTimestamp, ProblemCode> {
     deny_unknown_fields
 )]
 enum LegalCommand {
+    IssuePositiveCorrection(billium_documents::IssuePositiveDocumentCorrection),
+    VoidAndReissue(billium_documents::VoidAndReissueLegalDocument),
+    IssueClosingDocument(billium_documents::IssueClosingDocument),
+    RecordDeliveryTransition(billium_documents::DocumentDeliveryTransition),
     RegisterProfile(billium_documents::DocumentProfile),
     CreateSeries(billium_documents::DocumentSeries),
     ApproveFinalization(Box<billium_documents::DocumentFinalization>),
@@ -175,7 +186,9 @@ enum LegalCommand {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
+#[expect(clippy::enum_variant_names, reason = "published query operation names")]
 enum LegalQuery {
+    ReadDeliveryHistory(billium_documents::ReadDocumentDeliveryHistory),
     ReadLegalDocument(billium_core::PrefixedUlid),
     ReadNumberJournal {
         series_ref: billium_core::PrefixedUlid,
@@ -207,6 +220,10 @@ pub(super) async fn legal_command(host: &LedgerHost, body: Value) -> Outcome {
         };
     }
     let result = match command {
+        LegalCommand::IssuePositiveCorrection(input) => dispatch!(input),
+        LegalCommand::VoidAndReissue(input) => dispatch!(input),
+        LegalCommand::IssueClosingDocument(input) => dispatch!(input),
+        LegalCommand::RecordDeliveryTransition(input) => dispatch!(input),
         LegalCommand::RegisterProfile(input) => dispatch!(input),
         LegalCommand::CreateSeries(input) => dispatch!(input),
         LegalCommand::ApproveFinalization(input) => dispatch!(*input),
@@ -223,6 +240,9 @@ pub(super) async fn legal_query(host: &LedgerHost, mut body: Value) -> Outcome {
     let scope = &host.context.financial.scope;
     let schema = "documents.legal.result.v1";
     match decode(body["query"].take())? {
+        LegalQuery::ReadDeliveryHistory(query) => {
+            response(host, schema, service.execute(scope, query).await?)
+        }
         LegalQuery::ReadLegalDocument(id) => response(
             host,
             schema,

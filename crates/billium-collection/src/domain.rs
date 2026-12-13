@@ -1,5 +1,9 @@
 mod dunning;
 pub use dunning::*;
+mod charge;
+pub use charge::*;
+#[cfg(test)]
+mod charge_tests;
 
 use billium_core::{
     CurrencyCode, DecimalId, Money, PrefixedUlid, ProblemCode, UtcTimestamp, decimal_i64,

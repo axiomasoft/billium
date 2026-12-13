@@ -30,9 +30,17 @@ impl DocumentMutation for RequestRender {
         at: UtcTimestamp,
     ) -> Result<AppliedCommand, ProblemCode> {
         self.validate()?;
-        load_document(tx, &self.legal_document_ref)
+        sqlx::query("SELECT id FROM billium_document_legal WHERE id=$1 FOR UPDATE")
+            .bind(self.legal_document_ref.as_str())
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(unavailable)?;
+        let document = load_document(tx, &self.legal_document_ref)
             .await?
             .ok_or(ProblemCode::ReferenceUnknown)?;
+        if document.status != billium_documents::LegalDocumentStatus::Issued {
+            return Err(ProblemCode::InvoiceFrozen);
+        }
         let id = with_prefix(command.id(), "rnd")?;
         let inserted = sqlx::query(
             "INSERT INTO billium_document_render_request
@@ -64,6 +72,22 @@ impl DocumentMutation for RequestRender {
             render_request_ref: parse_id("rnd", &reference)?,
             render_key_digest: command.digest().into(),
         };
+        if inserted {
+            sqlx::query(
+                "UPDATE billium_document_storage s SET status='orphaned'
+                FROM billium_document_render_request older
+                WHERE s.request_id=older.id AND older.document_id=$1
+                AND older.template_id=$2 AND older.locale=$3 AND older.id<>$4
+                AND s.status IN ('uploaded','uploading')",
+            )
+            .bind(self.legal_document_ref.as_str())
+            .bind(&self.template.name)
+            .bind(&self.locale)
+            .bind(receipt.render_request_ref.as_str())
+            .execute(tx.conn())
+            .await
+            .map_err(unavailable)?;
+        }
         let result = accepted("documents.render.requested", &receipt)?;
         if inserted {
             return publish(result, command, at, Self::KIND);
@@ -120,6 +144,55 @@ impl DocumentMutation for AttachRender {
         if self.blob.blob_ref != with_prefix(&self.request, "blb")? {
             return Err(ProblemCode::ValidationInvalid);
         }
+        let document: String = sqlx::query_scalar(
+            "SELECT d.id FROM billium_document_legal d JOIN billium_document_render_request r
+             ON r.document_id=d.id WHERE r.id=$1 FOR UPDATE OF d",
+        )
+        .bind(self.request.as_str())
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(unavailable)?
+        .ok_or(ProblemCode::ReferenceUnknown)?;
+        if load_document(tx, &parse_id("doc", &document)?)
+            .await?
+            .ok_or(ProblemCode::ReferenceUnknown)?
+            .status
+            != billium_documents::LegalDocumentStatus::Issued
+        {
+            return Err(ProblemCode::InvoiceFrozen);
+        }
+        let status: String = sqlx::query_scalar(
+            "SELECT status FROM billium_document_storage WHERE id=$1 FOR UPDATE",
+        )
+        .bind(self.blob.blob_ref.as_str())
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(unavailable)?
+        .ok_or(ProblemCode::ReferenceUnknown)?;
+        if matches!(status.as_str(), "deleting" | "deleted" | "uploading") {
+            return Err(ProblemCode::RecoveryRequired);
+        }
+        if !super::storage::current_request(tx, &self.request).await? {
+            let input = load_input(tx, &self.request).await?;
+            let latest = select_ready(
+                tx,
+                &RenderSelector {
+                    document_ref: input.request.legal_document_ref,
+                    template_id: input.request.template.name,
+                    locale: input.request.locale,
+                    ttl_seconds: None,
+                    render_request_ref: None,
+                },
+            )
+            .await?
+            .ok_or(ProblemCode::RecoveryRequired)?;
+            return accepted("documents.render.stale_ignored", &latest);
+        }
+        sqlx::query("UPDATE billium_document_storage SET status='attached' WHERE id=$1")
+            .bind(self.blob.blob_ref.as_str())
+            .execute(tx.conn())
+            .await
+            .map_err(unavailable)?;
         let inserted = sqlx::query(
             "INSERT INTO billium_document_render_blob
              (id,request_id,output_digest,content_type,byte_size,attached_at)
@@ -252,7 +325,7 @@ pub(super) async fn select_ready(
         "SELECT r.id,r.render_key_digest,r.document_id,b.id,b.output_digest,b.content_type,b.byte_size
          FROM billium_document_render_request r JOIN billium_document_render_blob b ON b.request_id=r.id
          WHERE r.document_id=$1 AND r.template_id=$2 AND r.locale=$3 AND ($4::text IS NULL OR r.id=$4)
-         ORDER BY r.requested_at DESC,r.id DESC LIMIT 1",
+         ORDER BY r.request_order DESC LIMIT 1",
     )
     .bind(selector.document_ref.as_str())
     .bind(&selector.template_id)

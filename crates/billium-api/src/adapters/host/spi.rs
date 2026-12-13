@@ -4,7 +4,7 @@ use axum::{Extension, Router};
 use billium_documents::DocumentCommand;
 use billium_execution::{
     ArchivedCallback, DispatchPayment, ExecutionCommand, PaymentIntent, ProviderOperation,
-    ReduceCallback, RegisterMerchant,
+    ReduceCallback, RegisterMerchant, ResolveExecutionHold,
 };
 use billium_ports::CommandBus;
 use billium_store_pg::{
@@ -20,6 +20,12 @@ use super::{
 /// Optional SPI entry points and the namespace granted to the signed caller.
 #[derive(Default)]
 pub struct HostSpi {
+    /// Consent and dunning services with the caller's scoped authority.
+    pub collection: Option<(
+        billium_store_pg::PgCollection,
+        billium_store_pg::PgDunning,
+        ExecutionContext,
+    )>,
     /// Execution service and its authorized namespace and management privilege.
     pub execution: Option<(PgExecution, ExecutionContext)>,
     /// Document rendering, delivery and scoped reads.
@@ -31,6 +37,9 @@ impl HostSpi {
         self,
         mut router: Router<Arc<LedgerHost>>,
     ) -> Router<Arc<LedgerHost>> {
+        if let Some(collection) = self.collection {
+            router = super::collection::routes(router, collection);
+        }
         if let Some(execution) = self.execution {
             let execution = Arc::new(execution);
             router = mount(
@@ -76,6 +85,7 @@ enum PaymentCommand {
     Dispatch(ProviderOperation),
     ArchiveCallback(ArchivedCallback),
     ReduceCallback(ReduceCallback),
+    ResolveHold(ResolveExecutionHold),
 }
 
 async fn payment(
@@ -108,6 +118,7 @@ async fn payment(
         PaymentCommand::Reserve(input) => dispatch!(input),
         PaymentCommand::ArchiveCallback(input) => dispatch!(input),
         PaymentCommand::ReduceCallback(input) => dispatch!(input),
+        PaymentCommand::ResolveHold(input) => dispatch!(input),
         PaymentCommand::Dispatch(input) => {
             service
                 .dispatch(
@@ -132,6 +143,7 @@ async fn payment(
     deny_unknown_fields
 )]
 enum RenderCommand {
+    CleanupDocumentBlob(billium_documents::CleanupDocumentBlob),
     RequestRender(RenderCoordinates),
     RecordDeliveryAttempt(billium_documents::RecordDocumentDeliveryAttempt),
 }
@@ -144,6 +156,12 @@ async fn render(host: &LedgerHost, service: &PgDocumentRendering, body: Value) -
     let context = &host.context.financial;
     let (id, at) = identity()?;
     match command {
+        RenderCommand::CleanupDocumentBlob(input) => {
+            let result = service
+                .dispatch(context, &command_key, DocumentCommand { id, at, input })
+                .await?;
+            response(host, "documents.storage.cleanup.v1", result)
+        }
         RenderCommand::RequestRender(input) => {
             let ready = service
                 .dispatch(

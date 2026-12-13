@@ -173,6 +173,9 @@ pub enum CorrectionOutcome {
     CreditNote {
         /// Issued credit note reference.
         credit_note_ref: String,
+        /// Individual credit notes when the correction spans several invoices.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        parts: Vec<String>,
     },
     /// Updated source evidence with no monetary movement.
     None,
@@ -182,6 +185,9 @@ pub enum CorrectionOutcome {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OccurrenceCorrection {
+    /// Published host authority retained with a replacement tax snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tax_policy: Option<billium_rating::TaxPolicyPin>,
     /// Stable correction identity derived from the parent and revision.
     pub correction_ref: String,
     /// Parent occurrence business reference.

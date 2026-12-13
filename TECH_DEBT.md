@@ -1,43 +1,58 @@
-# Отложенные проверки Billium
+# Проверки перед выпуском Billium
 
-## [PASS-2]
+## Локальные срезы
 
-Запись содержит карточку/срез, пункт §6, проверяемое условие, ответственного и evidence закрытия.
+Реализация и доказательства собраны в [hardening handoff](docs/release/local-hardening.md).
+Здесь не подменяются локальными тестами производственная квалификация или приёмка
+на чистом SHA кандидата. Статусы карточек в `PROGRESS.md` автоматически не повышаются.
 
-## NOTE
+| Срез | Реализовано | Проверяемый путь |
+|---|---|---|
+| P3.4a | Замена налогового снимка, immutable publication/frontier с CAS, актуальный policy pin, multi-invoice credit и обе release policies | `usage_correction_smoke`, `tax_policy_frontier` |
+| P4.1 | Donor per-part tax rounding, positive correction, void/reissue, Act/UPD и сохранение истории | `document_numbering` |
+| P4.2 | Durable delivery, orphan retention/cleanup, stale/replaced render fencing, потерянный ответ, asset allow-list, redaction и grant expiry | `document_numbering`, signed `host_spi`, `laravel_documents` |
+| P5.2 | Nonterminal/partial/exceptional callback material, реальные cash effects отдельно от exposure, финансовый hold и evidence-bound resolution | `callback_states`, `callback_material`, `callback_custody` |
+| P5.3 | Durable bounded backoff, независимая correction policy, stable correction basis, exceptional provenance и immutable external confirmations | `fiscal_smoke`, `fiscal_provenance` |
+| P5.4 | Guarded saved-method charge, capped backoff с deterministic donor jitter, owner fences, advisory signals и signed SPI | `dunning_charge`, `host_spi` |
+| P6.1 | Vector 009 и реальные AiFina validator/projector tests; это не durable consumer runtime | [consumer qualification](docs/release/consumer-qualification.md) |
+| P8.3 | Capture → смена writer через production CLI → refund по исходному binding → PG restart → сверка → epoch-3 replay | `authority_cutover` |
 
-Здесь рецензент фиксирует наблюдение, затронутый сценарий и основание для следующего решения.
+Optional decline classification и запуск scheduled jobs остаются host extension points,
+как у донора. Storage adapter обязан реализовать irreversible tombstone и реальное
+истечение read grant; core не может обещать это за произвольное внешнее хранилище.
+Статус delivery `signed` — бизнес-статус получателя, не архив проверенной ЭП.
+Act/UPD здесь не означают XSD ФНС или налоговый учёт AiFina.
 
-- P3.4a product parity — PHP a3910f4 supports replacing the tax policy and crediting multiple invoices in one correction. Rust pins the original tax and issues a refusal when a single line cannot cover the full credit. The PG 19 matrix exercises both credit release modes and verifies the two invoice balances and correction history after refusal. See [commercial correction parity](conformance/commercial/corrections.md).
+## Финальная локальная проверка
 
-- [PASS-2] P4.1 PG19 and corrections — `crates/billium-store-pg/tests/document_numbering.rs:1`. Verify cumulative partial-credit tax allocation, positive correction, void/reissue, and linked act/UPD issuance against the donor.
-- [PASS-2] P4.1 §6.4 — `plan/phases/phase-04-documents/P4.1-numbering.md:69`. Independent reviewer reruns §5 at the candidate SHA and records the result.
+Все scoped review, включая callback R2, одобрены; независимый объединённый gate
+пройден на неизменном content digest. Phase GREEN: 129 Rust tests passed,
+0 failed, 0 ignored; PHPStan и PHPUnit также пройдены. Найденные локальные
+реализационные хвосты закрыты; доказательства сохранены в handoff.
+Для формальных §6 gate-пунктов P3.4a, P4.1/P4.2,
+P5.1a/b, P5.2a/b, P5.3, P5.4a/b и P6.1a требуется независимый запуск
+на одном чистом SHA кандидата. Working-tree evidence содержит content digest,
+а не выдуманный candidate SHA. Создание коммита требует отдельного разрешения владельца.
 
-- [PASS-2] P4.2 §6.3 — `crates/billium-store-pg/src/adapters/documents/render_workflow.rs:1`. Reproduce timeout after upload and webhook replay with durable delivery transitions. Verify unchanged legal number and complete delivery history.
-- [PASS-2] P4.2 PG19 — `crates/billium-store-pg/tests/document_numbering/render.rs:1`. Add restart and contention matrices around request, upload, attachment and relay. Exercise the full paired FORCE RLS matrix and signed HTTP authorization.
-- [PASS-2] P3.4a §6a.3 — `crates/billium-store-pg/src/adapters/schedule/correction.rs:23`. Сверить с PHP два повтора и возврат после смены цены, смену налоговой политики, распределение отрицательного delta по нескольким требованиям/счетам и release policies. PASS‑1 фиксирует исходный налог и проводит отрицательный delta по одной достаточной строке выпущенного счёта.
-- [PASS-2] P3.4a PG19 — `crates/billium-store-pg/tests/usage_correction_smoke.rs:98`. Воспроизвести рестарт вокруг commit, гонку разных ключей и замены head usage, устаревшие predecessor pins и изоляцию tenant/seller и владельца под FORCE RLS.
-- [PASS-2] P3.4a §6a.4 — `plan/phases/phase-03-commercial/P3.4-commercial-corrections.md:81`. Независимый ревьюер повторяет §5a на SHA кандидата и прикладывает SHA, команду и результат к карточке.
-- [PASS-2] P4.2 §6.3 — `crates/billium-store-pg/src/adapters/documents/render_workflow.rs:1`. Retain and query complete document delivery history, including signed and rejected external envelopes.
-- [PASS-2] P4.2 donor edges — `crates/billium-store-pg/src/adapters/documents/render.rs:1`. Reproduce stale revision attachment, orphan retention/pin and cleanup races, asset allow-list and diagnostics redaction, and grant expiry from DocumentRenderTest.
-- [PASS-2] P4.2 §6.4 — `plan/phases/phase-04-documents/P4.2-rendering.md:66`. Independent reviewer reruns §5 at the candidate SHA and records the result.
+## Внешние условия выпуска
 
-- [PASS-2] P5.1a §6a.4 — `plan/phases/phase-05-execution/P5.1-execution-admission.md:81`. Independent reviewer reruns §5a on the candidate SHA and records the result.
+Эти условия требуют действий владельцев соответствующих систем, а не новых
+заглушек или ослабления проверок внутри Billium.
+Идентификаторы сохранены из pinned consumer readiness report; это не нумерация
+локальных фаз Rust-плана.
 
-- [PASS-2] P5.1b §6b.4 — `plan/phases/phase-05-execution/P5.1-execution-admission.md:91`. Independent reviewer reruns §5b at the candidate SHA and records the result.
+| Gate | Владелец и условие закрытия |
+|---|---|
+| `GATE-EXT-SOURCE-EXPORT-APPROVAL` | Владелец исходной установки: разрешённый подписанный экспорт и зафиксированный scope |
+| `GATE-EXT-SOURCE-HOST-FREEZE` | Source operator: остановка writers/egress, freeze certificate, tail и retention evidence |
+| `GATE-EXT-TARGET-RECONCILE` | Migration owner: акт сверки реального source/target на одном watermark без необъяснённой дельты |
+| `GATE-EXT-AUTHORITY-ACTIVATION` | Deployment authority: подписанная retirement/activation цепочка для выбранной установки |
+| `GATE-EXT-CONSUMER-RUNTIME` | AiFina: завершить durable ingress/ACK/quarantine/replay и выполнить E2E-21/F14, restart и closed-period recovery |
+| `GATE-EXT-PSP-QUALIFICATION` | Владелец конкретного PSP/fiscal adapter: квалификация реального sandbox/provider, включая неизвестный исход и повтор |
+| `GATE-EXT-OPS-RETENTION-POLICY` | Operations/storage owner: утверждённые retention, tombstone, grant-expiry и recovery правила с эксплуатационным evidence |
+| `GATE-PHASE-P9-INDEPENDENT-REVIEW` | Release owner: независимая приёмка и подписанный пакет на одном approved candidate SHA |
 
-- [PASS-2] P5.2a §6a.3 — `crates/billium-store-pg/src/adapters/execution/callback.rs:1`. Extend the immediate-charge reducer to child and cumulative material and verify changed source lineage across revisions.
-- [PASS-2] P5.2a §6a.4 — `plan/phases/phase-05-execution/P5.2-evidence-repair.md:1`. Independent reviewer reruns §5a on the candidate SHA and records the result.
-- [PASS-2] P5.4a §6a.4 — `plan/phases/phase-05-execution/P5.4-collection.md:81`. Independent reviewer reruns §5a on the candidate SHA and attaches the result.
-
-- [PASS-2] P5.4b donor breadth — `crates/billium-collection/src/domain/dunning.rs:1`. Extend the reminder scheduler to the donor’s saved-method and mandate steps via P5.4a guards, decline and backoff policies, grace/read-only/renewal signals, and recurring-owner and generation edges.
-- [PASS-2] P5.4b §6b.4 — `plan/phases/phase-05-execution/P5.4-collection.md:91`. Independent reviewer reruns §5b on the candidate SHA and attaches the result.
-
-- [PASS-2] P5.2b §6b.4 — `plan/phases/phase-05-execution/P5.2-evidence-repair.md:91`. Independent reviewer reruns §5b at the candidate SHA and records the result.
-
-- [PASS-2] P5.3 §6.3 — `crates/billium-store-pg/src/adapters/execution/fiscal/work.rs:17`. Проверить потерю ответа, поздний и повторный callback, коррекцию и повтор lookup по неизменному external ID. Воспроизвести рестарт и конкуренцию claim/finish на PG 19, усилить backoff и проверить изоляцию tenant/seller/namespace под FORCE RLS.
-- [PASS-2] P6.1a §6a.3 — `crates/billium-finbridge/src/application/mod.rs:1`. Reproduce vector 009 redelivery at 99012 and same-ref changed economics at 99013, including the consumer's PAYLOAD_CONFLICT_SAME_FACT_REF classification.
-- [PASS-2] P6.1a §6a.4 — `plan/phases/phase-06-finbridge/P6.1-accounting-facts.md:81`. Independent reviewer reruns §5a on the candidate SHA and records the result.
-- [PASS-2] P5.3 §6.3 — `crates/billium-store-pg/src/adapters/execution/fiscal/work.rs:17`. Усилить политику backoff сверх текущего фиксированного интервала в 60 секунд.
-- [PASS-2] P5.3 §6.3 — `crates/billium-store-pg/src/adapters/execution/fiscal/commands.rs:122`. Сверить исключительные эффекты и provenance, независимые версии политики коррекции и проекцию внешних подтверждений с закреплёнными PHP-сценариями.
-- [PASS-2] P5.3 §6.4 — `plan/phases/phase-05-execution/P5.3-fiscal.md:66`. Независимый ревьюер воспроизводит §5 на SHA кандидата и прикладывает SHA, команду и итог.
+У AiFina сейчас подтверждены domain/application проверки, но не полноценный
+durable FinBridge consumer. Нужна реализация upstream runtime, а не только
+credentials: [точный проверенный commit и ограничения](docs/release/consumer-qualification.md).
+В рамках этого репозитория запрещено обходить эту границу прямой записью в AiFina DB.

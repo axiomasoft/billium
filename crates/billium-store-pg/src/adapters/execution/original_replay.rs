@@ -31,6 +31,7 @@ impl FinancialOperation<TenantTx> for Authorize<'_> {
         let request: ReplayOriginal = cmd.input().decode()?;
         let original = &self.original;
         let now = lock_due(tx, &self.ctx.namespace, original).await?;
+        super::provider::check_hold(tx, &self.ctx.namespace).await?;
         if original.window.is_none()
             || !original
                 .review
@@ -191,6 +192,7 @@ impl CommandBus<ExecutionCommand<ReplayOriginal>> for PgExecution {
                 && let ReceiptResult::Accepted { body, .. } = &receipt.result
             {
                 let grant = body.decode()?;
+                super::provider::check_egress(&self.store, ctx).await?;
                 self.replay
                     .as_ref()
                     .ok_or(ProblemCode::RecoveryRequired)?

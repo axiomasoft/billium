@@ -25,31 +25,7 @@ pub(super) async fn posted(
 ) -> Result<Option<Source>, ProblemCode> {
     let body: Value = event.payload.decode()?;
     if event.topic == "payment.observation.v1" {
-        // Only the callback reducer owns an authenticated, uniquely keyed actual amount.
-        let row = sqlx::query("SELECT account_ref,stable_effect_id,actual_minor,currency FROM billium_execution_cash_effect WHERE id=$1")
-            .bind(with_prefix(receipt,"fct")?.as_str()).fetch_optional(tx.conn()).await.map_err(unavailable)?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let observed = field(&body, "observedAt")?
-            .parse::<billium_core::UtcTimestamp>()
-            .map_err(|_| ProblemCode::ValidationInvalid)?;
-        return Ok(Some(Source {
-            kind: "payment.captured",
-            aggregate: digest(&json!([
-                row.try_get::<&str, _>("account_ref").map_err(unavailable)?,
-                row.try_get::<&str, _>("stable_effect_id")
-                    .map_err(unavailable)?
-            ]))?,
-            revision: 1,
-            buyer: buyer(tx, field(&body, "businessIntentRef")?).await?,
-            money: invoice_money(
-                row.try_get("actual_minor").map_err(unavailable)?,
-                row.try_get("currency").map_err(unavailable)?,
-            )?,
-            original: None,
-            metadata: json!({"economicDate":&observed.to_string()[..10]}),
-        }));
+        return callback(tx, receipt).await;
     }
     // A held observation alone has no quantified discrepancy basis.
     let Some(basis) = body["comparison_basis_digest"].as_str() else {
@@ -73,6 +49,100 @@ pub(super) async fn posted(
         money: invoice_money(amount, field(&body, "currency")?)?,
         original: None,
         metadata: Value::Null,
+    }))
+}
+
+pub(super) async fn effect(
+    tx: &mut TenantTx,
+    receipt: &PrefixedUlid,
+    event: &OutboxEvent,
+) -> Result<Option<Source>, ProblemCode> {
+    let callback_receipt: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM billium_idempotency_receipt
+         WHERE id=$1 AND command_kind='execution.callback.reduce.v1')",
+    )
+    .bind(receipt.as_str())
+    .fetch_one(tx.conn())
+    .await
+    .map_err(unavailable)?;
+    if callback_receipt {
+        callback(tx, receipt).await
+    } else {
+        actual(event)
+    }
+}
+
+async fn callback(
+    tx: &mut TenantTx,
+    receipt: &PrefixedUlid,
+) -> Result<Option<Source>, ProblemCode> {
+    let row = sqlx::query("SELECT cash.account_ref,cash.stable_effect_id,cash.actual_minor,cash.currency,
+        cash.observation,attempt.action,attempt.reservation_ref,root.body
+        FROM billium_execution_cash_effect cash JOIN billium_execution_attempt attempt ON attempt.id=cash.attempt_ref
+        JOIN billium_execution_reservation root ON root.id=attempt.reservation_ref WHERE cash.id=$1")
+        .bind(with_prefix(receipt,"fct")?.as_str()).fetch_optional(tx.conn()).await.map_err(unavailable)?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let refund = row.try_get::<&str, _>("action").map_err(unavailable)? == "refund";
+    let original = if refund {
+        Some(
+            sqlx::query_scalar(
+                "SELECT fact.source_fact_ref FROM billium_accounting_fact fact
+            JOIN billium_execution_cash_effect cash ON fact.receipt_id='cmd_' || substr(cash.id,5)
+            JOIN billium_execution_attempt attempt ON attempt.id=cash.attempt_ref
+            WHERE attempt.reservation_ref=$1 AND attempt.action IN ('execute','capture')
+            AND fact.fact_type='payment.captured' ORDER BY fact.cursor_seq LIMIT 1",
+            )
+            .bind(
+                row.try_get::<&str, _>("reservation_ref")
+                    .map_err(unavailable)?,
+            )
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(unavailable)?
+            .ok_or(ProblemCode::RecoveryRequired)?,
+        )
+    } else {
+        None
+    };
+    let root: billium_execution::Reservation = billium_platform::JsonObject::parse(
+        row.try_get::<&str, _>("body")
+            .map_err(unavailable)?
+            .as_bytes(),
+    )?
+    .decode()?;
+    let body: Value = billium_platform::JsonObject::parse(
+        row.try_get::<&str, _>("observation")
+            .map_err(unavailable)?
+            .as_bytes(),
+    )?
+    .decode()?;
+    let observed = body["observedAt"]
+        .as_str()
+        .or(body["occurredAt"].as_str())
+        .ok_or(ProblemCode::ValidationInvalid)?
+        .parse::<billium_core::UtcTimestamp>()
+        .map_err(|_| ProblemCode::ValidationInvalid)?;
+    Ok(Some(Source {
+        kind: if refund {
+            "refund.succeeded"
+        } else {
+            "payment.captured"
+        },
+        aggregate: digest(&json!([
+            row.try_get::<&str, _>("account_ref").map_err(unavailable)?,
+            row.try_get::<&str, _>("stable_effect_id")
+                .map_err(unavailable)?
+        ]))?,
+        revision: 1,
+        buyer: buyer(tx, &root.intent.intent_ref).await?,
+        money: invoice_money(
+            row.try_get("actual_minor").map_err(unavailable)?,
+            row.try_get("currency").map_err(unavailable)?,
+        )?,
+        original,
+        metadata: json!({"economicDate":&observed.to_string()[..10]}),
     }))
 }
 
@@ -143,6 +213,23 @@ pub(super) fn actual(event: &OutboxEvent) -> Result<Option<Source>, ProblemCode>
         original: body["originalFactRef"].as_str().map(str::to_owned),
         metadata: body,
     }))
+}
+
+pub(super) async fn project_exposure(
+    tx: &mut TenantTx,
+    event: &OutboxEvent,
+) -> Result<Option<Source>, ProblemCode> {
+    let mut body: Value = event.payload.decode()?;
+    if body.get("buyerPartyRef").is_none() {
+        body["buyerPartyRef"] = buyer(tx, field(&body, "businessIntentRef")?).await?.into();
+    }
+    let enriched = OutboxEvent {
+        payload: billium_platform::JsonObject::encode(&body)?,
+        id: event.id.clone(),
+        topic: event.topic.clone(),
+        occurred_at: event.occurred_at,
+    };
+    exposure(&enriched)
 }
 
 pub(super) fn exposure(event: &OutboxEvent) -> Result<Option<Source>, ProblemCode> {
