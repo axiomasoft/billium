@@ -2,8 +2,8 @@ use billium_core::{PrefixedUlid, ProblemCode, ProblemDetails};
 use serde::Deserialize;
 
 use crate::{
-    DocumentCommand, DocumentRenderer, DocumentScope, DocumentStorage, RenderDocumentInput,
-    RequestRender, StoredBlob, TaxSnapshotPort,
+    DocumentCommand, DocumentRenderer, DocumentScope, RenderDocumentInput, RenderedArtifact,
+    RequestRender, TaxSnapshotPort,
 };
 
 /// Execute a durable render request and attach its result under a second receipt.
@@ -27,11 +27,10 @@ pub struct RecordDocumentDeliveryAttempt {
 pub async fn produce_artifact(
     scope: DocumentScope<'_>,
     input: &RenderDocumentInput,
-    blob_ref: PrefixedUlid,
     renderer: &dyn DocumentRenderer,
-    storage: &dyn DocumentStorage,
     tax: &dyn TaxSnapshotPort,
-) -> Result<StoredBlob, ProblemDetails> {
+) -> Result<RenderedArtifact, ProblemDetails> {
+    crate::validate_render_assets(&input.request.asset_refs)?;
     if !renderer.supports(&input.request.renderer) {
         return Err(ProblemCode::CapabilityUnsupported.into());
     }
@@ -40,10 +39,6 @@ pub async fn produce_artifact(
         return Err(ProblemCode::InvoiceFrozen.into());
     }
     let artifact = renderer.render(scope, input).await.map_err(|p| p.code())?;
-    let blob = artifact.describe(blob_ref)?;
-    storage
-        .store(scope, &blob, &artifact.bytes)
-        .await
-        .map_err(|p| p.code())?;
-    Ok(blob)
+    crate::validate_render_assets(&artifact.asset_refs)?;
+    Ok(artifact)
 }

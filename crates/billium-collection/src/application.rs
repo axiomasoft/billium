@@ -6,6 +6,13 @@ use billium_core::{Money, PrefixedUlid};
 use serde::{Deserialize, Serialize};
 
 /// Host-authenticated collection command, carried by the execution command envelope.
+#[derive(Serialize, Deserialize)]
+#[serde(
+    tag = "action",
+    content = "input",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 pub enum CollectionAction {
     /// Install or supersede an immutable binding.
     Bind(Box<ConsentBinding>),

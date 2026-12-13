@@ -132,7 +132,7 @@ pub(super) async fn correction_usage(
         .source;
     let ids = [original.snapshot_ref.as_str(), pin.snapshot_ref.as_str()];
     let sources = lock_sources(tx, &ids).await?;
-    if sources.get(ids[0]) != sources.get(ids[1]) || original.snapshot_ref == pin.snapshot_ref {
+    if sources.get(ids[0]) != sources.get(ids[1]) {
         return Err(ProblemCode::UsageConflict);
     }
     load_usage(

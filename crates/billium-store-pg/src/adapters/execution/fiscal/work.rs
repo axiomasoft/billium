@@ -1,6 +1,6 @@
 use super::*;
 use billium_core::UtcTimestamp;
-use billium_execution::{FiscalOutcome, FiscalWork, RunFiscal};
+use billium_execution::{FiscalOutcome, FiscalWork, RunFiscal, fiscal_lookup_backoff};
 use billium_platform::{
     AppliedCommand, BusinessRefusal, CommandReceipt, FinancialCommand, FinancialOperation,
     OperationClass, ReceiptResult, valid_reference,
@@ -81,9 +81,20 @@ impl FinancialOperation<TenantTx> for Start<'_> {
                     record.outcome = FiscalOutcome::Submitted;
                 }
                 if !callback {
+                    let attempts: i32 = sqlx::query_scalar(
+                        "SELECT lookup_attempts FROM billium_fiscal_intent WHERE id=$1 AND namespace=$2",
+                    ).bind(record.intent.id.as_str()).bind(namespace).fetch_one(tx.conn()).await.map_err(unavailable)?;
+                    let attempts = if register {
+                        attempts
+                    } else {
+                        (attempts + 1).min(6)
+                    };
+                    let delay = fiscal_lookup_backoff(
+                        u32::try_from(attempts).map_err(|_| ProblemCode::LookupUnavailable)?,
+                    );
                     sqlx::query(
                         "UPDATE billium_fiscal_intent SET outcome=$1,claim_ref=$2,
-                        next_lookup_at=$3::text::timestamptz + interval '60 seconds'
+                        next_lookup_at=$3::text::timestamptz + $6 * interval '1 second',lookup_attempts=$7
                         WHERE id=$4 AND namespace=$5",
                     )
                     .bind(JsonObject::encode(&record.outcome)?.canonical()?)
@@ -91,6 +102,8 @@ impl FinancialOperation<TenantTx> for Start<'_> {
                     .bind(self.at.to_string())
                     .bind(record.intent.id.as_str())
                     .bind(namespace)
+                    .bind(i64::from(delay))
+                    .bind(attempts)
                     .execute(tx.conn())
                     .await
                     .map_err(unavailable)?;
@@ -165,12 +178,21 @@ impl FinancialOperation<TenantTx> for Finish<'_> {
                 _ => &report.outcome,
             };
             let terminal = candidate.terminal();
-            let update = sqlx::query("UPDATE billium_fiscal_intent SET outcome=$1,claim_ref=NULL,
-                next_lookup_at=CASE WHEN $2 THEN NULL ELSE $3::text::timestamptz + interval '60 seconds' END
-                WHERE id=$4 AND namespace=$5 AND ($2 OR claim_ref=$6)")
-                .bind(JsonObject::encode(candidate)?.canonical()?).bind(terminal).bind(self.at.to_string())
-                .bind(report.intent_ref.as_str()).bind(namespace).bind(report.claim_ref.as_str())
-                .execute(tx.conn()).await.map_err(unavailable)?.rows_affected() == 1;
+            let update = sqlx::query(
+                "UPDATE billium_fiscal_intent SET outcome=$1,claim_ref=NULL,
+                next_lookup_at=CASE WHEN $2 THEN NULL ELSE next_lookup_at END
+                WHERE id=$3 AND namespace=$4 AND ($2 OR claim_ref=$5)",
+            )
+            .bind(JsonObject::encode(candidate)?.canonical()?)
+            .bind(terminal)
+            .bind(report.intent_ref.as_str())
+            .bind(namespace)
+            .bind(report.claim_ref.as_str())
+            .execute(tx.conn())
+            .await
+            .map_err(unavailable)?
+            .rows_affected()
+                == 1;
             if update {
                 record.outcome = candidate.clone();
             }

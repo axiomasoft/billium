@@ -6,6 +6,30 @@
     "description": "Signed extensions for explicitly provisioned seller and installation principals. Document rendering uses the separate documents.yaml contract."
   },
   "paths": {
+    "/billium/v1/sellers/{sellerRef}/collection-commands": {
+      "post": {
+        "operationId": "collectionCommands",
+        "description": "Requires host_spi.collection. Consent commands use the configured live authority; dunning management requires manage=true. See conformance/clients/host-operations.md.",
+        "parameters": [{"$ref": "#/components/parameters/Seller"}, {"$ref": "#/components/parameters/Signature"}, {"$ref": "#/components/parameters/IdempotencyKey"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CollectionCommand"}}}},
+        "responses": {
+          "200": {"description": "Signed collection receipt", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HostReceipt"}}}},
+          "default": {"description": "Signed RFC 9457 problem"}
+        }
+      }
+    },
+    "/billium/v1/sellers/{sellerRef}/collection-queries": {
+      "post": {
+        "operationId": "collectionQueries",
+        "description": "Reads the scoped case, optional reminder step and active charge authorization. Requires collection management authority.",
+        "parameters": [{"$ref": "#/components/parameters/Seller"}, {"$ref": "#/components/parameters/Signature"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CollectionQuery"}}}},
+        "responses": {
+          "200": {"description": "Signed collection.host.result.v1 with result null or {case,step,charge}", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SignedEnvelope"}}}},
+          "default": {"description": "Signed RFC 9457 problem"}
+        }
+      }
+    },
     "/billium/v1/sellers/{sellerRef}/execution-commands": {
       "post": {
         "operationId": "executionCommands",
@@ -75,7 +99,8 @@
                           "reserve",
                           "dispatch",
                           "archiveCallback",
-                          "reduceCallback"
+                          "reduceCallback",
+                          "resolveHold"
                         ]
                       },
                       "input": {
@@ -164,13 +189,19 @@
                       "operation": {
                         "enum": [
                           "requestRender",
-                          "recordDeliveryAttempt"
+                          "recordDeliveryAttempt",
+                          "cleanupDocumentBlob"
                         ]
                       },
                       "input": {
                         "type": "object"
                       }
-                    }
+                    },
+                    "oneOf": [
+                      {"properties": {"operation": {"const": "requestRender"}, "input": {"$ref": "#/components/schemas/DocumentRenderInput"}}},
+                      {"properties": {"operation": {"const": "recordDeliveryAttempt"}, "input": {"type": "object", "additionalProperties": false, "required": ["renderRequestRef"], "properties": {"renderRequestRef": {"type": "string", "pattern": "^rnd_[0-7][0-9A-HJKMNP-TV-Z]{25}$"}}}}},
+                      {"properties": {"operation": {"const": "cleanupDocumentBlob"}, "input": {"$ref": "#/components/schemas/DocumentBlobCleanupInput"}}}
+                    ]
                   }
                 }
               }
@@ -219,6 +250,11 @@
                         "properties": {"operation": {"const": "publishPrice"}, "input": {"type": "object"}}
                       },
                       {
+                        "type": "object", "additionalProperties": false,
+                        "required": ["operation", "input"],
+                        "properties": {"operation": {"const": "publishTaxPolicy"}, "input": {"$ref": "#/components/schemas/PublishTaxPolicy"}}
+                      },
+                      {
                         "type": "object",
                         "additionalProperties": false,
                         "required": ["operation", "input"],
@@ -240,7 +276,7 @@
                         "type": "object",
                         "additionalProperties": false,
                         "required": ["operation", "input"],
-                        "properties": {"operation": {"const": "correctOccurrenceUsage"}, "input": {"type": "object"}}
+                        "properties": {"operation": {"const": "correctOccurrenceUsage"}, "input": {"type": "object", "description": "Replacement tax requires taxPolicy pin; retained-tax corrections omit both. Current frontier and inclusive effective-date interval are checked atomically.", "properties": {"taxPolicy": {"$ref": "#/components/schemas/TaxPolicyPin"}}}}
                       },
                       {
                         "type": "object",
@@ -292,6 +328,11 @@
                         "additionalProperties": false,
                         "required": ["operation", "input"],
                         "properties": {"operation": {"const": "readPrice"}, "input": {"type": "object"}}
+                      },
+                      {
+                        "type": "object", "additionalProperties": false,
+                        "required": ["operation", "input"],
+                        "properties": {"operation": {"const": "readTaxPolicy"}, "input": {"type": "string", "description": "Policy reference; returns TaxPolicyHead."}}
                       },
                       {
                         "type": "object",
@@ -515,6 +556,24 @@
                         "additionalProperties": false,
                         "required": ["operation", "input"],
                         "properties": {"operation": {"const": "issueDocumentCreditNote"}, "input": {"type": "object"}}
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["operation", "input"],
+                        "properties": {"operation": {"const": "recordDeliveryTransition"}, "input": {"$ref": "#/components/schemas/DocumentDeliveryTransition"}}
+                      },
+                      {
+                        "type": "object", "additionalProperties": false, "required": ["operation", "input"],
+                        "properties": {"operation": {"const": "issuePositiveCorrection"}, "input": {"$ref": "#/components/schemas/PositiveDocumentCorrection"}}
+                      },
+                      {
+                        "type": "object", "additionalProperties": false, "required": ["operation", "input"],
+                        "properties": {"operation": {"const": "voidAndReissue"}, "input": {"$ref": "#/components/schemas/DocumentReissue"}}
+                      },
+                      {
+                        "type": "object", "additionalProperties": false, "required": ["operation", "input"],
+                        "properties": {"operation": {"const": "issueClosingDocument"}, "input": {"$ref": "#/components/schemas/ClosingDocument"}}
                       }
                     ]
                   },
@@ -566,6 +625,12 @@
                         "additionalProperties": false,
                         "required": ["operation", "input"],
                         "properties": {"operation": {"const": "readNumberJournal"}, "input": {"type": "object"}}
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["operation", "input"],
+                        "properties": {"operation": {"const": "readDeliveryHistory"}, "input": {"$ref": "#/components/schemas/DocumentDeliverySelector"}}
                       }
                     ]
                   }
@@ -718,6 +783,162 @@
       }
     },
     "schemas": {
+      "TaxCorrectionPolicy": {
+        "type": "object", "additionalProperties": false,
+        "required": ["policyRef", "policyVersion", "effectiveFrom"],
+        "properties": {
+          "policyRef": {"type": "string", "minLength": 1},
+          "policyVersion": {"type": "string", "minLength": 1},
+          "effectiveFrom": {"type": "string", "format": "date"},
+          "effectiveTo": {"type": ["string", "null"], "format": "date"}
+        }
+      },
+      "PublishTaxPolicy": {
+        "type": "object", "additionalProperties": false, "required": ["policy"],
+        "properties": {
+          "expectedRevision": {"type": ["string", "null"], "pattern": "^[1-9][0-9]{0,18}$"},
+          "policy": {"$ref": "#/components/schemas/TaxCorrectionPolicy"}
+        }
+      },
+      "TaxPolicyPin": {
+        "type": "object", "additionalProperties": false,
+        "required": ["policyRef", "revision", "digest"],
+        "properties": {
+          "policyRef": {"type": "string", "minLength": 1},
+          "revision": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"},
+          "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        }
+      },
+      "TaxPolicyHead": {
+        "type": "object", "additionalProperties": false, "required": ["pin", "policy"],
+        "properties": {"pin": {"$ref": "#/components/schemas/TaxPolicyPin"}, "policy": {"$ref": "#/components/schemas/TaxCorrectionPolicy"}}
+      },
+      "DocumentIssueCoordinates": {
+        "type": "object", "additionalProperties": false,
+        "required": ["legalDocumentRef", "documentRevision", "finalizationRef", "approvedSnapshotDigest", "seriesRef", "periodKey"],
+        "properties": {
+          "legalDocumentRef": {"type": "string", "pattern": "^doc_[0-7][0-9A-HJKMNP-TV-Z]{25}$"},
+          "documentRevision": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"},
+          "finalizationRef": {"type": "string", "pattern": "^fin_[0-7][0-9A-HJKMNP-TV-Z]{25}$"},
+          "approvedSnapshotDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+          "seriesRef": {"type": "string", "pattern": "^ser_[0-7][0-9A-HJKMNP-TV-Z]{25}$"},
+          "periodKey": {"type": "string", "pattern": "^(NONE|[0-9]{4}(-((0[1-9])|(1[0-2])))?)$"}
+        }
+      },
+      "PositiveDocumentCorrection": {
+        "type": "object", "additionalProperties": false,
+        "required": ["document", "originalLegalDocumentRef", "obligation"],
+        "properties": {
+          "document": {"$ref": "#/components/schemas/DocumentIssueCoordinates"},
+          "originalLegalDocumentRef": {"type": "string", "pattern": "^doc_[0-7][0-9A-HJKMNP-TV-Z]{25}$"},
+          "obligation": {
+            "type": "object", "additionalProperties": false,
+            "required": ["billingAccountRef", "obligationRef", "basisRef", "customerRef", "componentRef", "money", "termsDigest"],
+            "properties": {
+              "billingAccountRef": {"type": "string"}, "obligationRef": {"type": "string"},
+              "basisRef": {"type": "string"}, "customerRef": {"type": "string"}, "componentRef": {"type": "string"},
+              "money": {"type": "object", "additionalProperties": false, "required": ["minor", "currency"], "properties": {"minor": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}, "currency": {"type": "string", "pattern": "^[A-Z]{3}$"}}},
+              "termsDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+              "priceVersionRef": {"type": ["string", "null"]}, "taxSnapshotRef": {"type": ["string", "null"]},
+              "duePolicy": {"type": ["object", "null"]}
+            }
+          }
+        }
+      },
+      "DocumentReissue": {
+        "type": "object", "additionalProperties": false,
+        "required": ["originalLegalDocumentRef", "document", "reason"],
+        "properties": {
+          "originalLegalDocumentRef": {"type": "string", "pattern": "^doc_[0-7][0-9A-HJKMNP-TV-Z]{25}$"},
+          "document": {"$ref": "#/components/schemas/DocumentIssueCoordinates"},
+          "reason": {"type": "string", "minLength": 1, "maxLength": 1000}
+        }
+      },
+      "ClosingDocument": {
+        "type": "object", "additionalProperties": false,
+        "required": ["documentType", "linkedInvoiceRef", "document"],
+        "properties": {
+          "documentType": {"enum": ["act", "upd"]},
+          "linkedInvoiceRef": {"type": "string", "pattern": "^doc_[0-7][0-9A-HJKMNP-TV-Z]{25}$"},
+          "document": {"$ref": "#/components/schemas/DocumentIssueCoordinates"}
+        }
+      },
+      "DocumentDeliverySelector": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["attemptRef"],
+        "properties": {"attemptRef": {"type": "string", "pattern": "^dly_[0-7][0-9A-HJKMNP-TV-Z]{25}$"}}
+      },
+      "DocumentDeliveryTransition": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["attemptRef", "status"],
+        "properties": {
+          "attemptRef": {"type": "string", "pattern": "^dly_[0-7][0-9A-HJKMNP-TV-Z]{25}$"},
+          "status": {"enum": ["queued", "sent", "delivered", "signed", "rejected", "failed"]},
+          "externalEnvelopeId": {"type": ["string", "null"], "minLength": 1, "maxLength": 200},
+          "signedAt": {"type": ["string", "null"], "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"},
+          "rejectionReason": {"type": ["string", "null"], "minLength": 1, "maxLength": 1000}
+        }
+      },
+      "CollectionCommand": {
+        "type": "object", "additionalProperties": false,
+        "required": ["schema", "installationRef", "environment", "sellerRef", "commandKey", "command"],
+        "properties": {
+          "schema": {"const": "collection.host.command.v1"},
+          "installationRef": {"type": "string"}, "environment": {"enum": ["live", "test"]}, "sellerRef": {"type": "string"},
+          "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+          "commandKey": {"type": "string", "minLength": 1, "maxLength": 200},
+          "command": {
+            "oneOf": [
+              {"type": "object", "additionalProperties": false, "required": ["operation", "input"], "properties": {
+                "operation": {"const": "consent"},
+                "input": {"type": "object", "additionalProperties": false, "required": ["action", "input"], "properties": {"action": {"enum": ["bind", "revoke", "authorize"]}, "input": {"type": "object"}}}
+              }},
+              {"type": "object", "additionalProperties": false, "required": ["operation", "input"], "properties": {
+                "operation": {"const": "dunning"},
+                "input": {"type": "object", "additionalProperties": false, "required": ["action", "input"], "properties": {"action": {"enum": ["register_policy", "open_case", "migrate_policy", "intervene", "register_owner", "authorize_charge", "reconcile_charge", "evaluate_signals"]}, "input": {"type": "object"}}}
+              }},
+              {"type": "object", "additionalProperties": false, "required": ["operation", "input"], "properties": {
+                "operation": {"const": "runReminder"}, "input": {"type": "object", "additionalProperties": false, "required": ["caseRef"], "properties": {"caseRef": {"type": "string", "pattern": "^dnc_[0-7][0-9A-HJKMNP-TV-Z]{25}$"}}}
+              }}
+            ]
+          }
+        }
+      },
+      "CollectionQuery": {
+        "type": "object", "additionalProperties": false,
+        "required": ["schema", "installationRef", "environment", "sellerRef", "query"],
+        "properties": {
+          "schema": {"const": "collection.host.query.v1"},
+          "installationRef": {"type": "string"}, "environment": {"enum": ["live", "test"]}, "sellerRef": {"type": "string"},
+          "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+          "query": {"type": "object", "additionalProperties": false, "required": ["caseRef"], "properties": {"caseRef": {"type": "string", "pattern": "^dnc_[0-7][0-9A-HJKMNP-TV-Z]{25}$"}, "stepNo": {"type": ["integer", "null"], "minimum": 1, "maximum": 100}}}
+        }
+      },
+      "DocumentRenderVersion": {
+        "type": "object", "additionalProperties": false, "required": ["name", "version", "digest"],
+        "properties": {"name": {"type": "string"}, "version": {"type": "string"}, "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}}
+      },
+      "DocumentRenderInput": {
+        "type": "object", "additionalProperties": false, "required": ["legalDocumentRef", "template", "locale"],
+        "properties": {
+          "legalDocumentRef": {"type": "string", "pattern": "^doc_[0-7][0-9A-HJKMNP-TV-Z]{25}$"},
+          "template": {"$ref": "#/components/schemas/DocumentRenderVersion"},
+          "renderer": {"oneOf": [{"$ref": "#/components/schemas/DocumentRenderVersion"}, {"type": "null"}]},
+          "locale": {"type": "string"},
+          "assetRefs": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 2048}, "description": "Only asset:// local resources without traversal are admitted before renderer invocation."},
+          "retentionPinnedUntil": {"type": ["string", "null"], "format": "date-time", "pattern": "Z$"}
+        }
+      },
+      "DocumentBlobCleanupInput": {
+        "type": "object", "additionalProperties": false, "required": ["blobRef", "asOf"],
+        "properties": {"blobRef": {"type": "string", "pattern": "^blb_[0-7][0-9A-HJKMNP-TV-Z]{25}$"}, "asOf": {"type": "string", "format": "date-time", "pattern": "Z$"}}
+      },
+      "DocumentBlobCleanupResult": {
+        "type": "object", "additionalProperties": false, "required": ["blobRef", "deleted"],
+        "properties": {"blobRef": {"type": "string", "pattern": "^blb_[0-7][0-9A-HJKMNP-TV-Z]{25}$"}, "deleted": {"type": "boolean"}}
+      },
       "SignedEnvelope": {
         "type": "object",
         "required": ["schema", "installationRef", "environment", "sellerRef", "digest", "result"],

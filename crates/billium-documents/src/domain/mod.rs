@@ -15,6 +15,12 @@ pub enum DocumentType {
     Invoice,
     /// Credit note linked to an original invoice document.
     CreditNote,
+    /// Positive billing adjustment linked to an invoice.
+    Correction,
+    /// Billing service acceptance document.
+    Act,
+    /// Billing transfer document without tax-authority XML generation.
+    Upd,
 }
 
 impl DocumentType {
@@ -23,6 +29,9 @@ impl DocumentType {
         match self {
             Self::Invoice => "invoice",
             Self::CreditNote => "credit_note",
+            Self::Correction => "correction",
+            Self::Act => "act",
+            Self::Upd => "upd",
         }
     }
 }
@@ -120,6 +129,9 @@ impl DocumentSeries {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocumentLine {
+    /// Optional per-line policy; otherwise use the finalization's explicit policy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rounding_mode: Option<RoundingMode>,
     /// The corresponding ledger obligation.
     pub obligation_ref: String,
     /// Exact pre-tax amount.
@@ -200,6 +212,9 @@ impl DocumentFinalization {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LegalDocument {
+    /// Current lifecycle status; the frozen issuance body remains immutable.
+    #[serde(default)]
+    pub status: LegalDocumentStatus,
     /// Legacy BIGINT identifier, encoded as a decimal string.
     pub billium_legal_doc_id: DecimalId,
     /// Native legal document identity.
@@ -227,6 +242,17 @@ pub struct LegalDocument {
     pub total: WireMoney,
     /// Receipt lookup reference.
     pub receipt_ref: String,
+}
+
+/// Legal lifecycle projected from immutable issuance and replacement records.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LegalDocumentStatus {
+    /// Issued and not replaced.
+    #[default]
+    Issued,
+    /// Replaced by a newly numbered document.
+    Voided,
 }
 
 /// Immutable allocation journal entry.
@@ -287,3 +313,9 @@ mod tests {
 
 mod render;
 pub use render::*;
+mod storage;
+pub use storage::*;
+mod delivery;
+pub use delivery::*;
+mod credit;
+pub use credit::*;

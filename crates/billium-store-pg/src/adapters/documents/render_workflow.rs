@@ -23,9 +23,9 @@ use crate::{
 /// Production render, delivery and read entry points for an installed document host.
 /// The host supplies its renderer, scoped storage, relay channel and tax evidence.
 pub struct PgDocumentRendering {
-    documents: PgDocuments,
+    pub(super) documents: PgDocuments,
     renderer: Arc<dyn DocumentRenderer>,
-    storage: Arc<dyn DocumentStorage>,
+    pub(super) storage: Arc<dyn DocumentStorage>,
     delivery: Arc<dyn DocumentDelivery>,
     tax: Arc<dyn TaxSnapshotPort>,
 }
@@ -152,15 +152,57 @@ impl PgDocumentRendering {
             let input = render::load_input(&mut tx, &reference).await?;
             tx.commit().await.map_err(problem)?;
 
-            let blob = produce_artifact(
+            let artifact = produce_artifact(
                 spi_scope(&ctx.scope),
                 &input,
-                with_prefix(&reference, "blb")?,
                 self.renderer.as_ref(),
-                self.storage.as_ref(),
                 self.tax.as_ref(),
             )
-            .await?;
+            .await;
+            let artifact = match artifact {
+                Ok(artifact) => artifact,
+                Err(error) => {
+                    self.storage_command(
+                        ctx,
+                        &completion_id,
+                        at,
+                        4,
+                        &format!("render-failed:{reference}"),
+                        super::storage::RenderFailure { request: reference },
+                    )
+                    .await?;
+                    return Err(error);
+                }
+            };
+            let blob = artifact.describe(with_prefix(&reference, "blb")?)?;
+            for complete in [false, true] {
+                self.storage_command(
+                    ctx,
+                    &completion_id,
+                    at,
+                    if complete { 3 } else { 2 },
+                    &format!("render-upload:{reference}:{complete}"),
+                    super::storage::RecordUpload {
+                        request: reference.clone(),
+                        blob: blob.clone(),
+                        pinned_until: input.request.retention_pinned_until,
+                        diagnostics: billium_documents::redact_render_diagnostics(
+                            &artifact.diagnostics,
+                        )?,
+                        complete,
+                    },
+                )
+                .await?;
+                if !complete {
+                    if !self.upload_allowed(ctx, &blob).await? {
+                        break;
+                    }
+                    self.storage
+                        .store(spi_scope(&ctx.scope), &blob, &artifact.bytes)
+                        .await
+                        .map_err(|error| error.code())?;
+                }
+            }
             outcome(
                 self.documents
                     .dispatch(
@@ -270,7 +312,7 @@ impl SemanticQuery<ReadRender> for PgDocumentRendering {
     }
 }
 
-fn spi_scope(scope: &TenantScope) -> DocumentScope<'_> {
+pub(super) fn spi_scope(scope: &TenantScope) -> DocumentScope<'_> {
     let (tenant, installation, seller, environment) = scope.parts();
     DocumentScope {
         tenant,
@@ -280,7 +322,7 @@ fn spi_scope(scope: &TenantScope) -> DocumentScope<'_> {
     }
 }
 
-fn outcome<T: DeserializeOwned>(receipt: CommandReceipt) -> Result<T, ProblemDetails> {
+pub(super) fn outcome<T: DeserializeOwned>(receipt: CommandReceipt) -> Result<T, ProblemDetails> {
     match receipt.result {
         ReceiptResult::Accepted { body, .. } => body.decode().map_err(Into::into),
         ReceiptResult::Refused(refusal) => Err(refusal.into()),

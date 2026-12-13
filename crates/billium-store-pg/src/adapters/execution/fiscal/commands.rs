@@ -41,6 +41,7 @@ impl CommandBus<ExecutionCommand<FiscalCommand>> for PgFiscal {
                 Local {
                     ctx,
                     at: command.at,
+                    driver: self.driver.as_ref(),
                 },
             )
             .dispatch(&ctx.financial, &key, cmd)
@@ -52,6 +53,7 @@ impl CommandBus<ExecutionCommand<FiscalCommand>> for PgFiscal {
 struct Local<'a> {
     ctx: &'a ExecutionContext,
     at: UtcTimestamp,
+    driver: &'a dyn billium_execution::FiscalDriver<crate::FinancialContext>,
 }
 
 impl FinancialOperation<TenantTx> for Local<'_> {
@@ -94,6 +96,8 @@ impl FinancialOperation<TenantTx> for Local<'_> {
                     && policy.route.binding().is_some()
                 {
                     let intent = FiscalIntent {
+                        correction_basis_ref: None,
+                        correction_policy: None,
                         id: with_prefix(cmd.id(), "fis")?,
                         intent_ref: String::new(),
                         external_id: String::new(),
@@ -123,9 +127,12 @@ impl FinancialOperation<TenantTx> for Local<'_> {
                 let original = read(tx, namespace, &request.parent_ref, true)
                     .await?
                     .ok_or(ProblemCode::ReferenceUnknown)?;
+                if !self.driver.supports(&original.intent.policy.route, true) {
+                    return Err(ProblemCode::CapabilityUnsupported.into());
+                }
                 if !matches!(original.outcome, FiscalOutcome::Registered { .. })
                     || original.intent.correction_revision != 0
-                    || request.revision == 0
+                    || (request.revision == 0 && request.correction_basis_ref.is_none())
                     || request.money.minor <= 0
                     || !valid_reference(&request.reason)
                 {
@@ -135,11 +142,22 @@ impl FinancialOperation<TenantTx> for Local<'_> {
                 if request.money.currency != intent.money.currency {
                     return Err(ProblemCode::MoneyCurrencyMismatch.into());
                 }
+                let revision =
+                    super::correction::prepare(tx, namespace, &mut intent, &request).await?;
+                if let Some(existing) = revision.existing {
+                    return Ok(applied(
+                        cmd,
+                        "execution.fiscal_create_correction",
+                        JsonObject::encode(&existing)?,
+                        self.at,
+                        false,
+                    )?);
+                }
                 intent.parent_ref = Some(intent.id);
                 intent.id = with_prefix(cmd.id(), "fis")?;
                 intent.receipt_kind = intent.receipt_kind.correction();
                 intent.money = request.money;
-                intent.correction_revision = request.revision;
+                intent.correction_revision = revision.revision;
                 intent.correction_reason = Some(request.reason);
                 let (intent, changed) = self.insert_intent(tx, intent).await?;
                 (
@@ -152,34 +170,14 @@ impl FinancialOperation<TenantTx> for Local<'_> {
                 let effect = actual_effect(tx, namespace, &evidence.attempt_ref)
                     .await?
                     .ok_or(ProblemCode::ReferenceUnknown)?;
-                if effect.money != evidence.money
-                    || !valid_reference(&evidence.receipt_ref)
-                    || !valid_reference(&evidence.evidence_ref)
-                {
-                    return Err(ProblemCode::ObservationConflict.into());
-                }
                 if !active_policy(tx, namespace, &effect)
                     .await?
                     .is_some_and(|policy| policy.route == FiscalRoute::ProjectionOnly)
                 {
                     return Err(ProblemCode::CapabilityUnsupported.into());
                 }
-                let body = JsonObject::encode(&json!({
-                    "effect": effect, "sourceAuthority": "embedded-commerz", "outcome": evidence
-                }))?;
-                let changed = sqlx::query("INSERT INTO billium_fiscal_projection (id,namespace,attempt_ref,body)
-                    VALUES ($1,$2,$3,$4) ON CONFLICT (tenant_id,installation_ref,seller_ref,environment,namespace,attempt_ref) DO NOTHING")
-                    .bind(with_prefix(cmd.id(), "fpr")?.as_str()).bind(namespace)
-                    .bind(evidence.attempt_ref.as_str()).bind(body.canonical()?)
-                    .execute(tx.conn()).await.map_err(unavailable)?.rows_affected() == 1;
-                if !changed {
-                    let existing: String = sqlx::query_scalar("SELECT body FROM billium_fiscal_projection WHERE namespace=$1 AND attempt_ref=$2")
-                        .bind(namespace).bind(evidence.attempt_ref.as_str())
-                        .fetch_one(tx.conn()).await.map_err(unavailable)?;
-                    if JsonObject::parse(existing.as_bytes())? != body {
-                        return Err(ProblemCode::ObservationConflict.into());
-                    }
-                }
+                let (body, changed) =
+                    super::projection::record(tx, namespace, cmd, effect, evidence).await?;
                 ("billium.fiscal.projection.v1", body, changed)
             }
         };
@@ -227,6 +225,8 @@ impl Local<'_> {
         if existing.money != intent.money
             || existing.correction_reason != intent.correction_reason
             || existing.parent_ref != intent.parent_ref
+            || existing.correction_basis_ref != intent.correction_basis_ref
+            || existing.effect.exposure_provenance != intent.effect.exposure_provenance
         {
             return Err(ProblemCode::IdempotencyConflict);
         }
@@ -250,6 +250,7 @@ fn operation_name(operation: FiscalOperation) -> &'static str {
         FiscalOperation::Charge => "charge",
         FiscalOperation::Capture => "capture",
         FiscalOperation::Refund => "refund",
+        FiscalOperation::Correction => "correction",
     }
 }
 
@@ -325,7 +326,16 @@ async fn actual_effect(
     {
         return Err(ProblemCode::MoneyCurrencyMismatch);
     }
+    let provenance: Vec<String> = sqlx::query_scalar("SELECT payload FROM billium_execution_callback_material
+        WHERE namespace=$1 AND operation_ref=$2 AND payload::jsonb ? 'discrepancy' ORDER BY provider_revision")
+        .bind(namespace).bind(&operation_ref).fetch_all(tx.conn()).await.map_err(unavailable)?;
+    let exposure_provenance = provenance
+        .into_iter()
+        .map(|body| JsonObject::parse(body.as_bytes()))
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(Some(FiscalActualEffect {
+        exceptional: !exposure_provenance.is_empty(),
+        exposure_provenance,
         attempt_ref: attempt.clone(),
         economic_effect_ref: attempt.clone(),
         execution_profile: merchant.route.executor_ref,

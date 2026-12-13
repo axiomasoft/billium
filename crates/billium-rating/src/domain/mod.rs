@@ -3,6 +3,8 @@ mod pricing;
 mod proration;
 mod run;
 pub(crate) mod tax;
+mod tax_policy;
+pub use tax_policy::*;
 
 pub use proration::{ProrationFraction, ProrationPolicy, RatingPeriod};
 pub use run::*;

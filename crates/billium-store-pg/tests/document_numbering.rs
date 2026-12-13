@@ -1,6 +1,12 @@
 //! PHP numbering characterization through PostgreSQL and the production command bus.
 #[path = "support/active_session.rs"]
 mod active_session;
+#[path = "document_numbering/credit_lineage.rs"]
+mod credit_lineage;
+#[path = "document_numbering/credits.rs"]
+mod credits;
+#[path = "document_numbering/delivery.rs"]
+mod delivery;
 #[path = "support/foreign_scopes.rs"]
 mod isolation;
 #[path = "support/ledger.rs"]
@@ -11,8 +17,14 @@ mod ledger_fixture;
 mod legacy;
 #[path = "document_numbering/render.rs"]
 mod render;
+#[path = "document_numbering/revisions.rs"]
+mod revisions;
 #[path = "support/smoke_timer.rs"]
 mod smoke_timer;
+#[path = "document_numbering/storage.rs"]
+mod storage;
+#[path = "document_numbering/storage_replacement.rs"]
+mod storage_replacement;
 use smoke_timer::smoke;
 mod support;
 
@@ -146,6 +158,7 @@ async fn draft(
         DocumentType::Invoice,
         invoice_ref.clone(),
         DocumentLine {
+            rounding_mode: None,
             obligation_ref,
             net: Money::new(10_000, currency),
             tax: Money::new(2_000, currency),
@@ -328,12 +341,14 @@ async fn issues_consecutive_numbers_and_rolls_back_after_allocation() -> Result<
         DocumentType::CreditNote,
         "credit-1".into(),
         DocumentLine {
+            rounding_mode: None,
             obligation_ref: "obligation-1".into(),
             net: Money::new(5_000, currency),
             tax: Money::new(1_000, currency),
         },
     )?;
     let credit = IssueDocumentCreditNote {
+        tax_treatment: billium_documents::DocumentCreditTaxTreatment::OriginalRate,
         document: approve(&docs, ctx, at, 24, snapshot, 2).await?,
         original_legal_document_ref: a.legal_document_ref.clone(),
         ledger: IssueCreditNote {
@@ -415,6 +430,18 @@ async fn issues_consecutive_numbers_and_rolls_back_after_allocation() -> Result<
     .bind(id(43)?.as_str()).fetch_one(tx.conn()).await?;
     tx.commit().await?;
     assert_eq!(counts, (3, 1, 4, 0));
-    render::smoke(&store, &second_store, ctx, at, &a).await?;
+    credits::verify(&store, ctx, at, &a).await?;
+    credit_lineage::verify(&store, ctx, at, &b).await?;
+    render::smoke(&store, &second_store, ctx, at, &a)
+        .await
+        .map_err(|error| format!("render workflow: {error}"))?;
+    storage::smoke(&store, &second_store, ctx, at, &a).await?;
+    revisions::verify(&store, &second_store, ctx, at, &a).await?;
+    storage_replacement::verify(&Ledger {
+        store: second_store.clone(),
+        ctx: ctx.clone(),
+        at,
+    })
+    .await?;
     Ok(())
 }

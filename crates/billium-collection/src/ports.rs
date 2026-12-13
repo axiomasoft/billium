@@ -6,6 +6,7 @@ use billium_core::ProblemCode;
 use billium_ports::PortFuture;
 
 /// Fresh host authority, obtained outside billing transactions.
+#[derive(Clone)]
 pub struct HostConsentAuthority {
     /// Host-attested identity in the requested seller/environment.
     pub key: ConsentKey,

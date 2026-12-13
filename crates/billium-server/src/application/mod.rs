@@ -51,10 +51,25 @@ impl Composition {
         if config.otlp_metrics.is_some() && config.profile != HttpProfile::RemoteBillium {
             return Err("otlp_metrics requires the remote-billium profile".into());
         }
-        if config.outgoing_payments {
+        if config.outgoing_payments
+            && (config.profile != HttpProfile::RemoteBillium || !config.host_spi.has_payment())
+        {
             return Err("billium.server.execution_ports_unavailable".into());
         }
-        let modules = Self::modules(config.host_operations)?;
+        config.host_spi.validate_collection()?;
+        if config.profile == HttpProfile::RemoteBillium
+            && config.host_spi.has_payment()
+            && !config.outgoing_payments
+        {
+            return Err("billium.server.outgoing_disabled".into());
+        }
+        let mut modules = Self::modules(config.host_operations)?;
+        if config.host_spi.has_payment() {
+            modules.push("execution");
+        }
+        if config.host_spi.has_collection() {
+            modules.push("collection");
+        }
         Ok(Self {
             profile,
             modules,
@@ -62,7 +77,7 @@ impl Composition {
             history_import: config.history_import.is_some(),
             accounting_wakeup,
             otlp_metrics: config.otlp_metrics.is_some(),
-            outgoing_payments: false,
+            outgoing_payments: config.outgoing_payments,
         })
     }
 

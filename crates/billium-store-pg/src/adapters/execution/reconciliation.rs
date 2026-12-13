@@ -113,6 +113,7 @@ pub(super) async fn lock_due(
     namespace: &str,
     original: &ReconciliationState,
 ) -> Result<UtcTimestamp, ProblemCode> {
+    super::provider::lock_capacity(tx, namespace).await?;
     let id = &original.attempt.attempt_ref;
     let (due, now): (bool, String) = sqlx::query_as(
         "SELECT retry_at IS NULL OR retry_at <= clock_timestamp(),

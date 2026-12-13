@@ -76,6 +76,12 @@ pub struct CorrectOccurrenceUsage {
     pub expected_basis_ref: PrefixedUlid,
     /// Replacement aggregate from the same series.
     pub usage: UsageRevision,
+    /// Optional replacement evidence from the tax resolver.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tax: Option<TaxSnapshot>,
+    /// Published policy authority required when replacing the retained tax snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tax_policy: Option<billium_rating::TaxPolicyPin>,
     /// Explicit credit release policy when the correction reduces an issued charge.
     pub credit_mode: Option<billium_ledger::CreditNoteMode>,
 }

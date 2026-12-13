@@ -56,10 +56,16 @@ impl AccountingExport {
                     .collect()
             }
             "exposure.over_refund.v1" | "exposure.over_capture.v1" | "exposure.discrepancy.v1" => {
-                payments::exposure(event)?.into_iter().collect()
+                payments::project_exposure(tx, event)
+                    .await?
+                    .into_iter()
+                    .collect()
             }
             "payment.effect.outcome.v1" | "payment.captured.v1" | "refund.succeeded.v1" => {
-                payments::actual(event)?.into_iter().collect()
+                payments::effect(tx, receipt, event)
+                    .await?
+                    .into_iter()
+                    .collect()
             }
             _ => return Ok(()),
         };

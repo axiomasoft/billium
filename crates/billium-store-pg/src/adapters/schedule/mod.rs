@@ -250,7 +250,7 @@ impl SemanticQuery<ReadOccurrence> for PgSchedule {
     }
 }
 
-async fn lock(
+pub(super) async fn lock(
     tx: &mut TenantTx,
     scope: &TenantScope,
     discriminator: &str,

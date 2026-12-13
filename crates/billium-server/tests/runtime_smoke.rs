@@ -64,6 +64,29 @@ fn binary_selects_only_configured_components() -> Result<(), Box<dyn Error>> {
     }
     config["outgoing_payments"] = json!(true);
     assert!(!check_config(&config)?.status.success());
+    let endpoint = json!({
+        "url":"http://127.0.0.1:8081/spi", "kid":"provider",
+        "public_key":hex::encode(SigningKey::from_bytes(&[37; 32]).verifying_key().as_bytes())
+    });
+    config["host_spi"] = json!({"payment":{
+        "namespace":"checkout", "active":"qualified", "writer":endpoint,
+        "drivers":{"qualified":{"endpoint":endpoint,"actions":["execute"]}}
+    }});
+    let configured = check_config(&config)?;
+    assert_eq!(configured.status.success(), cfg!(feature = "remote"));
+    if configured.status.success() {
+        let selection: Value = serde_json::from_slice(&configured.stdout)?;
+        assert_eq!(selection["outgoing_payments"], true);
+        assert_eq!(
+            selection["modules"],
+            json!(["platform", "ledger", "execution"])
+        );
+        config["outgoing_payments"] = json!(false);
+        assert!(!check_config(&config)?.status.success());
+        config["outgoing_payments"] = json!(true);
+        config["profile"] = json!("ledger-only");
+        assert!(!check_config(&config)?.status.success());
+    }
     assert!(start.elapsed() < Duration::from_secs(5));
     Ok(())
 }

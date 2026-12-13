@@ -13,6 +13,12 @@ use crate::{FinancialContext, PgFinancialRunner, TenantTx, adapters::control_rec
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RenderCoordinates {
+    /// Local resources passed to the renderer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asset_refs: Vec<String>,
+    /// Retention of unattached output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retention_pinned_until: Option<UtcTimestamp>,
     /// Issued document.
     pub legal_document_ref: PrefixedUlid,
     /// Published template.
@@ -61,6 +67,8 @@ impl FinancialOperation<TenantTx> for Selection<'_> {
     ) -> Result<AppliedCommand, BusinessRefusal> {
         let input: RenderCoordinates = claim.input().decode()?;
         let request = RequestRender {
+            asset_refs: input.asset_refs,
+            retention_pinned_until: input.retention_pinned_until,
             legal_document_ref: input.legal_document_ref,
             template: input.template,
             renderer: input.renderer.unwrap_or_else(|| self.1.version().clone()),

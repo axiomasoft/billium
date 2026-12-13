@@ -7,7 +7,7 @@ use ed25519_dalek::SigningKey;
 use std::{collections::HashMap, error::Error};
 use tower::ServiceExt;
 
-fn test_host() -> Result<(LedgerHost, Ed25519Signer), Box<dyn Error>> {
+pub(super) fn test_host() -> Result<(LedgerHost, Ed25519Signer), Box<dyn Error>> {
     let key = SigningKey::from_bytes(&[7; 32]);
     let verifier = Ed25519Verifier::new(HashMap::from([("client".into(), key.verifying_key())]));
     let signer = Ed25519Signer::new("client".into(), key);

@@ -3,6 +3,23 @@ use billium_core::{Money, PrefixedUlid, ProblemCode};
 use billium_platform::valid_reference;
 use serde::{Deserialize, Serialize};
 
+/// Donor lookup schedule: one minute doubled per lookup, capped at one hour.
+pub fn fiscal_lookup_backoff(attempts: u32) -> u32 {
+    (60 * (1_u32 << attempts.min(6))).min(3600)
+}
+
+#[cfg(test)]
+mod backoff_tests {
+    #[test]
+    fn donor_lookup_delay_is_bounded() {
+        assert_eq!(super::fiscal_lookup_backoff(0), 60);
+        assert_eq!(super::fiscal_lookup_backoff(1), 120);
+        assert_eq!(super::fiscal_lookup_backoff(5), 1920);
+        assert_eq!(super::fiscal_lookup_backoff(6), 3600);
+        assert_eq!(super::fiscal_lookup_backoff(u32::MAX), 3600);
+    }
+}
+
 /// Cash operations eligible for fiscalization.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -13,6 +30,8 @@ pub enum FiscalOperation {
     Capture,
     /// Refund of captured funds.
     Refund,
+    /// Independently configured correction policy; direction comes from its parent.
+    Correction,
 }
 
 impl FiscalOperation {
@@ -31,6 +50,7 @@ impl FiscalOperation {
         match self {
             Self::Charge | Self::Capture => FiscalReceiptKind::Sale,
             Self::Refund => FiscalReceiptKind::Refund,
+            Self::Correction => FiscalReceiptKind::CorrectionSale,
         }
     }
 }
@@ -135,6 +155,12 @@ impl FiscalPolicy {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FiscalActualEffect {
+    /// Whether authenticated execution evidence includes an exceptional effect.
+    #[serde(default)]
+    pub exceptional: bool,
+    /// Immutable exceptional callback snapshots retained with the actual cash identity.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exposure_provenance: Vec<billium_platform::JsonObject>,
     /// Original payment attempt.
     pub attempt_ref: PrefixedUlid,
     /// Economic identity (the cash effect record or the exact confirmed attempt).
@@ -159,6 +185,12 @@ pub struct FiscalActualEffect {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FiscalIntent {
+    /// Stable external correction basis, absent for legacy numbered corrections.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correction_basis_ref: Option<String>,
+    /// Independently evaluated correction policy, without changing the frozen route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correction_policy: Option<FiscalPolicy>,
     /// Internal ULID.
     pub id: PrefixedUlid,
     /// Deterministic donor-style public intent reference.

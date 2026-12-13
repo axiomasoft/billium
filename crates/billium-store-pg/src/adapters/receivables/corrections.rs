@@ -101,12 +101,23 @@ impl<'a> Original<'a> {
         cmd: &FinancialCommand,
         publication: &OutboxEvent,
     ) -> Result<(), ProblemCode> {
+        self.record_part(tx, cmd, publication, 0).await
+    }
+
+    pub(super) async fn record_part(
+        &self,
+        tx: &mut TenantTx,
+        cmd: &FinancialCommand,
+        publication: &OutboxEvent,
+        part: i32,
+    ) -> Result<(), ProblemCode> {
         sqlx::query("INSERT INTO billium_receivable_correction
-            (receipt_id,billing_account_ref,currency,obligation_id,invoice_id,issue_receipt_id,kind,occurred_at,evidence)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8::text::timestamptz,$9)")
+            (receipt_id,billing_account_ref,currency,obligation_id,invoice_id,issue_receipt_id,kind,occurred_at,evidence,part)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8::text::timestamptz,$9,$10)")
             .bind(cmd.id().as_str()).bind(self.account).bind(self.currency).bind(self.obligation)
             .bind(self.invoice).bind(self.issue_receipt).bind(&publication.topic)
             .bind(publication.occurred_at.to_string()).bind(publication.payload.canonical()?)
+            .bind(part)
             .execute(tx.conn()).await.map_err(write_error)?;
         Ok(())
     }

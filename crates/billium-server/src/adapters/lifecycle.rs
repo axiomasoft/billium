@@ -68,7 +68,7 @@ impl Readiness {
         } else if self.composition.accounting_wakeup && !self.wakeup_healthy.load(Ordering::Acquire)
         {
             "billium.server.accounting_wakeup_unavailable"
-        } else if self.composition.remote() {
+        } else if self.composition.remote() && !self.composition.outgoing_payments {
             "billium.server.outgoing_disabled"
         } else {
             READY

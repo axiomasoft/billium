@@ -140,7 +140,9 @@ async fn one_overdue_step_delivers_one_reminder_and_commits_the_ack() -> Result<
                     version: DecimalId::new(1)?,
                     minimum_outstanding: Money::new(1, money.currency),
                     recovery_horizon_seconds: 3600,
-                    steps: vec![DunningPolicyStep {
+                    grace_signal_after_seconds: None,
+                    read_only_signal_after_seconds: None,
+                    steps: vec![DunningPolicyStep::Notification {
                         delay_seconds: 60,
                         template_ref: "dunning_reminder".into(),
                         template_revision: "v1".into(),
@@ -167,6 +169,7 @@ async fn one_overdue_step_delivers_one_reminder_and_commits_the_ack() -> Result<
                 input: DunningAction::OpenCase(OpenDunningCase {
                     obligation_ref: "overdue-debt".into(),
                     policy_version_ref: published.policy_version_ref.clone(),
+                    collection: None,
                 }),
             },
         )
@@ -223,7 +226,9 @@ async fn one_overdue_step_delivers_one_reminder_and_commits_the_ack() -> Result<
             version: DecimalId::new(2)?,
             minimum_outstanding: Money::new(1, money.currency),
             recovery_horizon_seconds: 3600,
-            steps: vec![DunningPolicyStep {
+            grace_signal_after_seconds: None,
+            read_only_signal_after_seconds: None,
+            steps: vec![DunningPolicyStep::Notification {
                 delay_seconds: 0,
                 template_ref: "dunning_reminder".into(),
                 template_revision: "v2".into(),
@@ -264,7 +269,9 @@ async fn one_overdue_step_delivers_one_reminder_and_commits_the_ack() -> Result<
         version: DecimalId::new(1)?,
         minimum_outstanding: Money::new(1, money.currency),
         recovery_horizon_seconds: 1,
-        steps: vec![DunningPolicyStep {
+        grace_signal_after_seconds: None,
+        read_only_signal_after_seconds: None,
+        steps: vec![DunningPolicyStep::Notification {
             delay_seconds: 0,
             template_ref: "dunning_reminder".into(),
             template_revision: "v2".into(),
@@ -285,6 +292,7 @@ async fn one_overdue_step_delivers_one_reminder_and_commits_the_ack() -> Result<
         DunningAction::OpenCase(OpenDunningCase {
             obligation_ref: "overdue-debt".into(),
             policy_version_ref: expired.policy_version_ref,
+            collection: None,
         }),
     )
     .await?;
@@ -349,7 +357,11 @@ async fn one_overdue_step_delivers_one_reminder_and_commits_the_ack() -> Result<
         .map_err(|p| format!("{p:?}"))?;
     accepted(&result)?;
     let replay = reminders
-        .dispatch(&operator, "reclaimed", run(at, 10, 11)?)
+        .dispatch(
+            &operator,
+            "reclaimed",
+            run(billium_collection::add_seconds(at, 1)?, 50, 51)?,
+        )
         .await
         .map_err(|p| format!("{p:?}"))?;
     assert!(replay.replayed);

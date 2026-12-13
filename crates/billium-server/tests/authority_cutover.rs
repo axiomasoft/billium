@@ -3,6 +3,8 @@
 #[path = "../../billium-store-pg/tests/support/active_session.rs"]
 mod active_session;
 mod http_server;
+#[path = "authority_cutover/payment_cycle.rs"]
+mod payment_cycle;
 #[path = "../../billium-store-pg/tests/support/mod.rs"]
 mod support;
 
@@ -60,14 +62,26 @@ async fn record_obligation(
         "obligation-after" => "obl_01J00000000000000000000002",
         _ => "obl_01J00000000000000000000003",
     };
+    let command = json!({"operation":"recordObligation","input":{
+        "billingAccountRef":"account-1","obligationRef":obligation_ref,"basisRef":command_key,
+        "customerRef":"buyer-1","componentRef":"item",
+        "termsDigest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "money":{"minor":"12000","currency":"RUB"}
+    }});
+    receivable_command(http, origin, signer, verifier, command_key, command).await
+}
+
+async fn receivable_command(
+    http: &reqwest::Client,
+    origin: &str,
+    signer: &Ed25519Signer,
+    verifier: &Ed25519Verifier,
+    command_key: &str,
+    command: Value,
+) -> Result<(u16, Value), Box<dyn Error>> {
     let input = json!({
         "schema":"ledger.receivable.command.v1","sellerRef":"seller-a","environment":"test","installationRef":"inst-test",
-        "commandKey":command_key,"command":{"operation":"recordObligation","input":{
-            "billingAccountRef":"account-1","obligationRef":obligation_ref,"basisRef":command_key,
-            "customerRef":"buyer-1","componentRef":"item",
-            "termsDigest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "money":{"minor":"12000","currency":"RUB"}
-        }}
+        "commandKey":command_key,"command":command
     }).to_string();
     let response = http
         .post(format!(
@@ -136,6 +150,12 @@ async fn sealed_writer_cannot_commit_and_successor_replays_original_receipt()
         record_obligation(&http, &old_origin, &client, &verifier, "obligation-before").await?;
     assert_eq!(status, 200, "{previous}");
     assert_eq!(previous["replayed"], false);
+    let (status, settlement) = receivable_command(&http, &old_origin, &client, &verifier, "cutover-intent", json!({
+        "operation":"declareSettlementIntent","input":{"billingAccountRef":"account-1","businessIntentRef":"cutover-intent",
+        "currency":"RUB","obligationRefs":["obl_01J00000000000000000000001"],"policyVersion":"pro_rata_open/1"}
+    })).await?;
+    assert_eq!(status, 200, "{settlement}");
+    let mut payment = payment_cycle::Cycle::capture(&store, &scope, &config).await?;
 
     let plan = json!({"schema":"billium.authority.cutover.v1","scope":cutover_scope,
         "evidenceDigest":scan_json_strict(include_bytes!("../../../conformance/import/frozen-tail.json"))?.envelope_digest("")?,
@@ -207,6 +227,7 @@ async fn sealed_writer_cannot_commit_and_successor_replays_original_receipt()
     let sealed = succeeded(operator(&settings, &url, &seal)?)?;
     assert_eq!(sealed["phase"], "seal");
     assert_eq!(sealed["planDigest"], plan_digest);
+    payment.stale_writer(&config).await?;
     let (status, problem) =
         record_obligation(&http, &old_origin, &client, &verifier, "obligation-after").await?;
     assert_eq!(
@@ -254,6 +275,12 @@ async fn sealed_writer_cannot_commit_and_successor_replays_original_receipt()
             .0,
         423
     );
+    let reconciliation = payment.refund(&config).await?;
+    let refund_restart_started = Instant::now();
+    pg.restart()?;
+    let refund_restart_time = refund_restart_started.elapsed();
+    assert_eq!(payment.balance(2).await?, reconciliation);
+    assert_eq!(payment.balance(1).await?["unappliedCashMinor"], "12000");
 
     // Roll forward after the successor's write. Keep both receipts available.
     let mut forward = plan.clone();
@@ -281,6 +308,7 @@ async fn sealed_writer_cannot_commit_and_successor_replays_original_receipt()
     config["attachment_generation"] = json!(2);
     config["owner_session_ref"] = json!("owner-3");
     config["certificate"] = forward_receipt["certificateDigest"].clone();
+    payment.replay(&config, &reconciliation).await?;
     let (_forward, origin) = http_server::start(pg, &config, &server)?;
     for (key, original) in [
         ("obligation-before", &previous),
@@ -296,10 +324,11 @@ async fn sealed_writer_cannot_commit_and_successor_replays_original_receipt()
     assert_eq!(status, 200, "{third}");
     assert_eq!(third["replayed"], false);
     let mut read = store.begin_read(&scope).await?;
-    let epochs: Vec<i64> =
-        sqlx::query_scalar("SELECT session_epoch FROM billium_money_commit_log ORDER BY commit_no")
-            .fetch_all(read.conn())
-            .await?;
+    let epochs: Vec<i64> = sqlx::query_scalar(
+        "SELECT DISTINCT session_epoch FROM billium_money_commit_log ORDER BY session_epoch",
+    )
+    .fetch_all(read.conn())
+    .await?;
     assert_eq!(epochs, [1, 2, 3]);
     let balances: Vec<(i64, String)> = sqlx::query_as(
         "SELECT amount_due_minor, currency FROM billium_obligation ORDER BY obligation_ref",
@@ -315,7 +344,7 @@ async fn sealed_writer_cannot_commit_and_successor_replays_original_receipt()
         ]
     );
     read.commit().await?;
-    let elapsed = start.elapsed() - restart_time - drain_time;
+    let elapsed = start.elapsed() - restart_time - refund_restart_time - drain_time;
     assert!(elapsed < Duration::from_secs(5), "smoke took {elapsed:?}");
     println!(
         "{}",
@@ -323,7 +352,9 @@ async fn sealed_writer_cannot_commit_and_successor_replays_original_receipt()
             "scenario":"P8.3 local PG 19 rehearsal",
             "scope":cutover_scope,"seal":sealed,"activation":active,
             "previous":previous,"replay":replay,"next":next,"commitEpochs":["1","2","3"],"rollForward":forward_receipt,
-            "staleWriterStatus":423,"measuredMilliseconds":elapsed.as_millis().to_string()
+            "staleWriterStatus":423,"measuredMilliseconds":elapsed.as_millis().to_string(),
+            "paymentCaptureMinor":"12000","refundMinor":"3000","refundFrozenMerchantRevision":"v1",
+            "reconciliationAfterRestartAndRollForward":reconciliation
         })
     );
     Ok(())

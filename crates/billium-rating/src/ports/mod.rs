@@ -2,6 +2,19 @@ use billium_core::{PrefixedUlid, UtcTimestamp};
 
 use crate::{PriceKey, PriceVersion, PricingInput};
 
+/// Publish host tax-policy metadata through CommandBus.
+pub struct PublishTaxPolicy {
+    /// Trusted command identity.
+    pub id: PrefixedUlid,
+    /// Publication instant.
+    pub received_at: UtcTimestamp,
+    /// Expected frontier and proposed metadata.
+    pub input: crate::PublishTaxPolicyInput,
+}
+
+/// Read the current scoped tax-policy frontier.
+pub struct ReadTaxPolicy(pub String);
+
 /// Publish an immutable price through CommandBus.
 pub struct PublishPrice {
     /// Candidate command receipt ID supplied by the host.

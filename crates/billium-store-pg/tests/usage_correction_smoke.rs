@@ -7,6 +7,8 @@ mod correction_period;
 mod isolation;
 #[path = "support/receivables.rs"]
 mod ledger_fixture;
+#[path = "support/tax_policy.rs"]
+mod tax_policy;
 use ledger_fixture as ledger;
 #[path = "support/ledger.rs"]
 mod financial;
@@ -212,9 +214,10 @@ async fn late_usage_books_original_period_delta_once() -> Result<(), Box<dyn Err
         occurrence_ref: occurrence.occurrence_ref.clone(),
         expected_basis_ref: occurrence.rated_basis_ref.clone(),
         usage: pin(&frozen)?,
+        tax: None,
+        tax_policy: None,
         credit_mode: None,
     };
-    correction_period::check_frozen_tax(&input)?;
     let mut replacement_price = price.clone();
     replacement_price.key.version = DecimalId::new(2)?;
     replacement_price.terms = PriceTerms::Fixed {
@@ -379,14 +382,12 @@ async fn late_usage_books_original_period_delta_once() -> Result<(), Box<dyn Err
         ctx: ctx.clone(),
         at: NOW.parse()?,
     };
-    issued_usage::issue(&finance, 27, "supplemental", obligation_ref).await?;
     let billium_schedule::OccurrenceOutcome::Obligated {
         obligation_ref: original,
     } = &occurrence.outcome
     else {
         return Err("missing original obligation".into());
     };
-    issued_usage::issue(&finance, 40, "original", original).await?;
     let submitted = submission(8, "fact-2", "50")?;
     correction_period::revise(&usage, &usage_ctx, &submitted.original, 29, "0").await?;
     let revised = correction_period::revise(
@@ -405,8 +406,10 @@ async fn late_usage_books_original_period_delta_once() -> Result<(), Box<dyn Err
         )
         .await
         .map_err(|p| p.title)?;
-    correction_period::check_split(&finance, &schedule, &correction, pin(&split)?).await?;
-    correction_period::revise(&usage, &usage_ctx, &revised, 46, "100").await?;
+    let split_credit =
+        correction_period::check_split(&finance, &schedule, &correction, pin(&split)?, original)
+            .await?;
+    let zero = correction_period::revise(&usage, &usage_ctx, &revised, 46, "0").await?;
     let next = usage
         .dispatch(
             &usage_ctx,
@@ -417,8 +420,10 @@ async fn late_usage_books_original_period_delta_once() -> Result<(), Box<dyn Err
         .map_err(|p| p.title)?;
     let mut undo = CorrectOccurrenceUsage {
         occurrence_ref: occurrence.occurrence_ref.clone(),
-        expected_basis_ref: correction.corrected_basis_ref.clone(),
+        expected_basis_ref: split_credit.corrected_basis_ref.clone(),
         usage: pin(&next)?,
+        tax: None,
+        tax_policy: None,
         credit_mode: None,
     };
     assert_eq!(
@@ -441,10 +446,13 @@ async fn late_usage_books_original_period_delta_once() -> Result<(), Box<dyn Err
             credit.delta.tax.minor,
             credit.delta.gross.minor
         ),
-        (-4000, 0, -4000)
+        (-2000, 0, -2000)
     );
     assert_eq!(credit.original_basis_ref, occurrence.rated_basis_ref);
-    assert_eq!(credit.predecessor_basis_ref, correction.corrected_basis_ref);
+    assert_eq!(
+        credit.predecessor_basis_ref,
+        split_credit.corrected_basis_ref
+    );
     assert_eq!(credit.service_period, occurrence.period.service_period);
     assert!(matches!(
         credit.outcome,
@@ -459,12 +467,32 @@ async fn late_usage_books_original_period_delta_once() -> Result<(), Box<dyn Err
     }
     assert_eq!(
         correction_period::balances(&finance).await?,
-        [(10000, 6000), (4000, 4000)]
+        [(10000, 0), (4000, 0)]
     );
     let history = schedule
-        .execute(&scope, ReadOccurrenceCorrections(occurrence.occurrence_ref))
+        .execute(
+            &scope,
+            ReadOccurrenceCorrections(occurrence.occurrence_ref.clone()),
+        )
         .await
         .map_err(|p| p.title)?;
-    assert_eq!(history, [correction, credit]);
+    assert_eq!(history, [correction, split_credit, credit.clone()]);
+    correction_period::revise(&usage, &usage_ctx, &zero, 50, "100").await?;
+    let restored = usage
+        .dispatch(
+            &usage_ctx,
+            "restore-usage",
+            freeze(51, Some(pin(&next)?.snapshot_digest))?,
+        )
+        .await
+        .map_err(|p| p.title)?;
+    correction_period::check_tax_replacement(
+        &finance,
+        &schedule,
+        &pricing,
+        credit,
+        pin(&restored)?,
+    )
+    .await?;
     Ok(())
 }

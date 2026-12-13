@@ -25,9 +25,16 @@ pub enum FiscalCommand {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CorrectFiscal {
+    /// Stable external basis; revision is allocated under the original intent lock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correction_basis_ref: Option<String>,
+    /// Optional host-attested exceptional correction evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exposure_provenance: Option<billium_platform::JsonObject>,
     /// Original intent ID.
     pub parent_ref: PrefixedUlid,
     /// Stable positive revision of the original receipt.
+    #[serde(default)]
     pub revision: u32,
     /// Exact correction amount.
     pub money: Money,
@@ -36,17 +43,36 @@ pub struct CorrectFiscal {
 }
 
 /// Authenticated external owner evidence for an embedded cash effect.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectFiscal {
+    /// External fiscal status; existing projection requests mean registered.
+    #[serde(default)]
+    pub status: ExternalFiscalStatus,
     /// Cash attempt being projected.
     pub attempt_ref: PrefixedUlid,
     /// Amount independently verified in the external receipt.
     pub money: Money,
     /// Stable receipt reference of the original executor.
+    #[serde(default)]
     pub receipt_ref: String,
     /// Host-verified external evidence.
     pub evidence_ref: String,
+}
+
+/// Authenticated external executor receipt lifecycle.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExternalFiscalStatus {
+    /// Accepted externally, not yet registered.
+    Pending,
+    /// External registration outcome is not known.
+    Unknown,
+    /// External owner confirms a stable receipt identity.
+    #[default]
+    Registered,
+    /// External owner certifies a terminal fiscal rejection.
+    RejectedTerminal,
 }
 
 /// Fiscal SPI work. Each claim and its outcome have independent command IDs.

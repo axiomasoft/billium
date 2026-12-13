@@ -285,11 +285,18 @@ async fn fiscal_smoke() -> Result<(), Box<dyn std::error::Error>> {
                 .await
                 .map_err(|p| p.title)?;
             fixture::accepted(&due)?;
+            let mut deadline_tx = store.begin_read(&scope).await?;
+            let schedule: (i32, String) = sqlx::query_as(
+                "SELECT lookup_attempts,to_char(next_lookup_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
+                 FROM billium_fiscal_intent WHERE id=$1",
+            ).bind(prepared.id.as_str()).fetch_one(deadline_tx.conn()).await?;
+            deadline_tx.commit().await?;
+            assert_eq!(schedule, (1, "2026-11-17T00:03:00Z".into()));
             let early = fiscal
                 .dispatch(
                     &writer,
                     "retry-too-early",
-                    lookup(64, "2026-11-17T00:01:59Z"),
+                    lookup(64, "2026-11-17T00:02:59Z"),
                 )
                 .await
                 .map_err(|p| p.title)?;
@@ -368,6 +375,8 @@ async fn fiscal_smoke() -> Result<(), Box<dyn std::error::Error>> {
     assert_ne!(issued[0].external_id, issued[1].external_id);
     let sale = &issued[0];
     let correct = FiscalCommand::Correct(billium_execution::CorrectFiscal {
+        correction_basis_ref: None,
+        exposure_provenance: None,
         parent_ref: sale.id.clone(),
         revision: 1,
         money: Money::new(7, sale.money.currency),

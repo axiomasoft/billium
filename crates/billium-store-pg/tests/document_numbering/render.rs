@@ -53,6 +53,8 @@ impl DocumentRenderer for DocumentHost {
                     .map_err(|_| ProblemCode::LookupUnavailable)?;
             }
             Ok(RenderedArtifact {
+                diagnostics: JsonObject::parse(b"{}")?,
+                asset_refs: vec![],
                 content_type: "application/pdf".into(),
                 bytes: BYTES.into(),
             })
@@ -61,6 +63,14 @@ impl DocumentRenderer for DocumentHost {
 }
 
 impl DocumentStorage for DocumentHost {
+    fn delete_orphan<'a>(
+        &'a self,
+        _: DocumentScope<'a>,
+        _: &'a StoredBlob,
+    ) -> PortFuture<'a, bool> {
+        Box::pin(async { Err(ProblemCode::CapabilityUnsupported.into()) })
+    }
+
     fn store<'a>(
         &'a self,
         scope: DocumentScope<'a>,
@@ -177,6 +187,8 @@ pub(super) async fn smoke(
         )
     };
     let request = RequestRender {
+        asset_refs: vec![],
+        retention_pinned_until: None,
         legal_document_ref: legal.legal_document_ref.clone(),
         template,
         renderer,
@@ -390,5 +402,31 @@ pub(super) async fn smoke(
             .map(|p| p.code()),
         Some(ProblemCode::IdempotencyConflict),
     );
+    super::delivery::history(
+        store,
+        restart,
+        ctx,
+        at,
+        &queued,
+        1000,
+        billium_documents::DocumentDeliveryStatus::Signed,
+    )
+    .await
+    .map_err(|error| format!("signed history: {error}"))?;
+    let rejected = docs
+        .dispatch(ctx, "rejected-attempt", attempt(1200)?)
+        .await
+        .map_err(|p| format!("queue rejected: {}", p.title))?;
+    super::delivery::history(
+        store,
+        restart,
+        ctx,
+        at,
+        &rejected,
+        1300,
+        billium_documents::DocumentDeliveryStatus::Rejected,
+    )
+    .await
+    .map_err(|error| format!("rejected history: {error}"))?;
     Ok(())
 }

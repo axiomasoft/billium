@@ -396,6 +396,8 @@ async fn sponsor_pays_base_and_customer_pays_metered_overage() -> Result<(), Box
     let corrected =
         sponsored_usage::freeze_overage(store.clone(), &scope, "250", Some(&charged)).await?;
     let correction = billium_schedule::CorrectOccurrenceUsage {
+        tax: None,
+        tax_policy: None,
         occurrence_ref: read.overage.occurrence_ref.clone(),
         expected_basis_ref: read.overage.rated_basis_ref.clone(),
         usage: corrected,

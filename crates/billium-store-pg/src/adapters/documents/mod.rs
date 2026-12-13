@@ -1,9 +1,13 @@
 mod catalog;
 mod configured_render;
+mod corrections;
+mod credit;
+mod delivery;
 pub use configured_render::{ConfiguredRender, RenderCoordinates};
 mod issue;
 mod render;
 mod render_workflow;
+mod storage;
 
 pub use render_workflow::PgDocumentRendering;
 

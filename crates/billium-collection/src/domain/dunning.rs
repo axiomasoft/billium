@@ -17,20 +17,63 @@ pub struct DunningPolicy {
     pub recovery_horizon_seconds: u32,
     /// Ordered collection steps, numbered from one.
     pub steps: Vec<DunningPolicyStep>,
+    /// Delay from case opening before a grace signal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grace_signal_after_seconds: Option<u32>,
+    /// Delay from case opening before a read-only signal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_only_signal_after_seconds: Option<u32>,
 }
 
-/// One scheduled customer notification.
+/// One scheduled notification or saved-method charge.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DunningPolicyStep {
-    /// Delay in seconds from eligibility or the prior delivery.
-    pub delay_seconds: u32,
-    /// Host template identity.
-    pub template_ref: String,
-    /// Frozen host template revision.
-    pub template_revision: String,
-    /// Delivery channel.
-    pub channel: NotificationChannel,
+#[serde(untagged, deny_unknown_fields)]
+pub enum DunningPolicyStep {
+    /// Idempotent notification using a frozen template.
+    #[serde(rename_all = "camelCase")]
+    Notification {
+        /// Delay in seconds from eligibility or the prior delivery.
+        delay_seconds: u32,
+        /// Host template identity.
+        template_ref: String,
+        /// Frozen host template revision.
+        template_revision: String,
+        /// Delivery channel.
+        channel: NotificationChannel,
+    },
+    /// Saved-method collection under current consent and debt guards.
+    #[serde(rename_all = "camelCase")]
+    Charge {
+        /// Initial scheduling delay.
+        delay_seconds: u32,
+        /// Explicit decline retry policy.
+        charge: super::DunningChargePolicy,
+    },
+}
+
+impl DunningPolicyStep {
+    /// Scheduling delay shared by both action lanes.
+    pub fn delay_seconds(&self) -> u32 {
+        match self {
+            Self::Notification { delay_seconds, .. } | Self::Charge { delay_seconds, .. } => {
+                *delay_seconds
+            }
+        }
+    }
+
+    fn validate(&self) -> bool {
+        match self {
+            Self::Notification {
+                template_ref,
+                template_revision,
+                ..
+            } => valid_reference(template_ref) && valid_reference(template_revision),
+            Self::Charge {
+                delay_seconds,
+                charge,
+            } => charge.validate().is_ok() && charge.max_backoff_seconds >= *delay_seconds,
+        }
+    }
 }
 
 /// Supported transport lanes from the collection notification contract.
@@ -61,6 +104,8 @@ pub enum DunningStatus {
     Exhausted,
     /// An operator permanently stopped scheduling.
     Cancelled,
+    /// Ledger confirms that the collectible balance is zero.
+    Settled,
 }
 
 /// Case snapshot pinned to one policy version.
@@ -81,8 +126,17 @@ pub struct DunningCase {
     pub step_no: u32,
     /// Anchor for the recovery horizon.
     pub eligible_at: UtcTimestamp,
+    /// Opening instant; older notification-only cases use eligibility as fallback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened_at: Option<UtcTimestamp>,
     /// Earliest instant for the current step.
     pub next_attempt_at: Option<UtcTimestamp>,
+    /// Optional saved-method mandate and scheduler authority.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection: Option<super::DunningCollection>,
+    /// Number of definitive declines, independent of transport retries.
+    #[serde(default)]
+    pub business_declines: u32,
 }
 
 /// Allowed privileged interventions on idle cases.
@@ -111,9 +165,7 @@ impl DunningPolicy {
             || self.recovery_horizon_seconds == 0
             || !(1..=100).contains(&self.steps.len())
             || self.steps.iter().any(|step| {
-                step.delay_seconds > self.recovery_horizon_seconds
-                    || !valid_reference(&step.template_ref)
-                    || !valid_reference(&step.template_revision)
+                step.delay_seconds() > self.recovery_horizon_seconds || !step.validate()
             })
         {
             return Err(ProblemCode::ValidationInvalid);
@@ -147,7 +199,7 @@ impl DunningPolicy {
         let Some(step) = self.step(step_no) else {
             return Ok(None);
         };
-        let next = add_seconds(anchor, step.delay_seconds)?;
+        let next = add_seconds(anchor, step.delay_seconds())?;
         Ok((next.inner() <= self.deadline(eligible_at)?.inner()).then_some(next))
     }
 
@@ -224,7 +276,9 @@ mod tests {
             version: DecimalId::new(1)?,
             minimum_outstanding: Money::new(1, "RUB".parse()?),
             recovery_horizon_seconds: 600,
-            steps: vec![DunningPolicyStep {
+            grace_signal_after_seconds: None,
+            read_only_signal_after_seconds: None,
+            steps: vec![DunningPolicyStep::Notification {
                 delay_seconds: 60,
                 template_ref: "dunning_reminder".into(),
                 template_revision: "v1".into(),

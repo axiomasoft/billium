@@ -231,7 +231,7 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
         verifier: Ed25519Verifier::new(HashMap::from([(config.client_kid, client)])),
         signer: Ed25519Signer::new(config.server_kid, signer),
     };
-    let app = if readiness.composition.remote() {
+    let app = if readiness.composition.remote() && !readiness.composition.outgoing_payments {
         router_with_remote_operations(host, config.host_operations)?
     } else {
         let bindings = ledger_bindings(host.store.clone())?;

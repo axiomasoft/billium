@@ -1,4 +1,6 @@
 mod commands;
+mod correction;
+mod projection;
 mod work;
 
 use super::{ExecutionContext, applied, prepare, problem, unavailable, with_prefix};

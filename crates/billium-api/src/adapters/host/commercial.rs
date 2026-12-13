@@ -5,7 +5,8 @@ use billium_core::{PrefixedUlid, ProblemCode};
 use billium_ports::{CommandBus, SemanticQuery};
 use billium_rating::{
     BookRating, BookRatingInput, CommitmentBasis, Decimal, PriceKey, PriceVersion, PricingInput,
-    PublishPrice, QuotePrice, ReadPrice, ReplayRating,
+    PublishPrice, PublishTaxPolicy, PublishTaxPolicyInput, QuotePrice, ReadPrice, ReadTaxPolicy,
+    ReplayRating,
 };
 use billium_schedule::{
     ApplyScheduleRevision, BookSponsoredSlot, CorrectOccurrenceUsage, EnsureOccurrence,
@@ -27,6 +28,7 @@ use super::{CommandRequest, LedgerHost, Outcome, decode, identity, mount, receip
 )]
 enum Command {
     PublishPrice(PriceVersion),
+    PublishTaxPolicy(PublishTaxPolicyInput),
     BookRating(BookRatingInput),
     ApplyScheduleRevision(ApplyScheduleRevision),
     EnsureOccurrence(Box<EnsureOccurrence>),
@@ -43,6 +45,7 @@ enum Command {
 )]
 enum Query {
     ReadPrice(PriceKey),
+    ReadTaxPolicy(String),
     QuotePrice { key: PriceKey, input: QuoteInput },
     ReplayRating(PrefixedUlid),
     QuotePeriod { terms: ScheduleTerms, ordinal: u32 },
@@ -100,6 +103,19 @@ async fn command(host: &LedgerHost, body: Value) -> Outcome {
         };
     }
     let result = match command {
+        Command::PublishTaxPolicy(input) => {
+            pricing
+                .dispatch(
+                    &ctx.scope,
+                    &command_key,
+                    PublishTaxPolicy {
+                        id,
+                        received_at,
+                        input,
+                    },
+                )
+                .await?
+        }
         Command::PublishPrice(price) => {
             pricing
                 .dispatch(
@@ -140,6 +156,14 @@ async fn query(host: &LedgerHost, mut body: Value) -> Outcome {
     let schedule = PgSchedule::new(host.store.clone());
     let schema = "commercial.result.v1";
     match decode(body["query"].take())? {
+        Query::ReadTaxPolicy(reference) => response(
+            host,
+            schema,
+            pricing
+                .execute(scope, ReadTaxPolicy(reference))
+                .await?
+                .ok_or(ProblemCode::ReferenceUnknown)?,
+        ),
         Query::ReadPrice(key) => response(
             host,
             schema,
@@ -203,5 +227,33 @@ async fn query(host: &LedgerHost, mut body: Value) -> Outcome {
                 .await?
                 .ok_or(ProblemCode::ReferenceUnknown)?,
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn tax_policy_operations_reject_ambiguous_dates_and_revisions()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut input = json!({"operation":"publishTaxPolicy","input":{"expectedRevision":"1","policy":{"policyRef":"host-tax","policyVersion":"v2","effectiveFrom":"2026-01-01","effectiveTo":null}}});
+        assert!(matches!(
+            serde_json::from_value::<Command>(input.clone())?,
+            Command::PublishTaxPolicy(_)
+        ));
+        input["input"]["expectedRevision"] = json!(1);
+        assert!(serde_json::from_value::<Command>(input.clone()).is_err());
+        input["input"]["expectedRevision"] = json!("1");
+        input["input"]["policy"]["effectiveFrom"] = json!("2026-01-01T00:00:00+00:00");
+        assert!(serde_json::from_value::<Command>(input).is_err());
+        assert!(matches!(
+            serde_json::from_value::<Query>(
+                json!({"operation":"readTaxPolicy","input":"host-tax"})
+            )?,
+            Query::ReadTaxPolicy(_)
+        ));
+        Ok(())
     }
 }

@@ -14,6 +14,14 @@ pub enum DunningAction {
     MigratePolicy(MigrateDunningCasePolicy),
     /// Apply a privileged action and publish its audit signal.
     Intervene(ApplyManualIntervention),
+    /// Register or retire the recurring scheduling authority.
+    RegisterOwner(crate::RecurringOwner),
+    /// Authorize the due charge against current debt and consent.
+    AuthorizeCharge(AuthorizeDunningCharge),
+    /// Reconcile a charge against persisted execution and ledger evidence.
+    ReconcileCharge(ReconcileDunningCharge),
+    /// Publish due advisory signals once per policy version.
+    EvaluateSignals(EvaluateDunningSignals),
 }
 
 /// Start collection for an existing ledger obligation.
@@ -24,6 +32,9 @@ pub struct OpenDunningCase {
     pub obligation_ref: String,
     /// Immutable policy identifier.
     pub policy_version_ref: PrefixedUlid,
+    /// Saved-method mandate and scheduler authority for charge policies.
+    #[serde(default)]
+    pub collection: Option<crate::DunningCollection>,
 }
 
 /// Change the policy of an idle case.
@@ -97,12 +108,15 @@ pub struct ReadDunningCase {
 }
 
 /// Scoped scheduling and delivery result.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DunningCaseView {
     /// Current scheduling snapshot.
     pub case: DunningCase,
     /// A step is present once its first lease commits.
     pub step: Option<DunningStep>,
+    /// Pending saved-method authorization, retained through restarts.
+    pub charge: Option<crate::CollectionAuthorization>,
 }
 
 /// Persisted step with the transport outcome, when acknowledged.
@@ -123,4 +137,44 @@ pub enum DunningSignal {
     CustomerActionRequired,
     /// An operator changed the schedule.
     ManualIntervention,
+    /// Host may apply a grace policy.
+    Grace,
+    /// Host may restrict access.
+    ReadOnly,
+    /// Ledger confirmed settlement.
+    RenewalSucceeded,
+    /// Provider definitively refused the charge.
+    RenewalFailed,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+/// Compare-and-set authorization for a due saved-method step.
+pub struct AuthorizeDunningCharge {
+    /// Case identity.
+    pub case_ref: PrefixedUlid,
+    /// Required case revision.
+    pub expected_revision: DecimalId,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+/// Advance only after a persisted definitive execution result.
+pub struct ReconcileDunningCharge {
+    /// Case identity.
+    pub case_ref: PrefixedUlid,
+    /// Required case revision.
+    pub expected_revision: DecimalId,
+    /// Authenticated classification, required only for a persisted decline.
+    pub decline_category: Option<crate::DeclineCategory>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+/// Evaluate advisory access signals without mutating host resources.
+pub struct EvaluateDunningSignals {
+    /// Case identity.
+    pub case_ref: PrefixedUlid,
+    /// Evaluation instant, never later than database time.
+    pub as_of: UtcTimestamp,
 }

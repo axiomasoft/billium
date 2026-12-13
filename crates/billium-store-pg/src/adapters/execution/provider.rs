@@ -17,6 +17,43 @@ use billium_ports::{CommandBus, PortFuture, SemanticQuery};
 
 const MODULES: &[&str] = &["platform", "ledger", "execution"];
 
+pub(super) async fn lock_capacity(tx: &mut TenantTx, namespace: &str) -> Result<(), ProblemCode> {
+    sqlx::query("SELECT namespace FROM billium_execution_capacity WHERE namespace=$1 FOR UPDATE")
+        .bind(namespace)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(unavailable)?
+        .ok_or(ProblemCode::ReferenceUnknown)?;
+    Ok(())
+}
+
+pub(super) async fn check_hold(tx: &mut TenantTx, namespace: &str) -> Result<(), ProblemCode> {
+    let held: bool = sqlx::query_scalar(
+        "SELECT financial_hold FROM billium_execution_capacity WHERE namespace=$1",
+    )
+    .bind(namespace)
+    .fetch_one(tx.conn())
+    .await
+    .map_err(unavailable)?;
+    if held {
+        return Err(ProblemCode::RecoveryRequired);
+    }
+    Ok(())
+}
+
+pub(super) async fn check_egress(
+    store: &crate::PgStore,
+    ctx: &ExecutionContext,
+) -> Result<(), billium_core::ProblemDetails> {
+    let mut tx = store
+        .begin_read(&ctx.financial.scope)
+        .await
+        .map_err(problem)?;
+    check_hold(&mut tx, &ctx.namespace).await?;
+    tx.commit().await.map_err(problem)?;
+    Ok(())
+}
+
 /// Read the frozen root by its scoped reservation identity.
 async fn root(
     tx: &mut TenantTx,
@@ -102,6 +139,7 @@ impl FinancialOperation<TenantTx> for Start<'_> {
             }
             PrefixedUlid::parse(&id).map_err(|_| ProblemCode::LookupUnavailable)?
         } else {
+            check_hold(tx, namespace).await?;
             let session = self
                 .ctx
                 .financial
@@ -132,10 +170,10 @@ impl FinancialOperation<TenantTx> for Start<'_> {
                 .await?;
             }
             let (capturable, refundable): (i64,i64) = sqlx::query_as(
-                "SELECT coalesce(sum(CASE WHEN action='authorize' AND outcome='confirmed' THEN requested_minor
-                    WHEN action IN ('capture','void') THEN -requested_minor ELSE 0 END),0)::bigint,
-                 coalesce(sum(CASE WHEN action IN ('execute','capture') AND outcome='confirmed' THEN requested_minor
-                    WHEN action='refund' THEN -requested_minor ELSE 0 END),0)::bigint
+                "SELECT coalesce(sum(CASE WHEN action='authorize' AND outcome='confirmed' THEN coalesce(actual_minor,requested_minor)
+                    WHEN action IN ('capture','void') THEN -coalesce(actual_minor,requested_minor) ELSE 0 END),0)::bigint,
+                 coalesce(sum(CASE WHEN action IN ('execute','capture') AND outcome='confirmed' THEN coalesce(actual_minor,requested_minor)
+                    WHEN action='refund' THEN -coalesce(actual_minor,requested_minor) ELSE 0 END),0)::bigint
                  FROM billium_execution_attempt WHERE reservation_ref=$1 AND outcome IS DISTINCT FROM 'declined'",
             ).bind(op.reservation_ref.as_str()).fetch_one(tx.conn()).await.map_err(unavailable)?;
             op.validate(
@@ -196,6 +234,7 @@ struct OutcomeReceipt<'a> {
 }
 
 struct Finish<'a> {
+    namespace: &'a str,
     attempt: &'a PaymentAttempt,
     outcome: ProviderOutcome,
     at: UtcTimestamp,
@@ -211,6 +250,7 @@ impl FinancialOperation<TenantTx> for Finish<'_> {
         cmd: &FinancialCommand,
     ) -> Result<AppliedCommand, BusinessRefusal> {
         let attempt = self.attempt;
+        lock_capacity(tx, self.namespace).await?;
         let outcome = match self.outcome {
             ProviderOutcome::Confirmed => "confirmed",
             ProviderOutcome::Declined => "declined",
@@ -337,6 +377,7 @@ impl CommandBus<DispatchPayment> for PgExecution {
                     expires_at,
                 )
                 .await?;
+                check_egress(&self.store, ctx).await?;
                 self.driver
                     .as_ref()
                     .ok_or(ProblemCode::RecoveryRequired)?
@@ -393,6 +434,7 @@ impl CommandBus<DispatchPayment> for PgExecution {
             PgFinancialRunner::new(
                 self.store.clone(),
                 Finish {
+                    namespace: &ctx.namespace,
                     attempt: &attempt,
                     outcome,
                     at: command.at,
