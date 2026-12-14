@@ -87,6 +87,7 @@ problem_codes! {
     LookupAmbiguous => ("billium.lookup.ambiguous", 409, "lookup", false, true, None),
     ModuleUnavailable => ("billium.module.unavailable", 409, "module", false, true, None),
     AuthUnauthenticated => ("billium.auth.unauthenticated", 401, "auth", false, true, None),
+    QuoteStale => ("QUOTE_STALE", 409, "quote", false, false, None),
 }
 
 impl fmt::Display for ProblemCode {

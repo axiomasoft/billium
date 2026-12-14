@@ -41,6 +41,17 @@ final readonly class JsonObject
         return isset($this->fields[$name]) ? $this->object($name) : null;
     }
 
+    /** @return list<self> */
+    public function objectList(string $name): array
+    {
+        $value = $this->fields[$name] ?? null;
+        if (!is_array($value) || !array_is_list($value)) {
+            throw new UnexpectedValueException("Invalid Billium list field {$name}.");
+        }
+
+        return array_map(self::fromValue(...), $value);
+    }
+
     public function string(string $name): string
     {
         return $this->optionalString($name) ?? throw new UnexpectedValueException("Missing Billium field {$name}.");

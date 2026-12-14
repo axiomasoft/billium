@@ -14,6 +14,7 @@ use super::{
     receipt::{claim, unavailable},
 };
 use crate::{PgStore, TenantScope, TenantTx};
+pub(super) mod quote;
 pub(super) mod tax_policy;
 
 const PUBLISH: &str = "rating.price_version.publish.v1";

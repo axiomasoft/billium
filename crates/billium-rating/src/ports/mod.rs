@@ -64,3 +64,27 @@ pub struct ReplayRating {
     /// Identity returned by booking.
     pub run_ref: PrefixedUlid,
 }
+
+/// Quote lifecycle operation dispatched through [`QuoteCommand`].
+#[derive(serde::Serialize)]
+pub enum QuoteOp {
+    /// Draft a new quote snapshot.
+    Draft(crate::DraftQuoteInput),
+    /// Accept a draft quote: `(quote_id, revision_digest, optional_source_revision)`.
+    Accept(PrefixedUlid, String, Option<String>),
+    /// Idempotently book an accepted quote: `(quote_id, optional_revision_digest)`.
+    Book(PrefixedUlid, Option<String>),
+}
+
+/// Quote snapshot lifecycle command dispatched through `CommandBus`.
+pub struct QuoteCommand {
+    /// Candidate command receipt ID supplied by the host.
+    pub id: PrefixedUlid,
+    /// Injected instant of execution.
+    pub received_at: UtcTimestamp,
+    /// Quote lifecycle operation.
+    pub op: QuoteOp,
+}
+
+/// Read one persisted quote snapshot by `qte_` ID through `SemanticQuery`.
+pub struct ReadQuote(pub PrefixedUlid);

@@ -4,7 +4,7 @@ use sqlx_core::migrate::{Migration, MigrationType, Migrator};
 
 const PLATFORM: &str = include_str!("../../../../migrations/platform/0001_installation_state.sql");
 
-pub(super) fn legacy_scripts() -> [(i64, &'static str, &'static str); 43] {
+pub(super) fn legacy_scripts() -> [(i64, &'static str, &'static str); 44] {
     [
         (1, "installation state", PLATFORM),
         (
@@ -216,6 +216,11 @@ pub(super) fn legacy_scripts() -> [(i64, &'static str, &'static str); 43] {
             43,
             "host tax policy frontier",
             include_str!("../../../../migrations/rating/0043_tax_policy.sql"),
+        ),
+        (
+            44,
+            "quote snapshots and booked charges",
+            include_str!("../../../../migrations/rating/0044_quote_snapshots.sql"),
         ),
     ]
 }
