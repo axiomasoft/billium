@@ -3,9 +3,13 @@ mod direct_import;
 pub(crate) mod overage;
 
 use super::live::{Host, Result};
+use billium_api::LedgerHost;
 use billium_core::scan_json_strict;
+use billium_import::edufy_39cf0ef4::{LookupRow, PROFILE, SCHEMA_HASH};
+use billium_ports::CommandBus;
+use billium_store_pg::multiseller::Store;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, Connection, PgConnection, SqlSafeStr};
 use std::collections::BTreeMap;
 
@@ -24,6 +28,7 @@ pub(super) struct DonorFixture {
 pub(super) struct SourceMigration {
     pub(super) name: String,
     pub(super) source_sha256: String,
+    pub(super) oracle_sha256: String,
     pub(super) source_ops_sha256: String,
     pub(super) oracle_ops_sha256: String,
     pub(super) within_transaction: bool,
@@ -144,10 +149,9 @@ async fn seed_source_history(db: &mut PgConnection, schema: &str) -> Result {
     Ok(())
 }
 
-async fn transfer_all_tables(
+async fn export_all_tables(
     db: &mut PgConnection,
     source: &str,
-    target: &str,
     expected_tables: usize,
 ) -> Result<BTreeMap<String, Vec<Value>>> {
     let tables = schema_tables(db, source).await?;
@@ -162,37 +166,119 @@ async fn transfer_all_tables(
         let rows: Vec<Value> = scan_json_strict(raw.as_bytes())?.decode()?;
         exported.insert(name.clone(), rows);
     }
+    Ok(exported)
+}
+
+async fn insert_table_rows(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    target: &str,
+    name: &str,
+    rows: &[Value],
+) -> Result {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let cols: Vec<String> = sqlx::query_scalar(
+        "SELECT format('%I', a.attname) FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = $1 AND c.relname = $2
+           AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '' ORDER BY a.attnum",
+    )
+    .bind(target)
+    .bind(name)
+    .fetch_all(&mut **tx)
+    .await?;
+    let list = cols.join(", ");
+    let insert = AssertSqlSafe(format!(
+        "INSERT INTO {target}.{name} ({list}) OVERRIDING SYSTEM VALUE
+         SELECT {list} FROM jsonb_populate_recordset(null::{target}.{name}, $1::jsonb)"
+    ))
+    .into_sql_str();
+    sqlx::query(insert)
+        .bind(serde_json::to_string(rows)?)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+async fn copy_schema_tables(
+    db: &mut PgConnection,
+    source: &str,
+    target: &str,
+    expected_tables: usize,
+) -> Result {
+    let exported = export_all_tables(db, source, expected_tables).await?;
     let mut tx = db.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = 'replica'")
         .execute(&mut *tx)
         .await?;
     for (name, rows) in &exported {
-        if rows.is_empty() {
-            continue;
-        }
-        let cols: Vec<String> = sqlx::query_scalar(
-            "SELECT format('%I', a.attname) FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
-             JOIN pg_namespace n ON n.oid = c.relnamespace
-             WHERE n.nspname = $1 AND c.relname = $2
-               AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '' ORDER BY a.attnum",
-        )
-        .bind(target)
-        .bind(name)
-        .fetch_all(&mut *tx)
-        .await?;
-        let list = cols.join(", ");
-        let insert = AssertSqlSafe(format!(
-            "INSERT INTO {target}.{name} ({list}) OVERRIDING SYSTEM VALUE
-             SELECT {list} FROM jsonb_populate_recordset(null::{target}.{name}, $1::jsonb)"
-        ))
-        .into_sql_str();
-        sqlx::query(insert)
-            .bind(serde_json::to_string(rows)?)
-            .execute(&mut *tx)
-            .await?;
+        insert_table_rows(&mut tx, target, name, rows).await?;
     }
     tx.commit().await?;
-    Ok(exported)
+    Ok(())
+}
+
+async fn materialize_tables(
+    db: &mut PgConnection,
+    target: &str,
+    tables: &BTreeMap<String, Vec<Value>>,
+) -> Result {
+    const ORDER: [&str; 8] = [
+        "billium_event_contract",
+        "billium_outbox_watermark",
+        "billium_idempotency_receipt",
+        "billium_allocation_receipt",
+        "billium_obligation",
+        "billium_invoice",
+        "billium_document_series",
+        "billium_opaque_receipt_lookup",
+    ];
+    let mut tx = db.begin().await?;
+    for name in ORDER {
+        if let Some(rows) = tables.get(name) {
+            insert_table_rows(&mut tx, target, name, rows).await?;
+        }
+    }
+    for (name, rows) in tables {
+        if !ORDER.contains(&name.as_str()) {
+            insert_table_rows(&mut tx, target, name, rows).await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn index_and_verify_receipts(host: &mut Host, rows: Vec<LookupRow>) -> Result {
+    let session = host.admit().await?;
+    let index = LedgerHost::legacy_receipt_index(Store::new(host.app.clone()));
+    let mut tx = host.owner.begin().await?;
+    for row in &rows {
+        assert_eq!(row.profile(), (PROFILE, SCHEMA_HASH));
+        sqlx::query(
+            "INSERT INTO billium_opaque_receipt_lookup SELECT r.* FROM
+             jsonb_populate_record(null::billium_opaque_receipt_lookup, $1::jsonb || jsonb_build_object('created_at', now())) r",
+        )
+        .bind(json!(row).to_string())
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+
+    for row in rows {
+        let digest = row.opaque_digest().to_owned();
+        let expected = row.source().command_key.clone();
+        index
+            .dispatch(&session, &digest, row)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        let verify = json!({"query": "verifyLegacyReceipt", "opaqueDigest": digest});
+        let reply = host.post("receipts/find-command", verify, 200).await?;
+        assert_eq!(reply["receipt"]["command_key"], expected);
+        assert_eq!(reply["receipt"]["hash_profile"], PROFILE);
+        assert_eq!(reply["receipt"]["schema_hash"], SCHEMA_HASH);
+    }
+    Ok(())
 }
 
 pub(super) async fn rehearse(host: &mut Host) -> Result {
@@ -218,7 +304,7 @@ pub(super) async fn rehearse(host: &mut Host) -> Result {
     )
     .execute(&mut host.owner)
     .await?;
-    transfer_all_tables(&mut host.owner, "source_39cf", "shadow_a391", 152).await?;
+    copy_schema_tables(&mut host.owner, "source_39cf", "shadow_a391", 152).await?;
     assert_eq!(
         manifest(&mut host.owner, "shadow_a391", 152).await?,
         source_manifest
@@ -235,9 +321,14 @@ pub(super) async fn rehearse(host: &mut Host) -> Result {
     let expected = manifest(&mut host.owner, "shadow_a391", 153).await?;
     assert_eq!(expected["billium_opaque_receipt_lookup"].0, 3);
 
-    // 3. Independent direct-import path: classify 30 migrations, materialize empty 153-table target,
-    //    export+verify all 152 tables from source_39cf into direct_import, then run synthesize().
-    direct_import::classify_migrations(&fixture)?;
+    // 3. Production direct-import path: export source_39cf read-only -> seal & persist via
+    //    PgHistory (CommandBus<ApplyHistory>) -> read back via SemanticQuery<HistoryKey> ->
+    //    classify 30 donor migrations with actual oracle_sha256 & run semantic backfills against
+    //    the persisted snapshot -> materialize empty 153-table target strictly from persisted output.
+    let exported = export_all_tables(&mut host.owner, "source_39cf", 152).await?;
+    let mut snapshot = direct_import::persist_and_load_snapshot(host, &exported).await?;
+    direct_import::classify_and_transform(&fixture, &mut snapshot)?;
+
     apply_base(&mut host.owner, "direct_import", &fixture).await?;
     sqlx::raw_sql(
         "TRUNCATE direct_import.billium_event_contract, direct_import.billium_outbox_watermark CASCADE;
@@ -257,16 +348,8 @@ pub(super) async fn rehearse(host: &mut Host) -> Result {
         0
     );
 
-    let exported =
-        transfer_all_tables(&mut host.owner, "source_39cf", "direct_import", 152).await?;
-    direct_import::verify_exported_archive(&exported)?;
-    let pre: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM direct_import.billium_opaque_receipt_lookup")
-            .fetch_one(&mut host.owner)
-            .await?;
-    assert_eq!(pre, 0);
-
-    direct_import::synthesize_and_verify(host).await?;
+    materialize_tables(&mut host.owner, "direct_import", &snapshot.tables).await?;
+    index_and_verify_receipts(host, snapshot.synthesize_rows()?).await?;
 
     let actual = manifest(&mut host.owner, "direct_import", 153).await?;
     for (tbl, count) in [
@@ -285,7 +368,7 @@ pub(super) async fn rehearse(host: &mut Host) -> Result {
         assert_eq!(actual.get(&name), Some(&entry), "{name}");
     }
     println!(
-        "39cf0ef4 -> a3910f44: 30 migrations classified (28 cosmetic, 2 semantic), 152 -> 153 tables, business rows and JCS SHA-256 identical"
+        "39cf0ef4 -> a3910f44: 30 migrations classified (28 unchanged, 2 semantic), 152 -> 153 tables, persisted via PgHistory, business rows and JCS SHA-256 identical"
     );
     Ok(())
 }

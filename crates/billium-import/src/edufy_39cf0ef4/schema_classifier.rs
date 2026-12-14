@@ -25,6 +25,9 @@ pub fn classify_and_backfill<T: Clone>(
     snapshot: &mut T,
     mut apply: impl FnMut(&str, &mut T) -> Result<(), &'static str>,
 ) -> Result<BTreeMap<String, Change>, &'static str> {
+    if source.len() != 30 {
+        return Err("DIRECT_IMPORT_UNEXPECTED_MIGRATION_COUNT");
+    }
     let mut changes = BTreeMap::new();
     for (name, old) in source {
         let new = target.get(name).ok_or("DIRECT_IMPORT_MISSING_MIGRATION")?;
@@ -41,9 +44,6 @@ pub fn classify_and_backfill<T: Clone>(
         };
         changes.insert(name.clone(), kind);
     }
-    if changes.len() != 30 {
-        return Err("DIRECT_IMPORT_UNEXPECTED_MIGRATION_COUNT");
-    }
     let mut candidate = snapshot.clone();
     for (name, kind) in &changes {
         if *kind == Change::Semantic {
@@ -57,6 +57,7 @@ pub fn classify_and_backfill<T: Clone>(
 #[cfg(test)]
 mod tests {
     use super::super::{Change, Migration, classify_and_backfill};
+    use std::collections::BTreeMap;
 
     #[test]
     fn all_differences_are_classified_before_applying_backfills() -> Result<(), &'static str> {
@@ -87,6 +88,58 @@ mod tests {
         assert_eq!(applied, ["00", "01"]);
         target.remove("29");
         assert!(classify_and_backfill(&source, &target, &mut applied, classify).is_err());
+        assert_eq!(applied, ["00", "01"]);
+        Ok(())
+    }
+
+    #[test]
+    fn unchanged_shared_migrations_are_skipped_while_inventory_is_verified()
+    -> Result<(), &'static str> {
+        let build = |semantic_version| -> BTreeMap<String, Migration> {
+            (0..30)
+                .map(|id| {
+                    let v = if id < 2 { semantic_version } else { 7 };
+                    (
+                        format!("{id:02}"),
+                        Migration {
+                            checksum: [v; 32],
+                            operations_digest: [v; 32],
+                        },
+                    )
+                })
+                .collect()
+        };
+        let mut source = build(1);
+        let mut target = build(2);
+        let mut applied = Vec::new();
+        let classify = |name: &str, rows: &mut Vec<String>| {
+            rows.push(name.to_owned());
+            Ok(())
+        };
+        let changes = classify_and_backfill(&source, &target, &mut applied, classify)?;
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes["00"], Change::Semantic);
+        assert_eq!(changes["01"], Change::Semantic);
+        assert_eq!(applied, ["00", "01"]);
+
+        target.get_mut("02").expect("unchanged").operations_digest = [9; 32];
+        assert_eq!(
+            classify_and_backfill(&source, &target, &mut applied, classify),
+            Err("DIRECT_IMPORT_INCONSISTENT_MANIFEST")
+        );
+        target.get_mut("02").expect("unchanged").operations_digest = [7; 32];
+
+        target.remove("02");
+        assert_eq!(
+            classify_and_backfill(&source, &target, &mut applied, classify),
+            Err("DIRECT_IMPORT_MISSING_MIGRATION")
+        );
+
+        source.remove("02");
+        assert_eq!(
+            classify_and_backfill(&source, &target, &mut applied, classify),
+            Err("DIRECT_IMPORT_UNEXPECTED_MIGRATION_COUNT")
+        );
         assert_eq!(applied, ["00", "01"]);
         Ok(())
     }
