@@ -253,7 +253,7 @@ impl ReservedRequest<'_> {
             }
         };
         if epoch != expected {
-            crate::host_tasks::park_stale(&mut tx, epoch).await?;
+            crate::host_tasks::park_stale(&mut tx, s, epoch).await?;
         }
         let seq = crate::journal_seq::next_journal_seq(&mut tx, s).await?;
         sqlx::query("INSERT INTO billium_command_journal

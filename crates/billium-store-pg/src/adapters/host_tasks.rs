@@ -1,4 +1,7 @@
-use crate::multiseller::{Error, ScopedTx};
+use crate::{
+    MultiSellerScope,
+    multiseller::{Error, ScopedTx},
+};
 
 /// Worker lease returned by an atomic queue claim.
 pub struct LeasedTask {
@@ -20,17 +23,24 @@ pub struct LeasedTask {
     pub journal_seq: i64,
 }
 
+// The admin relay may bypass RLS, so the update must enforce the full scope itself.
+const PARK_STALE: &str = "UPDATE billium_host_tasks SET state='parked_stale_epoch',updated_at=now()
+    WHERE tenant_id=$1 AND installation_ref=$2 AND environment=$3 AND seller_ref=$4
+      AND state IN ('queued','leased') AND authority_epoch <> $5";
+
 pub(crate) async fn park_stale(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    scope: &MultiSellerScope,
     epoch: i64,
 ) -> Result<(), Error> {
-    sqlx::query(
-        "UPDATE billium_host_tasks SET state='parked_stale_epoch',updated_at=now()
-        WHERE state IN ('queued','leased') AND authority_epoch <> $1",
-    )
-    .bind(epoch)
-    .execute(&mut **tx)
-    .await?;
+    sqlx::query(PARK_STALE)
+        .bind(&scope.tenant_id)
+        .bind(&scope.installation_ref)
+        .bind(&scope.environment)
+        .bind(&scope.seller_ref)
+        .bind(epoch)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
@@ -79,7 +89,12 @@ impl ScopedTx<'_> {
         if kinds.is_empty() || !(1..=100).contains(&max) || !(1..=3600).contains(&ttl) {
             return Err(Error::Invalid);
         }
-        park_stale(&mut self.tx, self.session.authority_epoch()).await?;
+        park_stale(
+            &mut self.tx,
+            self.session.scope(),
+            self.session.authority_epoch(),
+        )
+        .await?;
         let rows = sqlx::query_as(
             "WITH candidates AS (
                 SELECT task_id FROM billium_host_tasks
@@ -150,4 +165,18 @@ impl ScopedTx<'_> {
             .bind(id).bind(token).bind(self.session.authority_epoch()).bind(result).bind(seq)
             .fetch_optional(&mut *self.tx).await?.ok_or(Error::Conflict)
     }
+}
+
+#[test]
+fn stale_task_parking_requires_full_seller_scope_even_without_rls() {
+    let (_, filter) = PARK_STALE.split_once("WHERE").unwrap();
+    let predicates: Vec<_> = filter.split("AND").map(str::trim).collect();
+    for (index, column) in ["tenant_id", "installation_ref", "environment", "seller_ref"]
+        .iter()
+        .enumerate()
+    {
+        assert!(predicates.contains(&format!("{column}=${}", index + 1).as_str()));
+    }
+    assert!(predicates.contains(&"state IN ('queued','leased')"));
+    assert!(predicates.contains(&"authority_epoch <> $5"));
 }
