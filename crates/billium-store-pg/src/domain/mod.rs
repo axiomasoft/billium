@@ -101,3 +101,91 @@ pub struct AdoptedSession {
     /// Immutable activation certificate supplied independently of the local store.
     pub certificate: String,
 }
+
+/// Registry scope for envelope v2. Installation and seller references are opaque.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MultiSellerScope {
+    /// Tenant bound to the signing key.
+    pub tenant_id: String,
+    /// Installation bound to the signing key.
+    pub installation_ref: String,
+    /// Deployment environment.
+    pub environment: String,
+    /// Signed seller reference.
+    pub seller_ref: String,
+}
+
+/// Deployment ceiling before resolving individual seller entitlements.
+#[derive(Clone, Copy, Default, Debug, serde::Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct CapabilityFlags {
+    /// Accept provider observations.
+    pub incoming_observations: bool,
+    /// Dispatch payments.
+    pub outgoing_payments: bool,
+    /// Commercial operations.
+    pub commercial: bool,
+    /// Manage receivables.
+    pub receivables: bool,
+    /// Manage legal documents.
+    pub documents: bool,
+    /// Ingest usage.
+    pub usage: bool,
+    /// Run collections.
+    pub collection: bool,
+    /// Manage execution and worker leases.
+    pub execution: bool,
+}
+
+impl CapabilityFlags {
+    /// Check deployment dependencies before serving requests.
+    pub fn validate(self, pull_enabled: bool) -> Result<(), &'static str> {
+        if self.outgoing_payments && !(self.execution && pull_enabled) {
+            return Err("outgoing_payments requires execution and pull host tasks");
+        }
+        Ok(())
+    }
+
+    /// Restrict deployment features to granted modules.
+    pub fn intersect(self, modules: &[String]) -> Self {
+        let has = |name| modules.iter().any(|m| m == name);
+        let execution = self.execution && has("execution");
+        Self {
+            incoming_observations: self.incoming_observations && has("incoming_observations"),
+            outgoing_payments: self.outgoing_payments && has("outgoing_payments") && execution,
+            commercial: self.commercial && has("commercial"),
+            receivables: self.receivables && has("receivables"),
+            documents: self.documents && has("documents"),
+            usage: self.usage && has("usage"),
+            collection: self.collection && has("collection"),
+            execution,
+        }
+    }
+}
+
+#[cfg(test)]
+mod capability_tests {
+    use super::CapabilityFlags;
+
+    #[test]
+    fn outgoing_requires_execution_and_pull() {
+        let mut flags = CapabilityFlags {
+            outgoing_payments: true,
+            ..Default::default()
+        };
+        assert!(flags.validate(true).is_err());
+        flags.execution = true;
+        assert!(flags.validate(false).is_err());
+        assert!(flags.validate(true).is_ok());
+        assert!(
+            !flags
+                .intersect(&["outgoing_payments".into()])
+                .outgoing_payments
+        );
+        assert!(
+            flags
+                .intersect(&["outgoing_payments".into(), "execution".into()])
+                .outgoing_payments
+        );
+    }
+}
