@@ -2,12 +2,17 @@ use super::{
     Admission, AdoptedSession, CommandIdentity, DynamicResult, Envelope, LedgerHost, Store, Value,
     documents, envelope_v2_auth, host,
     host::{events_pull, usage},
-    host_tasks, json, payment_fact, required_text,
+    host_tasks, json, required_text,
 };
 use crate::application::{CURRENT_HASH, legacy_hash_profile as profile};
 use billium_core::ProblemCode;
+use billium_ledger::{
+    AdjustObligation, DeclareSettlementIntent, IssueCreditNote, ReverseAllocation,
+};
+use billium_platform::valid_reference;
 use billium_ports::{CommandBus, PortFuture, SemanticQuery};
 use billium_store_pg::{MultiSellerScope, multiseller::ScopedTx};
+use std::collections::BTreeSet;
 
 impl From<ProblemCode> for envelope_v2_auth::Failure {
     fn from(code: ProblemCode) -> Self {
@@ -224,25 +229,24 @@ impl SellerBus<'_> {
                 host::append(&mut tx, s, "usage", seq, row).await?;
                 result
             }
-            Some("receivable-commands") if caps.receivables && op == "reverseAllocation" => {
-                let legacy = required_text(input, "legacy_digest")?;
-                let original = host::legacy_receipt(&mut tx, s, legacy).await?;
-                let receipt = reversal(s, input, legacy, &original)?;
-                let stream = format!("reversal/{legacy}");
-                if !host::rows(&mut tx, s, &stream).await?.is_empty() {
-                    return Err((409, "allocation_already_reversed").into());
-                }
-                let mut row = host::scoped(s);
-                row["receipt"] = receipt.clone();
-                host::append(&mut tx, s, &stream, seq, row).await?;
-                json!({"receipt":receipt})
+            Some("receivable-commands") if caps.receivables => {
+                receivable(&mut tx, s, op, input, seq).await?
             }
             Some("execution-commands") => {
-                host_tasks::execute(&mut tx, caps, op, input, key, cause.unwrap_or(key), seq)
+                host_tasks::execute(&mut tx, session, op, input, key, cause.unwrap_or(key), seq)
                     .await?
             }
             Some("observations") if caps.incoming_observations => {
-                payment_fact(&mut tx, &body, false, seq).await?
+                host_tasks::record_payment(
+                    &mut tx,
+                    session,
+                    &body,
+                    false,
+                    key,
+                    cause.unwrap_or(key),
+                    seq,
+                )
+                .await?
             }
             _ => return Err((403, "operation_denied").into()),
         };
@@ -269,6 +273,152 @@ impl SellerBus<'_> {
     }
 }
 
+// The seller counter is locked by start_command. Reserve the economic identity
+// as well as the request key so a second key cannot publish the same effect.
+async fn receivable(
+    tx: &mut ScopedTx<'_>,
+    scope: &MultiSellerScope,
+    op: &str,
+    input: &Value,
+    seq: i64,
+) -> DynamicResult<Value> {
+    let (stream, receipt) = if op == "reverseAllocation" && input.get("legacy_digest").is_some() {
+        let legacy = required_text(input, "legacy_digest")?;
+        let original = host::legacy_receipt(tx, scope, legacy).await?;
+        let receipt = reversal(scope, input, legacy, &original)?;
+        // Earlier deployments indexed reversals by digest alone.
+        if !host::rows(tx, scope, &format!("reversal/{legacy}"))
+            .await?
+            .is_empty()
+        {
+            return Err((409, "allocation_already_reversed").into());
+        }
+        (
+            reversal_stream(required_text(input, "originalEntryRef")?),
+            receipt,
+        )
+    } else {
+        let native = native_receipt(op, input.clone())?;
+        if op == "reverseAllocation" {
+            let events = host::rows(tx, scope, "events").await?;
+            require_native_entry(&events, &input["originalEntryRef"])?;
+        }
+        native
+    };
+    if !host::rows(tx, scope, &stream).await?.is_empty() {
+        let code = if op == "reverseAllocation" {
+            "allocation_already_reversed"
+        } else {
+            "command_conflict"
+        };
+        return Err((409, code).into());
+    }
+    let mut row = host::scoped(scope);
+    row["receipt"] = receipt.clone();
+    host::append(tx, scope, &stream, seq, row).await?;
+    Ok(json!({"receipt":receipt}))
+}
+
+fn reversal_stream(entry: &str) -> String {
+    format!("reverseAllocation/{entry}")
+}
+
+// LegacyIndex publishes a scoped allocation event when it binds the digest.
+// Omitting the digest must never let a caller skip that binding.
+fn require_native_entry(events: &[Value], entry: &Value) -> DynamicResult<()> {
+    if events.iter().any(|event| {
+        let payload = &event["payload"];
+        event["type"] == "allocation.applied"
+            && payload["references"]["profile"] == profile::LEGACY
+            && payload["target_pk"] == *entry
+    }) {
+        return Err((403, "operation_denied").into());
+    }
+    Ok(())
+}
+
+fn native_receipt(op: &str, mut input: Value) -> DynamicResult<(String, Value)> {
+    let invalid = ProblemCode::ValidationInvalid;
+    let fields = input.as_object_mut().ok_or(invalid)?;
+    if fields
+        .get("specHash")
+        .is_some_and(|hash| hash == CURRENT_HASH)
+    {
+        fields.remove("specHash");
+    }
+    let (stream, mut receipt) = match op {
+        "declareSettlementIntent" => {
+            let intent: DeclareSettlementIntent = host::decode(input)?;
+            if intent.policy_version != "pro_rata_open/1" {
+                return Err(ProblemCode::PolicyUnknown.into());
+            }
+            let mut seen = BTreeSet::new();
+            if !valid_reference(&intent.billing_account_ref)
+                || !valid_reference(&intent.business_intent_ref)
+                || intent.obligation_refs.is_empty()
+                || intent
+                    .obligation_refs
+                    .iter()
+                    .any(|r| !valid_reference(r) || !seen.insert(r))
+            {
+                return Err(invalid.into());
+            }
+            (
+                format!("{op}/{}", intent.business_intent_ref),
+                json!(intent),
+            )
+        }
+        "adjustObligation" => {
+            let adjustment: AdjustObligation = host::decode(input)?;
+            if matches!(adjustment.money.minor, 0 | i64::MIN)
+                || ![
+                    &adjustment.billing_account_ref,
+                    &adjustment.obligation_ref,
+                    &adjustment.adjustment_ref,
+                    &adjustment.cause_ref,
+                ]
+                .into_iter()
+                .all(|r| valid_reference(r))
+            {
+                return Err(invalid.into());
+            }
+            (
+                format!("{op}/{}", adjustment.adjustment_ref),
+                json!(adjustment),
+            )
+        }
+        "issueCreditNote" => {
+            let note: IssueCreditNote = host::decode(input)?;
+            note.validate()?;
+            (format!("{op}/{}", note.credit_note_ref), json!(note))
+        }
+        "reverseAllocation" => {
+            let reversal: ReverseAllocation = host::decode(input)?;
+            if ![
+                &reversal.billing_account_ref,
+                &reversal.reversal_ref,
+                &reversal.cause,
+            ]
+            .into_iter()
+            .all(|r| valid_reference(r))
+                || !(1..=240).contains(&reversal.original_entry_ref.len())
+                || reversal.original_entry_ref.contains('\0')
+                || reversal.remainder.is_some_and(|money| money.minor < 0)
+            {
+                return Err(invalid.into());
+            }
+            (
+                reversal_stream(&reversal.original_entry_ref),
+                json!(reversal),
+            )
+        }
+        _ => return Err((403, "operation_denied").into()),
+    };
+    receipt["operation"] = op.into();
+    receipt["specHash"] = CURRENT_HASH.into();
+    Ok((stream, receipt))
+}
+
 fn reversal(
     scope: &MultiSellerScope,
     input: &Value,
@@ -287,42 +437,4 @@ fn reversal(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn reversal_binds_the_original_allocation_without_reissuing_it() {
-        let scope = MultiSellerScope {
-            tenant_id: "tenant".into(),
-            installation_ref: "i".into(),
-            environment: "test".into(),
-            seller_ref: "a".into(),
-        };
-        let mut original = host::scoped(&scope);
-        original["hash_profile"] = profile::LEGACY.into();
-        original["schema_hash"] = profile::HASH.into();
-        original["opaque_digest"] = "digest".into();
-        original["command_class"] = "allocate".into();
-        original["target_pk"] = "allocation".into();
-        let before = original.clone();
-        let input = json!({"originalEntryRef":"allocation"});
-        let receipt = reversal(&scope, &input, "digest", &original).ok();
-        assert_eq!(
-            receipt,
-            Some(
-                json!({"operation":"reverseAllocation","originalEntryRef":"allocation",
-            "specHash":CURRENT_HASH,"references":{"legacy_digest":"digest","profile":profile::LEGACY}})
-            )
-        );
-        assert!(reversal(&scope, &input, "other", &original).is_err());
-        assert!(
-            reversal(
-                &scope,
-                &json!({"originalEntryRef":"other"}),
-                "digest",
-                &original
-            )
-            .is_err()
-        );
-        assert_eq!(original, before);
-    }
-}
+mod tests;
