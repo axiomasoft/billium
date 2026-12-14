@@ -8,9 +8,10 @@ mod ports;
 
 pub use adapters::{
     BackfillReceiptLookup, BillingSchema, InboxQuery, ObservationContext, ObservationProof,
-    OutboxWatermark, PaymentObservationContext, PgFeed, PgFinancialRunner, PgInbox,
-    PgPaymentObservations, PgRelay, PgStore, PruneEvents, ReadOutboxWatermark, ReceivableHandler,
-    RefundReconciler, RelayReport, StoreError, TenantTx, migrate_platform,
+    OutboxWatermark, ParitoneMigrationReport, PaymentObservationContext, PgFeed, PgFinancialRunner,
+    PgInbox, PgPaymentObservations, PgRelay, PgStore, PruneEvents, ReadOutboxWatermark,
+    ReceivableHandler, RefundReconciler, RelayReport, StoreError, TenantTx, migrate_platform,
+    migrate_platform_paritone,
 };
 pub use adapters::{
     BalanceDelta, CheckServerAdmission, LegacyReallocation, OperationalMetrics,
