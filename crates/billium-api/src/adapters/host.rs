@@ -52,11 +52,13 @@ fn mount(
 ) -> Router<Arc<LedgerHost>> {
     router.route(
         path,
-        post(seller).layer(Extension(HostRoute {
-            schema,
-            command,
-            dispatch: Arc::new(dispatch),
-        })),
+        post(seller)
+            .route_layer(axum::middleware::map_response(problem_media_type))
+            .layer(Extension(HostRoute {
+                schema,
+                command,
+                dispatch: Arc::new(dispatch),
+            })),
     )
 }
 
@@ -153,15 +155,34 @@ use axum::{
 };
 use billium_platform::JsonObject;
 use billium_ports::{CommandBus, SemanticQuery};
-use billium_store_pg::multiseller::AdoptedSession;
+use billium_store_pg::{CapabilityFlags, MultiSellerScope, multiseller::AdoptedSession};
 use billium_wire::Ed25519Signer;
 
-type Commands = dyn CommandBus<JsonObject, Context = AdoptedSession, Receipt = JsonObject>;
-type Reads = dyn SemanticQuery<JsonObject, Context = AdoptedSession, Output = JsonObject>;
+type ProjectionResult = Result<Value, billium_core::ProblemDetails>;
+type Commands<S> = dyn CommandBus<JsonObject, Context = S, Receipt = JsonObject>;
+type Reads<S> = dyn SemanticQuery<JsonObject, Context = S, Output = JsonObject>;
 
-struct Projections {
-    commands: Arc<Commands>,
-    reads: Arc<Reads>,
+trait Session: Clone + Send + Sync + 'static {
+    fn scope(&self) -> &MultiSellerScope;
+    fn caps(&self) -> CapabilityFlags;
+    fn credentials(&self) -> (i64, &str, &str);
+}
+
+impl Session for AdoptedSession {
+    fn scope(&self) -> &MultiSellerScope {
+        self.scope()
+    }
+    fn caps(&self) -> CapabilityFlags {
+        self.caps()
+    }
+    fn credentials(&self) -> (i64, &str, &str) {
+        (self.authority_epoch(), self.kid(), self.request_id())
+    }
+}
+
+struct Projections<S> {
+    commands: Arc<Commands<S>>,
+    reads: Arc<Reads<S>>,
     signer: Ed25519Signer,
 }
 
@@ -169,15 +190,21 @@ impl HostOperations {
     /// Mount after EnvelopeV2 authentication. The admitting layer must attach
     /// the request's adopted session and verified signing input as an extension.
     pub fn projection_routes(
-        commands: Arc<Commands>,
-        reads: Arc<Reads>,
+        commands: Arc<Commands<AdoptedSession>>,
+        reads: Arc<Reads<AdoptedSession>>,
         signer: Ed25519Signer,
     ) -> Router {
-        let state = Arc::new(Projections {
+        Projections {
             commands,
             reads,
             signer,
-        });
+        }
+        .router()
+    }
+}
+
+impl<S: Session> Projections<S> {
+    fn router(self) -> Router {
         let mut router = Router::new();
         for path in [
             "/billium/v1/sellers/{sellerRef}/usage-commands",
@@ -187,22 +214,24 @@ impl HostOperations {
             "/billium/v1/sellers/{sellerRef}/receipts/find-command",
             "/billium/v1/sellers/{sellerRef}/receivable-commands",
         ] {
-            router = router.route(path, post(projection));
+            router = router.route(path, post(projection::<S>));
         }
-        router.layer(Extension(state))
+        router.layer(Extension(Arc::new(self)))
     }
 }
 
-async fn projection(
-    Extension(state): Extension<Arc<Projections>>,
-    Extension((session, envelope)): Extension<(AdoptedSession, JsonObject)>,
+async fn projection<S: Session>(
+    Extension(state): Extension<Arc<Projections<S>>>,
+    Extension((session, envelope)): Extension<(S, JsonObject)>,
     Path(seller): Path<String>,
     request: Request,
 ) -> Response {
     let outcome = state.handle(&session, envelope, &seller, request).await;
-    let conflict = matches!(outcome, Ok((409, _)));
-    let mut response = super::sign_outcome(&state.signer, outcome);
-    if conflict {
+    problem_media_type(super::sign_outcome(&state.signer, outcome)).await
+}
+
+async fn problem_media_type(mut response: Response) -> Response {
+    if response.status() == axum::http::StatusCode::CONFLICT {
         response.headers_mut().insert(
             header::CONTENT_TYPE,
             HeaderValue::from_static("application/problem+json"),
@@ -214,10 +243,10 @@ async fn projection(
     response
 }
 
-impl Projections {
+impl<S: Session> Projections<S> {
     async fn handle(
         &self,
-        session: &AdoptedSession,
+        session: &S,
         envelope: JsonObject,
         seller: &str,
         request: Request,
@@ -225,14 +254,15 @@ impl Projections {
         let e: Value = envelope.decode()?;
         let path = request.uri().path().to_string();
         let scope = session.scope();
+        let (epoch, kid, nonce) = session.credentials();
         if seller != scope.seller_ref
             || e["seller_ref"] != seller
             || e["tenant"] != scope.tenant_id
             || e["environment"] != scope.environment
             || e["installation"] != scope.installation_ref
-            || e["authority_epoch"] != session.authority_epoch()
-            || e["kid"] != session.kid()
-            || e["nonce"] != session.request_id()
+            || e["authority_epoch"] != epoch
+            || e["kid"] != kid
+            || e["nonce"] != nonce
             || e["path"] != path
             || e["method"] != "POST"
             || request.uri().query().is_some()
@@ -275,16 +305,16 @@ impl Projections {
         Ok((200, result))
     }
 
-    async fn lookup(
-        &self,
-        session: &AdoptedSession,
-        digest: &str,
-    ) -> Result<Value, billium_core::ProblemDetails> {
-        let row: Value = self
+    async fn query(&self, session: &S, body: &Value) -> ProjectionResult {
+        Ok(self
             .reads
-            .execute(session, JsonObject::encode(&profile::lookup(digest))?)
+            .execute(session, JsonObject::encode(body)?)
             .await?
-            .decode()?;
+            .decode()?)
+    }
+
+    async fn lookup(&self, session: &S, digest: &str) -> ProjectionResult {
+        let row = self.query(session, &profile::lookup(digest)).await?;
         if row["receipt"].is_null() {
             return Ok(Value::Null);
         }
@@ -293,12 +323,7 @@ impl Projections {
             .ok_or_else(|| ProblemCode::AuthDenied.into())
     }
 
-    async fn read(
-        &self,
-        session: &AdoptedSession,
-        path: &str,
-        body: Value,
-    ) -> Result<Value, billium_core::ProblemDetails> {
+    async fn read(&self, session: &S, path: &str, body: Value) -> ProjectionResult {
         let scope = session.scope();
         let input = &body["query"]["input"];
         let operation = body["query"]["operation"]
@@ -324,11 +349,13 @@ impl Projections {
             (Some("find-command"), "listByCausation" | "findCommandReceipt") => {}
             _ => return Err(ProblemCode::AuthDenied.into()),
         }
-        let result: Value = self
-            .reads
-            .execute(session, JsonObject::encode(&body)?)
-            .await?
-            .decode()?;
+        let result = self.query(session, &body).await?;
+        if operation == "readWindowSummary" {
+            events_pull::check_scope(scope, &result)?;
+            if result["windowRef"] != input["windowRef"] {
+                return Err(ProblemCode::AuthDenied.into());
+            }
+        }
         if let Some((after, limit)) = page {
             if operation == "pullDomainEvents" {
                 events_pull::validate(scope, after, limit, &result)?;
@@ -339,33 +366,23 @@ impl Projections {
         Ok(result)
     }
 
-    async fn command(
-        &self,
-        session: &AdoptedSession,
-        e: &Value,
-        mut body: Value,
-    ) -> Result<Value, billium_core::ProblemDetails> {
+    async fn command(&self, session: &S, e: &Value, mut body: Value) -> ProjectionResult {
         let key = e["command_key"]
             .as_str()
             .filter(|key| body["commandKey"] == *key)
             .ok_or(ProblemCode::ValidationInvalid)?;
         let op = body["command"]["operation"]
             .as_str()
-            .ok_or(ProblemCode::ValidationInvalid)?
-            .to_owned();
+            .ok_or(ProblemCode::ValidationInvalid)?;
         let input = &body["command"]["input"];
         let mut references = None;
         let mut expected_aggregate = None;
         match e["path"].as_str().and_then(|path| path.rsplit('/').next()) {
             Some("usage-commands") if session.caps().usage && op != "readWindowSummary" => {
-                usage::validate(&session.scope().seller_ref, &op, input)?;
+                usage::validate(&session.scope().seller_ref, op, input)?;
                 if op == "freezeWindowAggregate" {
                     let query = json!({"query":{"operation":"readWindowSummary","input":{"windowRef":input["windowRef"]}}});
-                    let summary: Value = self
-                        .reads
-                        .execute(session, JsonObject::encode(&query)?)
-                        .await?
-                        .decode()?;
+                    let summary = self.query(session, &query).await?;
                     expected_aggregate =
                         Some(usage::freeze_basis(session.scope(), input, summary)?);
                 }
@@ -373,7 +390,7 @@ impl Projections {
             Some("receivable-commands")
                 if session.caps().receivables
                     && matches!(
-                        op.as_str(),
+                        op,
                         "issueInvoiceForObligation"
                             | "declareSettlementIntent"
                             | "adjustObligation"
@@ -397,11 +414,7 @@ impl Projections {
             }
             _ => return Err(ProblemCode::AuthDenied.into()),
         }
-        let profile: Value = self
-            .reads
-            .execute(session, JsonObject::encode(&profile::active_profile())?)
-            .await?
-            .decode()?;
+        let profile = self.query(session, &profile::active_profile()).await?;
         if !profile::is_active(&profile) {
             return Err(ProblemCode::LookupUnavailable.into());
         }

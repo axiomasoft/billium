@@ -95,6 +95,32 @@ final class EnvelopeV2AndClientsTest extends TestCase
         self::assertCount(2, array_unique($nonces));
     }
 
+    public function testInlinePemUsesCurlBlobsWithVerificationEnabled(): void
+    {
+        $http = new Factory();
+        $keys = new SignatureKeys('server', str_repeat('22', 32), 'host', str_repeat('00', 32), 'request');
+        $pair = sodium_crypto_sign_seed_keypair(str_repeat("\x22", 32));
+        $ca = '-----BEGIN CERTIFICATE-----CA';
+        $cert = '-----BEGIN CERTIFICATE-----client';
+        $key = '-----BEGIN PRIVATE KEY-----client';
+        $transport = new SignedTransport(
+            $http, 'https://billing.internal', 'host', str_repeat('0b', 32), 'server',
+            bin2hex(sodium_crypto_sign_publickey($pair)),
+            ['ca_pem' => $ca, 'client_cert_pem' => $cert, 'client_key_pem' => $key],
+        );
+        $http->fake(function ($request, $options) use ($ca, $cert, $key, $keys) {
+            self::assertTrue($options['verify']);
+            self::assertSame($ca, $options['curl'][CURLOPT_CAINFO_BLOB]);
+            self::assertSame($cert, $options['curl'][CURLOPT_SSLCERT_BLOB]);
+            self::assertSame($key, $options['curl'][CURLOPT_SSLKEY_BLOB]);
+
+            return Factory::response('{}', 200, [
+                'Content-Type' => 'application/json', SignatureKeys::HEADER => $keys->sign('{}'),
+            ]);
+        })->preventStrayRequests();
+        self::assertSame(200, $transport->post('/billium/v1/sellers/test/queries', '{}')[0]);
+    }
+
     public function testRejectsPlainHttpOutsideLoopback(): void
     {
         $this->expectException(InvalidArgumentException::class);

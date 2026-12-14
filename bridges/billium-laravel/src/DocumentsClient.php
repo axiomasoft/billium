@@ -10,6 +10,10 @@ final readonly class DocumentsClient
 {
     public function __construct(private SignedTransport $transport) {}
 
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
     public function issueInvoiceDocument(string $sellerRef, int $authorityEpoch, string $commandKey, string $causationRef, array $input): array
     {
         return $this->transport->command(
@@ -17,6 +21,10 @@ final readonly class DocumentsClient
         );
     }
 
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
     public function issueClosingDocument(string $sellerRef, int $authorityEpoch, string $commandKey, string $causationRef, array $input): array
     {
         return $this->transport->command(
@@ -24,6 +32,10 @@ final readonly class DocumentsClient
         );
     }
 
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
     public function issueDocumentCreditNote(string $sellerRef, int $authorityEpoch, string $commandKey, string $causationRef, array $input): array
     {
         return $this->transport->command(
@@ -31,6 +43,7 @@ final readonly class DocumentsClient
         );
     }
 
+    /** @return array<string, mixed> */
     public function readLegalDocument(string $sellerRef, int $authorityEpoch, string $legalDocumentRef): array
     {
         return $this->transport->request('legal-document-queries', $sellerRef, $authorityEpoch, [
@@ -38,6 +51,10 @@ final readonly class DocumentsClient
         ]);
     }
 
+    /**
+     * @param array<string, mixed> $filters
+     * @return array<string, mixed>
+     */
     public function listLegalDocuments(string $sellerRef, int $authorityEpoch, string $accountRef, array $filters = [], int $afterSeq = 0, int $limit = 100): array
     {
         return $this->transport->request('legal-document-queries', $sellerRef, $authorityEpoch, [

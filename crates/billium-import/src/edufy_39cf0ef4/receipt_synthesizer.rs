@@ -66,6 +66,28 @@ pub struct LookupRow {
     import_batch_id: String,
 }
 
+impl LookupRow {
+    /// Validated source columns with the opaque token removed.
+    pub fn source(&self) -> &ReceiptSource {
+        &self.source
+    }
+
+    /// Profile and schema hash to bind without changing the historical identity.
+    pub fn profile(&self) -> (&str, &str) {
+        (self.hash_profile, self.schema_hash)
+    }
+
+    /// Lookup key derived from the exact original bytes.
+    pub fn opaque_digest(&self) -> &str {
+        &self.opaque_digest
+    }
+
+    /// Batch responsible for importing this row.
+    pub fn import_batch_id(&self) -> &str {
+        &self.import_batch_id
+    }
+}
+
 fn opaque_digest(token: &[u8]) -> Result<String, &'static str> {
     if token.is_empty() {
         return Err(UNREPRODUCIBLE);
@@ -178,12 +200,13 @@ mod tests {
         };
         let rows = run(&scope, b"abc")?;
         assert_eq!(
-            rows[0].opaque_digest,
+            rows[0].opaque_digest(),
             "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        assert_eq!(rows[0].hash_profile, PROFILE);
-        assert_eq!(rows[0].schema_hash, SCHEMA_HASH);
-        assert_eq!(rows[0].import_batch_id, "batch");
+        assert_eq!(rows[0].profile(), (PROFILE, SCHEMA_HASH));
+        assert_eq!(rows[0].import_batch_id(), "batch");
+        assert!(rows[0].source().token.is_empty());
+        assert_eq!(run(&scope, b"").err(), Some(UNREPRODUCIBLE));
         assert_eq!(run(&scope, b"abd").err(), Some(UNREPRODUCIBLE));
         assert_eq!(run(&other, b"abc").err(), Some(UNREPRODUCIBLE));
         Ok(())

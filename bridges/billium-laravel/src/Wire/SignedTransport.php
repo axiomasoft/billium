@@ -17,8 +17,10 @@ final readonly class SignedTransport
 {
     private SignatureKeys $keys;
     private EnvelopeV2Signer $signer;
+    /** @var array<string, mixed> */
     private array $options;
 
+    /** @param array<string, mixed> $config */
     public function __construct(
         private Factory $http,
         private string $origin,
@@ -63,6 +65,10 @@ final readonly class SignedTransport
         $this->options = $options;
     }
 
+    /**
+     * @param array<string, mixed>|list<array<string, mixed>> $input
+     * @return array<string, mixed>
+     */
     public function command(
         string $action, string $sellerRef, ?int $authorityEpoch, string $commandKey,
         ?string $causationRef, string $operation, array $input,
@@ -73,6 +79,10 @@ final readonly class SignedTransport
         ], $commandKey, $causationRef);
     }
 
+    /**
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
     public function request(
         string $action, string $sellerRef, ?int $authorityEpoch, array $payload,
         ?string $commandKey = null, ?string $causationRef = null,
@@ -102,6 +112,10 @@ final readonly class SignedTransport
         return $this->send($path, $canonical, $commandKey, [SignatureKeys::HEADER => $this->keys->sign($canonical)]);
     }
 
+    /**
+     * @param array<string, string> $headers
+     * @return array{int, JsonObject}
+     */
     private function send(string $path, string $canonical, ?string $commandKey, array $headers): array
     {
         $request = $this->http

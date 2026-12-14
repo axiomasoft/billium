@@ -10,6 +10,10 @@ final readonly class ReceivablesClient
 {
     public function __construct(private SignedTransport $transport) {}
 
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
     public function issueInvoiceForObligation(string $sellerRef, int $authorityEpoch, string $commandKey, string $causationRef, array $input): array
     {
         return $this->transport->command(
@@ -17,6 +21,10 @@ final readonly class ReceivablesClient
         );
     }
 
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
     public function declareSettlementIntent(string $sellerRef, int $authorityEpoch, string $commandKey, string $causationRef, array $input): array
     {
         return $this->transport->command(
@@ -24,6 +32,10 @@ final readonly class ReceivablesClient
         );
     }
 
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
     public function adjustObligation(string $sellerRef, int $authorityEpoch, string $commandKey, string $causationRef, array $input): array
     {
         return $this->transport->command(
@@ -31,6 +43,10 @@ final readonly class ReceivablesClient
         );
     }
 
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
     public function issueCreditNote(string $sellerRef, int $authorityEpoch, string $commandKey, string $causationRef, array $input): array
     {
         return $this->transport->command(
@@ -38,6 +54,10 @@ final readonly class ReceivablesClient
         );
     }
 
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
     public function reverseAllocation(string $sellerRef, int $authorityEpoch, string $commandKey, string $causationRef, array $input): array
     {
         return $this->transport->command(

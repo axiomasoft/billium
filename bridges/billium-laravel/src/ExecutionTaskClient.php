@@ -10,6 +10,10 @@ final readonly class ExecutionTaskClient
 {
     public function __construct(private SignedTransport $transport) {}
 
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
     public function admitPaymentExecution(string $sellerRef, int $authorityEpoch, string $commandKey, string $causationRef, array $input): array
     {
         return $this->transport->command(
@@ -17,6 +21,7 @@ final readonly class ExecutionTaskClient
         );
     }
 
+    /** @return array<string, mixed> */
     public function paymentStatusLive(string $sellerRef, string $paymentRef, ?string $sourceAuthority = null, ?int $authorityEpoch = null): array
     {
         return $this->transport->request('queries', $sellerRef, $authorityEpoch, [
@@ -24,6 +29,10 @@ final readonly class ExecutionTaskClient
         ]);
     }
 
+    /**
+     * @param list<string> $kinds
+     * @return array<string, mixed>
+     */
     public function leaseHostTasks(string $sellerRef, array $kinds, int $maxTasks, int $leaseTtlSeconds, ?int $authorityEpoch = null, ?string $commandKey = null, ?string $causationRef = null): array
     {
         return $this->transport->command(
@@ -32,6 +41,7 @@ final readonly class ExecutionTaskClient
         );
     }
 
+    /** @return array<string, mixed> */
     public function heartbeatHostTask(string $sellerRef, string $taskId, string $leaseToken, ?int $authorityEpoch = null, ?string $commandKey = null, ?string $causationRef = null): array
     {
         return $this->transport->command(
@@ -40,6 +50,10 @@ final readonly class ExecutionTaskClient
         );
     }
 
+    /**
+     * @param array<string, mixed> $result
+     * @return array<string, mixed>
+     */
     public function completeHostTask(string $sellerRef, string $taskId, string $leaseToken, array $result, ?int $authorityEpoch = null, ?string $commandKey = null, ?string $causationRef = null): array
     {
         return $this->transport->command(

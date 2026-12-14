@@ -10,6 +10,7 @@ final readonly class EventFeedClient
 {
     public function __construct(private SignedTransport $transport) {}
 
+    /** @return array<string, mixed> */
     public function pullDomainEvents(string $sellerRef, int $afterSeq, int $limit = 100, ?int $authorityEpoch = null): array
     {
         return $this->transport->request('events/pull', $sellerRef, $authorityEpoch, [

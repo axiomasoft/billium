@@ -28,6 +28,7 @@ final class LegacyHashProfileTest extends TestCase
             ->push($error, 409, [SignatureKeys::HEADER => $keys->sign($error), 'Content-Type' => 'application/problem+json']);
         $digest = 'sha256:'.str_repeat('a', 64);
         $receipt = (new ReceiptRecoveryClient($transport))->verifyLegacyReceipt('seller:A', $digest, 3);
+        self::assertIsArray($receipt);
         self::assertSame('2027-01-legacy-39cf0ef4', $receipt['hashProfile']);
         $request = $http->recorded()[0][0];
         self::assertSame(['opaqueDigest' => $digest, 'query' => 'verifyLegacyReceipt'], $request->data());

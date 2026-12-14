@@ -10,6 +10,10 @@ final readonly class CollectionClient
 {
     public function __construct(private SignedTransport $transport) {}
 
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
     public function consent(string $sellerRef, int $authorityEpoch, string $commandKey, string $causationRef, array $input): array
     {
         return $this->transport->command(
@@ -17,6 +21,10 @@ final readonly class CollectionClient
         );
     }
 
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
     public function dunning(string $sellerRef, int $authorityEpoch, string $commandKey, string $causationRef, array $input): array
     {
         return $this->transport->command(
@@ -24,6 +32,10 @@ final readonly class CollectionClient
         );
     }
 
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
     public function runReminder(string $sellerRef, int $authorityEpoch, string $commandKey, string $causationRef, array $input): array
     {
         return $this->transport->command(
@@ -31,6 +43,7 @@ final readonly class CollectionClient
         );
     }
 
+    /** @return array<string, mixed> */
     public function readDunningCase(string $sellerRef, int $authorityEpoch, string $caseRef, ?int $stepNo = null): array
     {
         return $this->transport->request('collection-queries', $sellerRef, $authorityEpoch, [
