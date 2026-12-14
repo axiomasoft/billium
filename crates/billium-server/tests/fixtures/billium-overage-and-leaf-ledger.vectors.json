@@ -1,0 +1,87 @@
+{
+  "schema_version": "billium.golden_vectors.overage_and_leaf_ledger.v1",
+  "tariffler_overage_single_freeze_rounding": {
+    "credits_minor": 12345,
+    "credit_scale": 10000,
+    "credits_decimal": "1.2345",
+    "price_block_size_credits": 10000,
+    "price_per_block_minor_rub": 1000000,
+    "tax_rate": "0",
+    "rounding_mode": "half_up",
+    "formula": "round_half_up((credits_minor * price_per_block_minor_rub) / (credit_scale * price_block_size_credits))",
+    "exact_rational_kopecks": "123.45",
+    "expected_money_minor_rub": 123,
+    "replacement_revision_credits_minor": 10000,
+    "expected_replacement_money_minor_rub": 100
+  },
+  "leaf_cost_ledger_aggregation": {
+    "unit": "minor_unit",
+    "events_in_arrival_order": [
+      {
+        "provider": "openai",
+        "provider_leaf_id": "txt_1",
+        "source_channel": "http_response",
+        "kind": "known",
+        "cost_minor": 7
+      },
+      {
+        "provider": "loqum",
+        "provider_leaf_id": "voc_1_unk",
+        "source_channel": "timeout_placeholder",
+        "kind": "unknown_placeholder",
+        "cost_minor": null
+      },
+      {
+        "provider": "loqum",
+        "provider_leaf_id": "voc_1",
+        "source_channel": "loqum_relay",
+        "kind": "known",
+        "supersedes": "voc_1_unk",
+        "cost_minor": 3
+      },
+      {
+        "provider": "loqum",
+        "provider_leaf_id": "voc_1",
+        "source_channel": "provider_webhook",
+        "kind": "known",
+        "cost_minor": 3,
+        "note": "duplicate across different source_channel -> MUST deduplicate!"
+      },
+      {
+        "provider": "loqum",
+        "provider_leaf_id": "voc_1_adj",
+        "source_channel": "loqum_relay",
+        "kind": "adjustment_delta",
+        "adjusts": "voc_1",
+        "cost_minor": -1
+      }
+    ],
+    "expected_after_event_2": {
+      "complete": false,
+      "known_sum_minor": 7,
+      "has_unknown": true
+    },
+    "expected_final": {
+      "complete": true,
+      "total_minor": 9,
+      "has_unknown": false,
+      "deduplicated_duplicates": 1
+    }
+  },
+  "out_of_order_adjustment_hold": {
+    "events": [
+      {
+        "provider": "loqum",
+        "provider_leaf_id": "voc_2_adj",
+        "kind": "adjustment_delta",
+        "adjusts": "voc_2",
+        "cost_minor": -1
+      }
+    ],
+    "expected": {
+      "orphan_pending": true,
+      "summed_into_total": false,
+      "total_minor": 0
+    }
+  }
+}
