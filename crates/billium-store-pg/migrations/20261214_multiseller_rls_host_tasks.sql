@@ -237,6 +237,21 @@ GRANT SELECT, INSERT ON billium_seller_obligations, billium_command_journal, bil
 GRANT SELECT, INSERT, UPDATE ON billium_host_tasks, billium_payment_external_facts TO billium_app;
 GRANT SELECT ON billium_hash_profiles TO billium_app;
 GRANT SELECT, INSERT, DELETE ON billium_request_nonces TO billium_relay;
+
+-- These installation-wide tables have no seller coordinate. Keep nonce
+-- custody exclusive to the relay and profile discovery read-only for the app.
+ALTER TABLE billium_request_nonces ENABLE ROW LEVEL SECURITY;
+ALTER TABLE billium_request_nonces FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS p_nonce_relay ON billium_request_nonces;
+CREATE POLICY p_nonce_relay ON billium_request_nonces TO billium_relay
+    USING (true) WITH CHECK (true);
+
+ALTER TABLE billium_hash_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE billium_hash_profiles FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS p_profile_read ON billium_hash_profiles;
+CREATE POLICY p_profile_read ON billium_hash_profiles FOR SELECT TO billium_app, CURRENT_USER USING (true);
+DROP POLICY IF EXISTS p_profile_seed ON billium_hash_profiles;
+CREATE POLICY p_profile_seed ON billium_hash_profiles FOR INSERT TO CURRENT_USER WITH CHECK (true);
 GRANT INSERT ON billium_command_journal TO billium_relay;
 GRANT SELECT, INSERT, UPDATE ON billium_seller_registry, billium_seller_counters TO billium_relay;
 

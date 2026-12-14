@@ -167,6 +167,15 @@ impl Auth {
         if now.abs_diff(e.ts) > 60 {
             return Err(Failure(401, "timestamp_expired"));
         }
+        // A forwarding header must never override the signed seller identity.
+        let mut refs = req.headers().get_all("x-billium-seller-ref").iter();
+        if refs
+            .next()
+            .is_some_and(|v| v.as_bytes() != e.seller_ref.as_bytes())
+            || refs.next().is_some()
+        {
+            return Err(Failure(403, "seller_scope_mismatch"));
+        }
         // Reject splicing before even the nonce checkout. Axum has decoded the path segment.
         if (path.starts_with("/billium/v1/sellers/") && seller.is_none())
             || seller.is_some_and(|s| s != &e.seller_ref)
@@ -378,6 +387,13 @@ pub(super) mod tests {
         assert!(matches!(
             auth.verify(&req, Some(&"seller:two".into()), NOW),
             Err(Failure(400, "seller_scope_mismatch"))
+        ));
+        let (auth, mut req) = fixture(SELLER, false);
+        req.headers_mut()
+            .insert("x-billium-seller-ref", "seller:two".parse().unwrap());
+        assert!(matches!(
+            auth.verify(&req, Some(&"seller:one".into()), NOW),
+            Err(Failure(403, "seller_scope_mismatch"))
         ));
     }
 
