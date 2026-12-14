@@ -214,12 +214,3 @@ pub(crate) fn seller_capabilities(
 
 #[path = "../adapters/legacy_hash_profile.rs"]
 pub(crate) mod legacy_hash_profile;
-
-// Contract test against the direct mapper's serialized rows.
-#[cfg(test)]
-#[expect(
-    unreachable_pub,
-    reason = "The mapper exports form a private test fixture here"
-)]
-#[path = "../../../billium-import/src/edufy_39cf0ef4/mod.rs"]
-mod direct_import;

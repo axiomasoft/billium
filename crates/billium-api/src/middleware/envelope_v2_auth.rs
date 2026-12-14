@@ -53,6 +53,15 @@ pub(super) struct Envelope {
     pub body_sha256: String,
 }
 
+impl Envelope {
+    pub(super) fn is_query(&self) -> bool {
+        self.method == "GET"
+            || self.path.ends_with("/receipts/find-command")
+            || self.path.ends_with("/events/pull")
+            || self.path.ends_with("-queries")
+    }
+}
+
 struct Auth {
     tenant: String,
     installation: String,
@@ -110,6 +119,10 @@ impl LedgerHost {
             "/billium/v1/sellers/{sellerRef}/execution-commands",
             "/billium/v1/sellers/{sellerRef}/observations",
             "/billium/v1/sellers/{sellerRef}/receipts/find-command",
+            "/billium/v1/sellers/{sellerRef}/usage-commands",
+            "/billium/v1/sellers/{sellerRef}/usage-queries",
+            "/billium/v1/sellers/{sellerRef}/events/pull",
+            "/billium/v1/sellers/{sellerRef}/legal-document-queries",
         ] {
             router = router.route(path, post(handle));
         }
@@ -258,6 +271,13 @@ impl Installation {
                 return Err(Failure(400, "seller_scope_mismatch"));
             }
         }
+        // Reject verify-only writes after authentication and body binding, before
+        // consuming a nonce or reserving a seller journal sequence.
+        if !e.is_query()
+            && let Some(code) = crate::application::legacy_hash_profile::write_error(&body)
+        {
+            return Err(Failure(409, code));
+        }
         let reserved = self.registry.reserve_nonce(&e.kid, &e.nonce, e.ts).await?;
         let scope = MultiSellerScope {
             tenant_id: e.tenant.clone(),
@@ -291,7 +311,7 @@ pub(super) fn body_digest(bytes: &[u8]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use axum::body::Body;
     use billium_wire::{WIRE_SIGNATURE_HEADER, sign_json};
@@ -303,6 +323,10 @@ mod tests {
     const SELLER: &str = "/billium/v1/sellers/seller%3Aone/receivable-commands";
 
     fn fixture(path: &str, admin: bool) -> (Auth, Request) {
+        signed_request(path, admin, NOW, "{}".into())
+    }
+
+    fn signed_request(path: &str, admin: bool, ts: i64, body: String) -> (Auth, Request) {
         let host = SigningKey::from_bytes(&[11; 32]);
         let root = SigningKey::from_bytes(&[22; 32]);
         let auth = Auth {
@@ -323,16 +347,26 @@ mod tests {
         } else {
             ("host", host)
         };
-        let raw=json!({"schema":"billium.request.envelope.v2","kid":kid,"ts":NOW,"nonce":"0123456789abcdef",
+        let raw=json!({"schema":"billium.request.envelope.v2","kid":kid,"ts":ts,"nonce":"0123456789abcdef",
             "method":"POST","path":path,"tenant":"tenant","installation":"inst","environment":"test",
-            "seller_ref":"seller:one","authority_epoch":1,"body_sha256":body_digest(b"{}")}).to_string();
+            "seller_ref":"seller:one","authority_epoch":1,"body_sha256":body_digest(body.as_bytes())}).to_string();
         let sig = sign_json(&Ed25519Signer::new(kid.into(), key), raw.as_bytes()).unwrap();
         let req = Request::post(path)
             .header(WIRE_SIGNATURE_HEADER, sig)
             .header("x-billium-envelope", raw)
-            .body(Body::from("{}"))
+            .body(Body::from(body))
             .unwrap();
         (auth, req)
+    }
+
+    pub(in crate::adapters) fn signed_write(body: Value) -> Request {
+        signed_request(
+            SELLER,
+            false,
+            jiff::Timestamp::now().as_second(),
+            body.to_string(),
+        )
+        .1
     }
 
     #[test]

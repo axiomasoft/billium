@@ -2,44 +2,25 @@
 use billium_store_pg::MultiSellerScope;
 use serde_json::{Value, json};
 
-pub(crate) const LEGACY: &str = "2027-01-legacy-39cf0ef4";
-const HASH: &str = "sha256:1795bcd7665d30de73b9591f42dd016f163f29e57a017072ad3829e4516fb8de";
+pub(crate) use billium_import::edufy_39cf0ef4::{PROFILE as LEGACY, SCHEMA_HASH as HASH};
 
-pub(crate) fn write_error(body: &Value) -> Option<(u16, Value)> {
+pub(crate) fn write_error(body: &Value) -> Option<&'static str> {
     let hashes = [
         body.get("specHash"),
         body["command"].get("specHash"),
         body["command"]["input"].get("specHash"),
     ];
-    let code = if hashes.into_iter().flatten().any(|hash| hash == HASH) {
-        "legacy_profile_verify_only"
+    if hashes.into_iter().flatten().any(|hash| hash == HASH) {
+        Some("legacy_profile_verify_only")
     } else if hashes
         .into_iter()
         .flatten()
         .any(|hash| hash != super::CURRENT_HASH)
     {
-        "unsupported_spec_hash"
+        Some("unsupported_spec_hash")
     } else {
-        return None;
-    };
-    Some((
-        409,
-        json!({"code":code,"title":code,"status":409,"retryable":false,"sameKey":false}),
-    ))
-}
-
-pub(crate) fn active_profile() -> Value {
-    json!({"query":"readHashProfile","profile_id":"2027-01"})
-}
-
-pub(crate) fn is_active(row: &Value) -> bool {
-    row["profile_id"] == "2027-01"
-        && row["schema_hash"] == super::CURRENT_HASH
-        && row["mode"] == "active"
-}
-
-pub(crate) fn lookup(digest: &str) -> Value {
-    json!({"query":"verifyLegacyReceipt","hash_profile":LEGACY,"schema_hash":HASH,"opaque_digest":digest})
+        None
+    }
 }
 
 pub(crate) fn verify<'a>(
@@ -71,15 +52,8 @@ mod tests {
     #[test]
     fn legacy_write_conflicts_and_read_is_immutable() {
         assert!(write_error(&json!({"specHash":super::super::CURRENT_HASH, "command":{"input":{"specHash":HASH}}})).is_some());
-        assert!(!is_active(
-            &json!({"profile_id":LEGACY,"schema_hash":HASH,"mode":"verify_only"})
-        ));
         let conflict = write_error(&json!({"specHash":HASH}));
-        assert_eq!(conflict.as_ref().map(|r| r.0), Some(409));
-        assert_eq!(
-            conflict.map(|r| r.1["code"].clone()),
-            Some(json!("legacy_profile_verify_only"))
-        );
+        assert_eq!(conflict, Some("legacy_profile_verify_only"));
         assert!(write_error(&json!({"specHash":super::super::CURRENT_HASH})).is_none());
         let mut scope = MultiSellerScope {
             tenant_id: "tenant".into(),
@@ -103,7 +77,7 @@ mod tests {
 
     #[test]
     fn verifies_the_original_import_row() -> Result<(), &'static str> {
-        use crate::application::direct_import::{
+        use billium_import::edufy_39cf0ef4::{
             AcceptanceToken, LookupRow, ReceiptSource, Scope, synthesize,
         };
         let scope = Scope {

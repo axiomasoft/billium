@@ -306,6 +306,59 @@ pub(super) fn validate_page(
     Ok(())
 }
 
+pub(super) fn issued_document(
+    scope: &billium_store_pg::MultiSellerScope,
+    document: &Value,
+    seq: i64,
+) -> Result<Value, ProblemCode> {
+    let mut row = super::host::scoped(scope);
+    for field in [
+        "accountRef",
+        "documentType",
+        "legalDocumentRef",
+        "economicRef",
+    ] {
+        if !document[field]
+            .as_str()
+            .is_some_and(billium_platform::valid_reference)
+        {
+            return Err(ProblemCode::ValidationInvalid);
+        }
+        row[field] = document[field].clone();
+    }
+    row["journal_seq"] = seq.to_string().into();
+    Ok(row)
+}
+
+pub(super) fn document_page(
+    scope: &billium_store_pg::MultiSellerScope,
+    input: &Value,
+    rows: Vec<Value>,
+    page: (i64, usize),
+) -> Result<Value, ProblemCode> {
+    let filters = input["filters"]
+        .as_object()
+        .ok_or(ProblemCode::ValidationInvalid)?;
+    let mut documents = Vec::new();
+    for row in rows {
+        let seq: DecimalId = super::host::decode(row["journal_seq"].clone())?;
+        if seq.get() > page.0
+            && row["accountRef"] == input["accountRef"]
+            && filters
+                .iter()
+                .all(|(field, value)| row.get(field) == Some(value))
+        {
+            documents.push(row);
+            if documents.len() == page.1 {
+                break;
+            }
+        }
+    }
+    let result = serde_json::json!({"documents":documents});
+    validate_page(scope, input, &result, page)?;
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -317,8 +370,18 @@ mod tests {
             environment: "test".into(),
             seller_ref: "s".into(),
         };
-        let input = json!({"accountRef":"a","after_seq":"9","limit":2,"filters":{}});
+        let input = json!({"accountRef":"a","after_seq":"9","limit":2,"filters":{"documentType":"invoice"}});
         let page = list_legal_documents(&input)?;
+        let mut document = json!({"accountRef":"a","documentType":"invoice","economicRef":"item","legalDocumentRef":"doc"});
+        let mut rows = vec![
+            issued_document(&scope, &document, 9)?,
+            issued_document(&scope, &document, 10)?,
+        ];
+        document["documentType"] = json!("credit_note");
+        rows.push(issued_document(&scope, &document, 11)?);
+        let selected = document_page(&scope, &input, rows, page)?;
+        assert_eq!(selected["documents"].as_array().map(Vec::len), Some(1));
+        assert_eq!(selected["documents"][0]["journal_seq"], "10");
         let mut result = json!({"documents":[{"accountRef":"a","journal_seq":"11","tenant_id":"t","installation_ref":"i",
             "environment":"test","seller_ref":"s"}]});
         validate_page(&scope, &input, &result, page)?;

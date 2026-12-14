@@ -3,6 +3,7 @@
 mod adapters;
 mod application;
 mod domain;
+pub mod edufy_39cf0ef4;
 mod ports;
 
 pub use adapters::{seal_archive, verify_archive};
