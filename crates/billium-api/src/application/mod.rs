@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 pub(crate) const BODY_LIMIT: usize = 65_536;
 pub(crate) const DEPTH_LIMIT: usize = 32;
 const OLD_HASH: &str = "sha256:224975f07c97b8793498f4aec142bdd4aa2be29c3bded382853d0b7fa845a0ad";
-const CURRENT_HASH: &str =
+pub(crate) const CURRENT_HASH: &str =
     "sha256:df22020ea1cd1761b84d9260ba733483ecce9bc6c6fa293f36b7fdf6b32e4147";
 
 pub(crate) fn digest(mut body: Value) -> Result<Value, ProblemCode> {
@@ -211,3 +211,15 @@ pub(crate) fn seller_capabilities(
             "incoming_observations":c.incoming_observations,"outgoing_payments":c.outgoing_payments},
         "limits":{"maxBodyBytes":BODY_LIMIT,"maxDepth":DEPTH_LIMIT}})
 }
+
+#[path = "../adapters/legacy_hash_profile.rs"]
+pub(crate) mod legacy_hash_profile;
+
+// Contract test against the direct mapper's serialized rows.
+#[cfg(test)]
+#[expect(
+    unreachable_pub,
+    reason = "The mapper exports form a private test fixture here"
+)]
+#[path = "../../../billium-import/src/edufy_39cf0ef4/mod.rs"]
+mod direct_import;

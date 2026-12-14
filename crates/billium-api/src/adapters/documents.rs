@@ -269,3 +269,66 @@ pub(super) async fn legal_query(host: &LedgerHost, mut body: Value) -> Outcome {
         ),
     }
 }
+
+/// Bind the cursor and filter set before asking the scoped read model for a page.
+pub(super) fn list_legal_documents(input: &Value) -> Result<(i64, usize), ProblemCode> {
+    if !input["accountRef"]
+        .as_str()
+        .is_some_and(billium_platform::valid_reference)
+        || !input["filters"].is_object()
+    {
+        return Err(ProblemCode::ValidationInvalid);
+    }
+    super::host::events_pull::page(input)
+}
+
+pub(super) fn validate_page(
+    scope: &billium_store_pg::MultiSellerScope,
+    input: &Value,
+    result: &Value,
+    (mut after, limit): (i64, usize),
+) -> Result<(), ProblemCode> {
+    let rows = result["documents"]
+        .as_array()
+        .filter(|rows| rows.len() <= limit)
+        .ok_or(ProblemCode::LookupUnavailable)?;
+    for row in rows {
+        super::host::events_pull::check_scope(scope, row)?;
+        if row["accountRef"] != input["accountRef"] {
+            return Err(ProblemCode::AuthDenied);
+        }
+        let seq: DecimalId = super::host::decode(row["journal_seq"].clone())?;
+        if seq.get() <= after {
+            return Err(ProblemCode::LookupUnavailable);
+        }
+        after = seq.get();
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn document_cursor_is_exclusive_and_account_bound() -> Result<(), ProblemCode> {
+        let scope = billium_store_pg::MultiSellerScope {
+            tenant_id: "t".into(),
+            installation_ref: "i".into(),
+            environment: "test".into(),
+            seller_ref: "s".into(),
+        };
+        let input = json!({"accountRef":"a","after_seq":"9","limit":2,"filters":{}});
+        let page = list_legal_documents(&input)?;
+        let mut result = json!({"documents":[{"accountRef":"a","journal_seq":"11","tenant_id":"t","installation_ref":"i",
+            "environment":"test","seller_ref":"s"}]});
+        validate_page(&scope, &input, &result, page)?;
+        result["documents"][0]["journal_seq"] = json!("9");
+        assert!(validate_page(&scope, &input, &result, page).is_err());
+        result["documents"][0]["accountRef"] = json!("b");
+        assert_eq!(
+            validate_page(&scope, &input, &result, page),
+            Err(ProblemCode::AuthDenied)
+        );
+        Ok(())
+    }
+}

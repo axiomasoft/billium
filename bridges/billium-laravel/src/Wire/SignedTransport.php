@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Billium\Laravel\Wire;
 
+use Accredify\JsonCanonicalize\JCS;
+use Billium\Laravel\EnvelopeV2Signer;
 use Billium\Laravel\ProblemException;
 use Illuminate\Http\Client\Factory;
 use InvalidArgumentException;
@@ -14,6 +16,8 @@ use UnexpectedValueException;
 final readonly class SignedTransport
 {
     private SignatureKeys $keys;
+    private EnvelopeV2Signer $signer;
+    private array $options;
 
     public function __construct(
         private Factory $http,
@@ -22,6 +26,7 @@ final readonly class SignedTransport
         #[SensitiveParameter] string $clientSeedHex,
         string $serverKid,
         string $serverKeyHex,
+        #[SensitiveParameter] private array $config = [],
     ) {
         $url = parse_url($origin);
         // Signatures protect integrity only, so billing data needs TLS off the host.
@@ -33,17 +38,79 @@ final readonly class SignedTransport
             throw new InvalidArgumentException('Expected a Billium HTTP origin.');
         }
         $this->keys = new SignatureKeys($clientKid, $clientSeedHex, $serverKid, $serverKeyHex, 'response');
+        $this->signer = new EnvelopeV2Signer(
+            $this->keys, $clientKid, $config['tenant'] ?? '', $config['installation_ref'] ?? '', $config['environment'] ?? '',
+        );
+        $options = ['verify' => true];
+        if (isset($config['client_cert_pem']) !== isset($config['client_key_pem'])) {
+            throw new InvalidArgumentException('Billium client certificate and key must be supplied together.');
+        }
+        foreach (['ca_pem' => 'verify', 'client_cert_pem' => 'cert', 'client_key_pem' => 'ssl_key'] as $name => $option) {
+            $pem = $config[$name] ?? null;
+            if ($pem === null) {
+                continue;
+            }
+            if (!is_string($pem) || trim($pem) === '' || $url['scheme'] !== 'https') {
+                throw new InvalidArgumentException('Billium TLS configuration requires HTTPS and valid PEM files.');
+            }
+            if (str_starts_with(ltrim($pem), '-----BEGIN ')) {
+                $curl = ['verify' => CURLOPT_CAINFO_BLOB, 'cert' => CURLOPT_SSLCERT_BLOB, 'ssl_key' => CURLOPT_SSLKEY_BLOB];
+                $options['curl'][$curl[$option]] = $pem;
+            } else {
+                $options[$option] = $pem;
+            }
+        }
+        $this->options = $options;
+    }
+
+    public function command(
+        string $action, string $sellerRef, ?int $authorityEpoch, string $commandKey,
+        ?string $causationRef, string $operation, array $input,
+    ): array {
+        return $this->request($action, $sellerRef, $authorityEpoch, [
+            'commandKey' => $commandKey,
+            'command' => ['operation' => $operation, 'input' => $input === [] ? (object) [] : $input],
+        ], $commandKey, $causationRef);
+    }
+
+    public function request(
+        string $action, string $sellerRef, ?int $authorityEpoch, array $payload,
+        ?string $commandKey = null, ?string $causationRef = null,
+    ): array {
+        // Older query signatures can resolve an epoch from the host on each call.
+        if ($authorityEpoch === null && is_callable($this->config['resolve_epoch'] ?? null)) {
+            $authorityEpoch = ($this->config['resolve_epoch'])($sellerRef);
+        }
+        if (!is_int($authorityEpoch)) {
+            throw new InvalidArgumentException('Billium authority epoch required.');
+        }
+        $path = '/billium/v1/sellers/'.rawurlencode($sellerRef).'/'.$action;
+        $bytes = (new JCS)->canonicalizeValue($payload);
+        $headers = $this->signer->headers(
+            $sellerRef, $authorityEpoch, 'POST', $path, $bytes, $commandKey, $causationRef,
+            time(), bin2hex(random_bytes(16)),
+        );
+        [, $response] = $this->send($path, $bytes, $commandKey, $headers);
+        $response->expect('seller_ref', $sellerRef);
+
+        return json_decode(json_encode($response->fields(), JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
     }
 
     /** @return array{int, JsonObject} */
     public function post(string $path, string $canonical, ?string $commandKey = null): array
     {
+        return $this->send($path, $canonical, $commandKey, [SignatureKeys::HEADER => $this->keys->sign($canonical)]);
+    }
+
+    private function send(string $path, string $canonical, ?string $commandKey, array $headers): array
+    {
         $request = $this->http
+            ->withOptions($this->options)
             ->withoutRedirecting()
             ->connectTimeout(2)
             ->timeout(3)
             ->accept('application/json, application/problem+json')
-            ->withHeader(SignatureKeys::HEADER, $this->keys->sign($canonical))
+            ->withHeaders($headers)
             ->withBody($canonical, 'application/json');
         if ($commandKey !== null) {
             if (preg_match('/\A[\x21-\x7e]{1,200}\z/', $commandKey) !== 1) {
@@ -58,6 +125,11 @@ final readonly class SignedTransport
         $status = $response->status();
         $mediaType = strtolower(trim(explode(';', $response->header('Content-Type'), 2)[0]));
         if ($response->failed() && $mediaType === 'application/problem+json' && $document->integer('status') === $status) {
+            if (isset($headers['X-Billium-Envelope'])) {
+                $document = JsonObject::fromCanonicalJson((new JCS)->canonicalizeValue(
+                    $document->fields() + ['retryable' => false, 'sameKey' => false],
+                ));
+            }
             throw new ProblemException($status, $document);
         }
         if (!$response->successful() || $mediaType !== 'application/json') {

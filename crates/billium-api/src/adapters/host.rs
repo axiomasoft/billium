@@ -31,6 +31,11 @@ pub(super) struct HostRoute {
 
 impl HostRoute {
     pub(super) async fn dispatch(&self, host: &LedgerHost, body: Value) -> Outcome {
+        if self.command
+            && let Some(conflict) = crate::application::legacy_hash_profile::write_error(&body)
+        {
+            return Ok(conflict);
+        }
         (self.dispatch)(host, body).await
     }
 }
@@ -134,5 +139,289 @@ pub(super) fn receipt(host: &LedgerHost, receipt: CommandReceipt) -> Outcome {
             json!({"receiptRef": receipt.id, "replayed": receipt.replayed, "receiptClass":class, "result":body}),
         )?)),
         ReceiptResult::Refused(refused) => Err(refused.into()),
+    }
+}
+
+pub(super) mod events_pull;
+mod usage;
+
+use crate::application::legacy_hash_profile as profile;
+use axum::{
+    extract::{Path, Request},
+    http::{HeaderValue, header},
+    response::Response,
+};
+use billium_platform::JsonObject;
+use billium_ports::{CommandBus, SemanticQuery};
+use billium_store_pg::multiseller::AdoptedSession;
+use billium_wire::Ed25519Signer;
+
+type Commands = dyn CommandBus<JsonObject, Context = AdoptedSession, Receipt = JsonObject>;
+type Reads = dyn SemanticQuery<JsonObject, Context = AdoptedSession, Output = JsonObject>;
+
+struct Projections {
+    commands: Arc<Commands>,
+    reads: Arc<Reads>,
+    signer: Ed25519Signer,
+}
+
+impl HostOperations {
+    /// Mount after EnvelopeV2 authentication. The admitting layer must attach
+    /// the request's adopted session and verified signing input as an extension.
+    pub fn projection_routes(
+        commands: Arc<Commands>,
+        reads: Arc<Reads>,
+        signer: Ed25519Signer,
+    ) -> Router {
+        let state = Arc::new(Projections {
+            commands,
+            reads,
+            signer,
+        });
+        let mut router = Router::new();
+        for path in [
+            "/billium/v1/sellers/{sellerRef}/usage-commands",
+            "/billium/v1/sellers/{sellerRef}/usage-queries",
+            "/billium/v1/sellers/{sellerRef}/events/pull",
+            "/billium/v1/sellers/{sellerRef}/legal-document-queries",
+            "/billium/v1/sellers/{sellerRef}/receipts/find-command",
+            "/billium/v1/sellers/{sellerRef}/receivable-commands",
+        ] {
+            router = router.route(path, post(projection));
+        }
+        router.layer(Extension(state))
+    }
+}
+
+async fn projection(
+    Extension(state): Extension<Arc<Projections>>,
+    Extension((session, envelope)): Extension<(AdoptedSession, JsonObject)>,
+    Path(seller): Path<String>,
+    request: Request,
+) -> Response {
+    let outcome = state.handle(&session, envelope, &seller, request).await;
+    let conflict = matches!(outcome, Ok((409, _)));
+    let mut response = super::sign_outcome(&state.signer, outcome);
+    if conflict {
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/problem+json"),
+        );
+    }
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+impl Projections {
+    async fn handle(
+        &self,
+        session: &AdoptedSession,
+        envelope: JsonObject,
+        seller: &str,
+        request: Request,
+    ) -> Outcome {
+        let e: Value = envelope.decode()?;
+        let path = request.uri().path().to_string();
+        let scope = session.scope();
+        if seller != scope.seller_ref
+            || e["seller_ref"] != seller
+            || e["tenant"] != scope.tenant_id
+            || e["environment"] != scope.environment
+            || e["installation"] != scope.installation_ref
+            || e["authority_epoch"] != session.authority_epoch()
+            || e["kid"] != session.kid()
+            || e["nonce"] != session.request_id()
+            || e["path"] != path
+            || e["method"] != "POST"
+            || request.uri().query().is_some()
+        {
+            return Err(ProblemCode::AuthDenied.into());
+        }
+        let bytes = super::to_bytes(request.into_body(), crate::application::BODY_LIMIT)
+            .await
+            .map_err(|_| ProblemCode::ValidationInvalid)?;
+        if e["body_sha256"] != super::envelope_v2_auth::body_digest(&bytes) {
+            return Err(ProblemCode::AuthDenied.into());
+        }
+        let body: Value = JsonObject::parse(&bytes)?.decode()?;
+        if super::depth(&body) > crate::application::DEPTH_LIMIT {
+            return Err(ProblemCode::ValidationInvalid.into());
+        }
+        for (field, expected) in [
+            ("tenant", &scope.tenant_id),
+            ("installationRef", &scope.installation_ref),
+            ("environment", &scope.environment),
+            ("sellerRef", &scope.seller_ref),
+            ("seller_ref", &scope.seller_ref),
+        ] {
+            if body.get(field).is_some_and(|v| v != expected) {
+                return Err(ProblemCode::AuthDenied.into());
+            }
+        }
+        let mut result = if path.ends_with("-commands") {
+            if let Some(conflict) = profile::write_error(&body) {
+                return Ok(conflict);
+            }
+            self.command(session, &e, body).await?
+        } else {
+            self.read(session, &path, body).await?
+        };
+        if result.get("seller_ref").is_some_and(|v| v != seller) {
+            return Err(ProblemCode::AuthDenied.into());
+        }
+        result["seller_ref"] = json!(seller);
+        Ok((200, result))
+    }
+
+    async fn lookup(
+        &self,
+        session: &AdoptedSession,
+        digest: &str,
+    ) -> Result<Value, billium_core::ProblemDetails> {
+        let row: Value = self
+            .reads
+            .execute(session, JsonObject::encode(&profile::lookup(digest))?)
+            .await?
+            .decode()?;
+        if row["receipt"].is_null() {
+            return Ok(Value::Null);
+        }
+        profile::verify(session.scope(), digest, &row["receipt"])
+            .cloned()
+            .ok_or_else(|| ProblemCode::AuthDenied.into())
+    }
+
+    async fn read(
+        &self,
+        session: &AdoptedSession,
+        path: &str,
+        body: Value,
+    ) -> Result<Value, billium_core::ProblemDetails> {
+        let scope = session.scope();
+        let input = &body["query"]["input"];
+        let operation = body["query"]["operation"]
+            .as_str()
+            .or_else(|| body["query"].as_str())
+            .ok_or(ProblemCode::ValidationInvalid)?;
+        let mut page = None;
+        match (path.rsplit('/').next(), operation) {
+            (Some("pull"), "pullDomainEvents") => page = Some(events_pull::page(&body)?),
+            (Some("legal-document-queries"), "listLegalDocuments") if session.caps().documents => {
+                page = Some(documents::list_legal_documents(input)?);
+            }
+            (Some("usage-queries"), "readWindowSummary") if session.caps().usage => {
+                usage::validate(&scope.seller_ref, operation, input)?;
+            }
+            (Some("find-command"), "verifyLegacyReceipt") => {
+                let digest = body["opaqueDigest"]
+                    .as_str()
+                    .filter(|s| billium_platform::valid_reference(s))
+                    .ok_or(ProblemCode::ValidationInvalid)?;
+                return Ok(json!({"receipt":self.lookup(session,digest).await?}));
+            }
+            (Some("find-command"), "listByCausation" | "findCommandReceipt") => {}
+            _ => return Err(ProblemCode::AuthDenied.into()),
+        }
+        let result: Value = self
+            .reads
+            .execute(session, JsonObject::encode(&body)?)
+            .await?
+            .decode()?;
+        if let Some((after, limit)) = page {
+            if operation == "pullDomainEvents" {
+                events_pull::validate(scope, after, limit, &result)?;
+            } else {
+                documents::validate_page(scope, input, &result, (after, limit))?;
+            }
+        }
+        Ok(result)
+    }
+
+    async fn command(
+        &self,
+        session: &AdoptedSession,
+        e: &Value,
+        mut body: Value,
+    ) -> Result<Value, billium_core::ProblemDetails> {
+        let key = e["command_key"]
+            .as_str()
+            .filter(|key| body["commandKey"] == *key)
+            .ok_or(ProblemCode::ValidationInvalid)?;
+        let op = body["command"]["operation"]
+            .as_str()
+            .ok_or(ProblemCode::ValidationInvalid)?
+            .to_owned();
+        let input = &body["command"]["input"];
+        let mut references = None;
+        let mut expected_aggregate = None;
+        match e["path"].as_str().and_then(|path| path.rsplit('/').next()) {
+            Some("usage-commands") if session.caps().usage && op != "readWindowSummary" => {
+                usage::validate(&session.scope().seller_ref, &op, input)?;
+                if op == "freezeWindowAggregate" {
+                    let query = json!({"query":{"operation":"readWindowSummary","input":{"windowRef":input["windowRef"]}}});
+                    let summary: Value = self
+                        .reads
+                        .execute(session, JsonObject::encode(&query)?)
+                        .await?
+                        .decode()?;
+                    expected_aggregate =
+                        Some(usage::freeze_basis(session.scope(), input, summary)?);
+                }
+            }
+            Some("receivable-commands")
+                if session.caps().receivables
+                    && matches!(
+                        op.as_str(),
+                        "issueInvoiceForObligation"
+                            | "declareSettlementIntent"
+                            | "adjustObligation"
+                            | "issueCreditNote"
+                            | "reverseAllocation"
+                    ) =>
+            {
+                if op == "reverseAllocation"
+                    && let Some(digest) = input.get("legacy_digest")
+                {
+                    let digest = digest.as_str().ok_or(ProblemCode::ValidationInvalid)?;
+                    let row = self.lookup(session, digest).await?;
+                    if row["command_class"] != "allocate"
+                        || !row["target_pk"].is_string()
+                        || row["target_pk"] != input["originalEntryRef"]
+                    {
+                        return Err(ProblemCode::ReferenceUnknown.into());
+                    }
+                    references = Some(profile::references(digest));
+                }
+            }
+            _ => return Err(ProblemCode::AuthDenied.into()),
+        }
+        let profile: Value = self
+            .reads
+            .execute(session, JsonObject::encode(&profile::active_profile())?)
+            .await?
+            .decode()?;
+        if !profile::is_active(&profile) {
+            return Err(ProblemCode::LookupUnavailable.into());
+        }
+        // The bus compares this snapshot inside the write transaction and stores
+        // the priced aggregate and any legacy reference in the original receipt.
+        body["expectedAggregate"] = json!(expected_aggregate);
+        body["causation_ref"] = e["causation_ref"].clone();
+        body["specHash"] = json!(crate::application::CURRENT_HASH);
+        body["references"] = json!(references);
+        let output: Value = self
+            .commands
+            .dispatch(session, key, JsonObject::encode(&body)?)
+            .await?
+            .decode()?;
+        if references.is_some()
+            && (output["receipt"]["references"] != body["references"]
+                || output["receipt"]["specHash"] != crate::application::CURRENT_HASH)
+        {
+            return Err(ProblemCode::LookupUnavailable.into());
+        }
+        Ok(output)
     }
 }

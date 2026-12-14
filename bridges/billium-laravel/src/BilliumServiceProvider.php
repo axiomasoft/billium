@@ -27,9 +27,24 @@ final class BilliumServiceProvider extends ServiceProvider
                 self::configString($config, 'client_seed'),
                 self::configString($config, 'server_kid'),
                 self::configString($config, 'server_public_key'),
+                [
+                    'tenant' => $config->get('billium.tenant', $config->get('billium.tenant_id')),
+                    'installation_ref' => $config->get('billium.installation_ref'),
+                    'environment' => $config->get('billium.environment'),
+                    'resolve_epoch' => $config->get('billium.resolve_epoch'),
+                    'ca_pem' => $config->get('billium.ca_pem'),
+                    'client_cert_pem' => $config->get('billium.client_cert_pem'),
+                    'client_key_pem' => $config->get('billium.client_key_pem'),
+                ],
             );
         });
-        $this->app->singleton(LedgerClient::class, static function (Application $app): LedgerClient {
+        foreach ([
+            ReceivablesClient::class, CommercialClient::class, UsageClient::class, DocumentsClient::class,
+            ExecutionTaskClient::class, CollectionClient::class, EventFeedClient::class, ReceiptRecoveryClient::class,
+        ] as $client) {
+            $this->app->bind($client);
+        }
+        $this->app->bind(LedgerClient::class, static function (Application $app): LedgerClient {
             $config = $app->make(Repository::class);
             return new LedgerClient(
                 $app->make(SignedTransport::class),
