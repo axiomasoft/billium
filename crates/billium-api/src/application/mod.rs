@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 pub(crate) const BODY_LIMIT: usize = 65_536;
 pub(crate) const DEPTH_LIMIT: usize = 32;
 const OLD_HASH: &str = "sha256:224975f07c97b8793498f4aec142bdd4aa2be29c3bded382853d0b7fa845a0ad";
-const CURRENT_HASH: &str =
+pub(crate) const CURRENT_HASH: &str =
     "sha256:df22020ea1cd1761b84d9260ba733483ecce9bc6c6fa293f36b7fdf6b32e4147";
 
 pub(crate) fn digest(mut body: Value) -> Result<Value, ProblemCode> {
@@ -174,3 +174,43 @@ impl LedgerHost {
         })
     }
 }
+
+pub(crate) fn seller_capabilities(
+    session: &billium_store_pg::multiseller::AdoptedSession,
+    seq: i64,
+) -> Value {
+    let c = session.caps();
+    let mut modules = Vec::new();
+    let mut versions = json!({});
+    for name in session.modules() {
+        let enabled = match name.as_str() {
+            "platform" | "ledger" => true,
+            "incoming_observations" => c.incoming_observations,
+            "outgoing_payments" => c.outgoing_payments,
+            "execution" => c.execution,
+            "receivables" => c.receivables,
+            "commercial" => c.commercial,
+            "documents" => c.documents,
+            "collection" => c.collection,
+            "usage" => c.usage,
+            _ => false,
+        };
+        if enabled && versions.get(name).is_none() {
+            modules.push(json!({"module":name,"apiVersion":"1.0.0"}));
+            versions[name] = "1.0.0".into();
+        }
+    }
+    let s = session.scope();
+    json!({"schema":"billium.capabilities.v2","installationRef":s.installation_ref,
+        "environment":s.environment,"seller_ref":s.seller_ref,"journal_seq":seq.to_string(),
+        "specRevision":"2027-01","specHash":CURRENT_HASH,"serverApiVersion":"1",
+        "enabledModules":modules,"moduleApiVersions":versions,"supportedUnits":session.units(),
+        "usageIngressSchemas":if c.usage {vec!["usage.fact.v2"]} else {vec![]},
+        "supportedSpecRevisions":[{"revision":"2027-01","specHash":CURRENT_HASH}],
+        "features":{"execution":c.execution,"receipt":true,"document":c.documents,
+            "incoming_observations":c.incoming_observations,"outgoing_payments":c.outgoing_payments},
+        "limits":{"maxBodyBytes":BODY_LIMIT,"maxDepth":DEPTH_LIMIT}})
+}
+
+#[path = "../adapters/legacy_hash_profile.rs"]
+pub(crate) mod legacy_hash_profile;

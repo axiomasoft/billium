@@ -377,3 +377,43 @@ fn request_id(now: jiff::Timestamp, prefix: &str) -> Result<PrefixedUlid, Proble
 
 #[cfg(test)]
 mod ledger_tests;
+
+mod admin_sellers;
+#[path = "../middleware/envelope_v2_auth.rs"]
+mod envelope_v2_auth;
+
+use billium_store_pg::multiseller::{AdoptedSession, Store};
+use envelope_v2_auth::{Envelope, Result as DynamicResult};
+
+#[path = "host/host_tasks.rs"]
+mod host_tasks;
+mod receipt_lookup;
+use billium_store_pg::{Admission, CommandIdentity, multiseller::ScopedTx};
+
+fn required_text<'a>(input: &'a Value, name: &str) -> DynamicResult<&'a str> {
+    input[name]
+        .as_str()
+        .filter(|v| (1..=128).contains(&v.chars().count()) && !v.contains('\0'))
+        .ok_or((400, "invalid_reference").into())
+}
+
+async fn payment_fact(
+    tx: &mut ScopedTx<'_>,
+    input: &Value,
+    outgoing: bool,
+    seq: i64,
+) -> DynamicResult<Value> {
+    let provider = required_text(input, "provider")?;
+    let external = required_text(input, "external_payment_ref")?;
+    let (execution, observation) = if outgoing {
+        (Some(required_text(input, "execution_id")?), None)
+    } else {
+        (None, Some(required_text(input, "observation_ref")?))
+    };
+    let (corroborated, original) = tx
+        .payment_fact(provider, external, execution, observation, seq)
+        .await?;
+    Ok(json!({"corroborated":corroborated,"payment_journal_seq":original.to_string()}))
+}
+
+use receipt_lookup::dynamic_request;
