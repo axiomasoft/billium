@@ -3,14 +3,14 @@ use axum::{
     Router,
     body::to_bytes,
     extract::{Path, Query, Request, State},
-    http::header,
+    http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use billium_core::{DecimalId, ProblemCode, ProblemDetails, scan_json_strict};
 use billium_finbridge::{AckFacts, FactPage, FactWatermark, ReadBalance, ReadFacts};
-use billium_ports::{CommandBus, SemanticQuery};
+use billium_ports::{CommandBus, SemanticQuery, WireSigner};
 use billium_store_pg::{PgStore, TenantScope};
 use billium_wire::{Ed25519Signer, Ed25519Verifier, WIRE_SIGNATURE_HEADER, sign_json, verify_json};
 use serde::Deserialize;
@@ -53,19 +53,53 @@ impl AccountingSubscriber {
         json!({"schema":schema,"tenantRef":tenant,"installationRef":installation,"sellerRef":seller,"environment":environment,"subscriberRef":self.subscriber})
     }
 
-    /// Build a signed hint from the committed head. Pull and ack are independent of delivery.
-    pub async fn wakeup(&self) -> Result<(i64, Vec<u8>, String), ProblemDetails> {
+    /// The sole registered target for accounting wakeup POSTs (queries are forbidden).
+    pub const WAKEUP_TARGET: &str = "/api/v1/seams/finbridge/wakeup";
+
+    /// Bind one delivery attempt to the committed scoped head and the producer's key.
+    pub async fn wakeup(
+        &self,
+        timestamp_secs: i64,
+        nonce: [u8; 16],
+    ) -> Result<(i64, Vec<u8>, HeaderMap), ProblemDetails> {
         let head = self.store.execute(&self.scope, FactWatermark).await?;
         let mut body = self.envelope("billium.accounting.wakeup.v1");
         body["cursorSeq"] = json!(head.to_string());
-        let (bytes, signature) = self.signed(&body)?;
-        Ok((head, bytes, signature))
+        let bytes = canonical_body(&body)?;
+        let nonce = URL_SAFE_NO_PAD.encode(nonce);
+        let mut frame = format!(
+            "AXIOMA-WIRE-V1\nPOST\n{}\n{timestamp_secs}\n{nonce}\n",
+            Self::WAKEUP_TARGET
+        )
+        .into_bytes();
+        frame.extend_from_slice(&bytes);
+        let (kid, signature) = self
+            .signer
+            .sign(&frame)
+            .map_err(|_| ProblemCode::LookupUnavailable)?;
+        if kid.is_empty() || !kid.bytes().all(|b| b.is_ascii_graphic() && b != b';') {
+            return Err(ProblemCode::LookupUnavailable.into());
+        }
+        let signature = format!(
+            "ed25519;kid={kid};ts={timestamp_secs};nonce={nonce};sig={}",
+            URL_SAFE_NO_PAD.encode(signature)
+        );
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            WIRE_SIGNATURE_HEADER,
+            HeaderValue::from_str(&signature).map_err(|_| ProblemCode::LookupUnavailable)?,
+        );
+        // The canonical hint identifies the source cursor within its installation and subscription.
+        let key = format!("{:x}", Sha256::digest(&bytes));
+        headers.insert(
+            "Idempotency-Key",
+            HeaderValue::from_str(&key).map_err(|_| ProblemCode::LookupUnavailable)?,
+        );
+        Ok((head, bytes, headers))
     }
 
     fn signed(&self, body: &Value) -> Result<(Vec<u8>, String), ProblemCode> {
-        let bytes = scan_json_strict(body.to_string().as_bytes())
-            .and_then(|d| d.canonical_bytes())
-            .map_err(|_| ProblemCode::LookupUnavailable)?;
+        let bytes = canonical_body(body)?;
         let signature =
             sign_json(&self.signer, &bytes).map_err(|_| ProblemCode::LookupUnavailable)?;
         Ok((bytes, signature))
@@ -91,6 +125,12 @@ impl AccountingSubscriber {
         )
             .into_response())
     }
+}
+
+fn canonical_body(body: &Value) -> Result<Vec<u8>, ProblemCode> {
+    scan_json_strict(body.to_string().as_bytes())
+        .and_then(|d| d.canonical_bytes())
+        .map_err(|_| ProblemCode::LookupUnavailable)
 }
 
 /// Producer endpoints. Every alias dispatches to the same subscriber and handlers.

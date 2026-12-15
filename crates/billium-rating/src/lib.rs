@@ -10,8 +10,9 @@ pub use domain::{
     Commitment, CommitmentBasis, CommitmentScope, Decimal, IncrementMode, PriceKey, PriceQuote,
     PriceTerms, PriceVersion, PricingInput, QuantityRules, StrategyId, Tier,
 };
+pub use domain::{DraftQuoteInput, QuoteLine, QuoteSnapshot, QuoteState, RevRecPolicy};
 pub use domain::{PublishTaxPolicyInput, TaxCorrectionPolicy, TaxPolicyHead, TaxPolicyPin};
-pub use ports::{PublishPrice, QuotePrice, ReadPrice};
+pub use ports::{PublishPrice, QuoteCommand, QuoteOp, QuotePrice, ReadPrice, ReadQuote};
 pub use ports::{PublishTaxPolicy, ReadTaxPolicy};
 
 pub use application::{RatingEngine, rerate_usage, rerate_usage_with_tax};

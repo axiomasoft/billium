@@ -1,9 +1,11 @@
 mod decimal;
 mod pricing;
 mod proration;
+mod quote;
 mod run;
 pub(crate) mod tax;
 mod tax_policy;
+pub use quote::*;
 pub use tax_policy::*;
 
 pub use proration::{ProrationFraction, ProrationPolicy, RatingPeriod};

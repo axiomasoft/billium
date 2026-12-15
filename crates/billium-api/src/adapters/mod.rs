@@ -249,9 +249,16 @@ async fn handle(
     let body: Value = doc.decode().map_err(|_| ProblemCode::ValidationInvalid)?;
     let usage = matches!(expected, "usage.fact.v1" | "usage.fact.v2");
     let feed = expected == "billium.feed.open.v1";
-    if selectors
-        .get("sellerRef")
-        .is_none_or(|seller| seller != authorized)
+    let quote_route = host_route
+        .as_ref()
+        .is_some_and(|route| route.schema.starts_with("rating.quote."));
+    if (!quote_route
+        && selectors
+            .get("sellerRef")
+            .is_none_or(|seller| seller != authorized))
+        || selectors
+            .get("sellerRef")
+            .is_some_and(|seller| seller != authorized)
         || body["sellerRef"] != authorized
         || (!usage && (body["installationRef"] != installation || body["environment"] != env))
         || (feed
@@ -261,6 +268,10 @@ async fn handle(
         || selectors
             .get("operationRef")
             .is_some_and(|reference| body["operationRef"] != *reference)
+        || (quote_route
+            && selectors
+                .get("id")
+                .is_some_and(|id| body["quote_id"] != *id))
     {
         return Err(ProblemCode::AuthDenied.into());
     }
@@ -293,6 +304,7 @@ async fn handle(
     if let Some(fields) = body.as_object() {
         let specific: Option<&[&str]> =
             match (host_route.as_ref().map(|route| route.command), expected) {
+                (Some(true), _) if quote_route => None,
                 (Some(true), _) => Some(&["command", "commandKey", "digest"]),
                 (Some(false), _) => Some(&["query", "digest"]),
                 (None, "billium.query.v1") => Some(&["selector", "query"]),
@@ -377,3 +389,43 @@ fn request_id(now: jiff::Timestamp, prefix: &str) -> Result<PrefixedUlid, Proble
 
 #[cfg(test)]
 mod ledger_tests;
+
+mod admin_sellers;
+#[path = "../middleware/envelope_v2_auth.rs"]
+mod envelope_v2_auth;
+
+use billium_store_pg::multiseller::{AdoptedSession, Store};
+use envelope_v2_auth::{Envelope, Result as DynamicResult};
+
+#[path = "host/host_tasks.rs"]
+mod host_tasks;
+mod receipt_lookup;
+use billium_store_pg::{Admission, CommandIdentity, multiseller::ScopedTx};
+
+fn required_text<'a>(input: &'a Value, name: &str) -> DynamicResult<&'a str> {
+    input[name]
+        .as_str()
+        .filter(|v| (1..=128).contains(&v.chars().count()) && !v.contains('\0'))
+        .ok_or((400, "invalid_reference").into())
+}
+
+async fn payment_fact(
+    tx: &mut ScopedTx<'_>,
+    input: &Value,
+    outgoing: bool,
+    seq: i64,
+) -> DynamicResult<Value> {
+    let provider = required_text(input, "provider")?;
+    let external = required_text(input, "external_payment_ref")?;
+    let (execution, observation) = if outgoing {
+        (Some(required_text(input, "execution_id")?), None)
+    } else {
+        (None, Some(required_text(input, "observation_ref")?))
+    };
+    let (corroborated, original) = tx
+        .payment_fact(provider, external, execution, observation, seq)
+        .await?;
+    Ok(json!({"corroborated":corroborated,"payment_journal_seq":original.to_string()}))
+}
+
+use receipt_lookup::dynamic_request;

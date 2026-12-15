@@ -1,0 +1,1 @@
+../collection/0022_consent_authority.sql

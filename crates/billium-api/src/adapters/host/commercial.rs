@@ -62,6 +62,7 @@ struct QuoteInput {
 }
 
 pub(super) fn routes(router: Router<Arc<LedgerHost>>) -> Router<Arc<LedgerHost>> {
+    let router = super::quotes::routes(router);
     let router = mount(
         router,
         "/billium/v1/sellers/{sellerRef}/commercial-commands",

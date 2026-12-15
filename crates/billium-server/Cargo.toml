@@ -39,3 +39,7 @@ billium-finbridge = { path = "../billium-finbridge" }
 reqwest.workspace = true
 billium-testkit = { path = "../billium-testkit" }
 tempfile = "3"
+
+[[test]]
+name = "accounting_wakeup"
+required-features = ["remote"]

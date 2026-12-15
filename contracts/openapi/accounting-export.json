@@ -418,7 +418,7 @@
   "webhooks": {
     "wakeup": {
       "post": {
-        "description": "Producer POSTs to /api/v1/seams/finbridge/wakeup on the configured consumer.",
+        "description": "Producer POSTs to /api/v1/seams/finbridge/wakeup on the configured consumer. The Ed25519 input is the following six fields separated by LF, with no trailing LF: AXIOMA-WIRE-V1, POST, the exact request target (this path without a query), Unix timestamp in seconds, nonce, and the complete RFC 8785 JCS Wakeup body.",
         "parameters": [
           {
             "name": "X-Axioma-Wire-Signature",
@@ -426,6 +426,17 @@
             "required": true,
             "schema": {
               "type": "string"
+            },
+            "description": "ed25519;kid=<server_kid>;ts=<seconds>;nonce=<nonce>;sig=<unpadded base64url signature>. Use a fresh 128-bit random nonce encoded as unpadded base64url for each attempt. The receiver accepts timestamps within 30 seconds of its clock."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Lowercase hex SHA-256 of the JCS Wakeup body, including subscriber scope and committed cursorSeq. Reproduce this key on retry and restart.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
             }
           }
         ],
