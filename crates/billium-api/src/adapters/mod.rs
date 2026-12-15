@@ -249,9 +249,16 @@ async fn handle(
     let body: Value = doc.decode().map_err(|_| ProblemCode::ValidationInvalid)?;
     let usage = matches!(expected, "usage.fact.v1" | "usage.fact.v2");
     let feed = expected == "billium.feed.open.v1";
-    if selectors
-        .get("sellerRef")
-        .is_none_or(|seller| seller != authorized)
+    let quote_route = host_route
+        .as_ref()
+        .is_some_and(|route| route.schema.starts_with("rating.quote."));
+    if (!quote_route
+        && selectors
+            .get("sellerRef")
+            .is_none_or(|seller| seller != authorized))
+        || selectors
+            .get("sellerRef")
+            .is_some_and(|seller| seller != authorized)
         || body["sellerRef"] != authorized
         || (!usage && (body["installationRef"] != installation || body["environment"] != env))
         || (feed
@@ -261,6 +268,10 @@ async fn handle(
         || selectors
             .get("operationRef")
             .is_some_and(|reference| body["operationRef"] != *reference)
+        || (quote_route
+            && selectors
+                .get("id")
+                .is_some_and(|id| body["quote_id"] != *id))
     {
         return Err(ProblemCode::AuthDenied.into());
     }
@@ -293,6 +304,7 @@ async fn handle(
     if let Some(fields) = body.as_object() {
         let specific: Option<&[&str]> =
             match (host_route.as_ref().map(|route| route.command), expected) {
+                (Some(true), _) if quote_route => None,
                 (Some(true), _) => Some(&["command", "commandKey", "digest"]),
                 (Some(false), _) => Some(&["query", "digest"]),
                 (None, "billium.query.v1") => Some(&["selector", "query"]),

@@ -97,6 +97,63 @@ final readonly class LedgerClient
         return LegalDocument::decode($document);
     }
 
+    public function draftQuote(string $commandKey, DraftQuote $draft): QuoteSnapshot
+    {
+        $body = $this->request('quotes/draft', 'rating.quote.draft.v1', [
+            'commandKey' => $commandKey,
+            ...$draft->fields(),
+        ], 'rating.quote.snapshot.v1', $commandKey);
+
+        return QuoteSnapshot::decode($body);
+    }
+
+    public function acceptQuote(
+        string $commandKey,
+        string $quoteId,
+        string $revisionDigest,
+        ?string $sourceRevision = null,
+    ): QuoteSnapshot {
+        $fields = [
+            'commandKey' => $commandKey,
+            'quote_id' => $quoteId,
+            'revision_digest' => $revisionDigest,
+        ];
+        if ($sourceRevision !== null) {
+            $fields['source_revision'] = $sourceRevision;
+        }
+        $body = $this->request(
+            'quotes/'.rawurlencode($quoteId).'/accept',
+            'rating.quote.accept.v1',
+            $fields,
+            'rating.quote.snapshot.v1',
+            $commandKey,
+        );
+        $body->expect('quote_id', $quoteId);
+
+        return QuoteSnapshot::decode($body);
+    }
+
+    public function bookQuote(
+        string $commandKey,
+        string $quoteId,
+        ?string $revisionDigest = null,
+    ): QuoteSnapshot {
+        $fields = ['commandKey' => $commandKey, 'quote_id' => $quoteId];
+        if ($revisionDigest !== null) {
+            $fields['revision_digest'] = $revisionDigest;
+        }
+        $body = $this->request(
+            'quotes/'.rawurlencode($quoteId).'/book',
+            'rating.quote.book.v1',
+            $fields,
+            'rating.quote.booked.v1',
+            $commandKey,
+        );
+        $body->expect('quote_id', $quoteId);
+
+        return QuoteSnapshot::decode($body);
+    }
+
     /** @param array<string, mixed> $fields */
     private function request(
         string $action,

@@ -23,6 +23,7 @@ mod financial_runner;
 mod inbox;
 mod migration;
 mod operations;
+mod paritone_migration;
 pub use operations::{
     BalanceDelta, CheckServerAdmission, OperationalMetrics, ReadOperationalMetrics,
 };
@@ -39,6 +40,7 @@ pub use retention::{OutboxWatermark, PruneEvents, ReadOutboxWatermark};
 pub use financial_runner::PgFinancialRunner;
 pub use inbox::{InboxQuery, ObservationContext, PgInbox};
 pub use migration::migrate_platform;
+pub use paritone_migration::{ParitoneMigrationReport, migrate_platform_paritone};
 pub use receipt::BackfillReceiptLookup;
 pub use tenant_tx::{PgStore, TenantTx};
 
@@ -64,6 +66,11 @@ impl BillingSchema {
         }
         Ok(Self(name.to_owned()))
     }
+
+    /// Returns the validated PostgreSQL schema identifier.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 /// Storage configuration and transaction failures.
@@ -87,6 +94,9 @@ pub enum StoreError {
     /// The versioned platform migration could not be applied or validated.
     #[error(transparent)]
     Migration(#[from] sqlx_core::migrate::MigrateError),
+    /// Schema migration history or manifest drifted from the expected contract.
+    #[error("migration reconciliation required: {0}")]
+    MigrationDrift(String),
 }
 
 #[cfg(test)]

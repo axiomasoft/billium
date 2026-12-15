@@ -1,0 +1,1 @@
+../platform/0002_financial_receipts.sql

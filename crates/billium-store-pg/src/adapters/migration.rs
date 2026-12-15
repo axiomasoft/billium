@@ -4,24 +4,8 @@ use sqlx_core::migrate::{Migration, MigrationType, Migrator};
 
 const PLATFORM: &str = include_str!("../../../../migrations/platform/0001_installation_state.sql");
 
-/// Applies checksummed platform DDL as the migration owner. Provision a separate
-/// NOSUPERUSER NOBYPASSRLS billium_app role before installation. The dedicated
-/// owner connection closes on return, releasing migration locks even on failure.
-pub async fn migrate_platform(
-    mut owner: PgConnection,
-    schema: &BillingSchema,
-) -> Result<(), StoreError> {
-    let major: i32 = sqlx::query_scalar(
-        "SELECT pg_catalog.current_setting('server_version_num')::integer / 10000",
-    )
-    .fetch_one(&mut owner)
-    .await?;
-    if major != 19 {
-        return Err(StoreError::UnsupportedVersion);
-    }
-    let quoted = format!("\"{}\"", schema.0);
-    // The only substitution in the static migration is a validated, quoted identifier.
-    let scripts = [
+pub(super) fn legacy_scripts() -> [(i64, &'static str, &'static str); 44] {
+    [
         (1, "installation state", PLATFORM),
         (
             2,
@@ -233,13 +217,44 @@ pub async fn migrate_platform(
             "host tax policy frontier",
             include_str!("../../../../migrations/rating/0043_tax_policy.sql"),
         ),
-    ];
-    let migrations = scripts
+        (
+            44,
+            "quote snapshots and booked charges",
+            include_str!("../../../../migrations/rating/0044_quote_snapshots.sql"),
+        ),
+    ]
+}
+
+pub(super) fn build_legacy_migration(
+    version: i64,
+    name: &'static str,
+    script: &'static str,
+    quoted: &str,
+) -> Migration {
+    // The only substitution in the static migration is a validated, quoted identifier.
+    let sql = AssertSqlSafe(script.replace("__SCHEMA__", quoted)).into_sql_str();
+    Migration::new(version, name.into(), MigrationType::Simple, sql, false)
+}
+
+/// Applies checksummed platform DDL as the migration owner. Provision a separate
+/// NOSUPERUSER NOBYPASSRLS billium_app role before installation. The dedicated
+/// owner connection closes on return, releasing migration locks even on failure.
+pub async fn migrate_platform(
+    mut owner: PgConnection,
+    schema: &BillingSchema,
+) -> Result<(), StoreError> {
+    let major: i32 = sqlx::query_scalar(
+        "SELECT pg_catalog.current_setting('server_version_num')::integer / 10000",
+    )
+    .fetch_one(&mut owner)
+    .await?;
+    if major != 19 {
+        return Err(StoreError::UnsupportedVersion);
+    }
+    let quoted = format!("\"{}\"", schema.0);
+    let migrations = legacy_scripts()
         .into_iter()
-        .map(|(version, name, script)| {
-            let sql = AssertSqlSafe(script.replace("__SCHEMA__", &quoted)).into_sql_str();
-            Migration::new(version, name.into(), MigrationType::Simple, sql, false)
-        })
+        .map(|(version, name, script)| build_legacy_migration(version, name, script, &quoted))
         .collect();
     let mut migrator = Migrator::with_migrations(migrations);
     migrator.dangerous_set_table_name(format!("{quoted}._billium_platform_migrations"));

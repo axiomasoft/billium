@@ -2,6 +2,7 @@ mod collection;
 #[cfg(test)]
 mod collection_tests;
 mod commercial;
+mod quotes;
 mod spi;
 pub use spi::HostSpi;
 mod lifecycle;

@@ -1,0 +1,1 @@
+../rating/0044_quote_snapshots.sql
