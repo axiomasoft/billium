@@ -1,5 +1,4 @@
 //! Capture the production worker's HTTP attempts across a rejection and a server restart.
-#![cfg(feature = "remote")]
 
 #[path = "../../billium-store-pg/tests/support/active_session.rs"]
 mod active_session;
