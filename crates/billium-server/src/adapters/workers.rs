@@ -4,7 +4,6 @@ use billium_api::AccountingSubscriber;
 use billium_store_pg::{
     ObservationContext, OperationalMetrics, ReadOperationalMetrics, SemanticQuery,
 };
-use billium_wire::WIRE_SIGNATURE_HEADER;
 use reqwest::{Client, Url};
 use serde_json::{Value, json};
 use std::{
@@ -49,6 +48,10 @@ impl Destination {
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(5))
             .no_proxy();
+        if path == AccountingSubscriber::WAKEUP_TARGET {
+            // Retry in the worker so each POST has a new signed nonce.
+            client = client.retry(reqwest::retry::never());
+        }
         if let Some(path) = ca {
             client = client.add_root_certificate(reqwest::Certificate::from_pem(&fs::read(path)?)?);
         }
@@ -68,7 +71,7 @@ pub(crate) fn prepare(config: &HostConfig) -> Result<Workers, Box<dyn Error>> {
                 Destination::new(
                     url,
                     settings.wakeup_ca_pem.as_deref(),
-                    "/api/v1/seams/finbridge/wakeup",
+                    AccountingSubscriber::WAKEUP_TARGET,
                 )
             })
         })
@@ -104,14 +107,19 @@ impl Workers {
                 while !*stop.borrow() {
                     let result = tokio::time::timeout(ROUND_TIMEOUT, async {
                         state.check_store().await.map_err(|_| ())?;
-                        let (head, bytes, signature) = service.wakeup().await.map_err(|_| ())?;
+                        let mut nonce = [0; 16];
+                        getrandom::fill(&mut nonce).map_err(|_| ())?;
+                        let (head, bytes, headers) = service
+                            .wakeup(jiff::Timestamp::now().as_second(), nonce)
+                            .await
+                            .map_err(|_| ())?;
                         // Wakeups are repeatable hints. Pull and ack own the durable cursor.
                         if head > delivered {
                             let response = dest
                                 .client
                                 .post(dest.url.clone())
                                 .header("content-type", "application/json")
-                                .header(WIRE_SIGNATURE_HEADER, signature)
+                                .headers(headers)
                                 .body(bytes)
                                 .send()
                                 .await
