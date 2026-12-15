@@ -53,6 +53,9 @@ mod journal_seq;
 #[path = "adapters/seller_registry.rs"]
 pub mod multiseller;
 
+pub use host_tasks::LeasedTask;
+pub use journal_seq::{Admission, CommandIdentity};
+
 #[cfg(test)]
 mod seller_policy_tests {
     #[test]
@@ -101,6 +104,3 @@ mod seller_policy_tests {
         assert!(!policies.contains("current_setting("));
     }
 }
-
-pub use host_tasks::LeasedTask;
-pub use journal_seq::{Admission, CommandIdentity};
