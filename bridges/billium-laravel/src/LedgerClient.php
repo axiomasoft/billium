@@ -113,7 +113,11 @@ final readonly class LedgerClient
         string $revisionDigest,
         ?string $sourceRevision = null,
     ): QuoteSnapshot {
-        $fields = ['commandKey' => $commandKey, 'revision_digest' => $revisionDigest];
+        $fields = [
+            'commandKey' => $commandKey,
+            'quote_id' => $quoteId,
+            'revision_digest' => $revisionDigest,
+        ];
         if ($sourceRevision !== null) {
             $fields['source_revision'] = $sourceRevision;
         }
@@ -134,7 +138,7 @@ final readonly class LedgerClient
         string $quoteId,
         ?string $revisionDigest = null,
     ): QuoteSnapshot {
-        $fields = ['commandKey' => $commandKey];
+        $fields = ['commandKey' => $commandKey, 'quote_id' => $quoteId];
         if ($revisionDigest !== null) {
             $fields['revision_digest'] = $revisionDigest;
         }

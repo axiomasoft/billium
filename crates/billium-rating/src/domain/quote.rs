@@ -50,7 +50,7 @@ pub struct QuoteLine {
     /// Strictly positive proration denominator.
     #[serde(with = "decimal_i64")]
     pub denominator: i64,
-    /// Explicit rounding policy.
+    /// Explicit rounding policy (must be [`RoundingMode::HalfEven`]).
     pub rounding_mode: RoundingMode,
     /// Computed exact line amount rounded via `i128` arithmetic.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -73,7 +73,12 @@ impl QuoteLine {
             .as_deref()
             .is_none_or(valid_reference);
         let ok = valid_reference(&self.line_ref) && valid_reference(&self.tax_regime) && basis_ok;
-        if !ok || self.quantity <= 0 || self.numerator < 0 || self.denominator <= 0 {
+        if !ok
+            || self.quantity <= 0
+            || self.numerator < 0
+            || self.denominator <= 0
+            || self.rounding_mode != RoundingMode::HalfEven
+        {
             return Err(inv);
         }
         if self.base_amount.currency != currency {
@@ -83,7 +88,7 @@ impl QuoteLine {
             .checked_mul(i128::from(self.quantity))
             .and_then(|v| v.checked_mul(i128::from(self.numerator)))
             .ok_or(inv)?;
-        let rounded = div_rounded(exact, i128::from(self.denominator), self.rounding_mode)
+        let rounded = div_rounded(exact, i128::from(self.denominator), RoundingMode::HalfEven)
             .map_err(|_| inv)?;
         let minor = i64::try_from(rounded).map_err(|_| inv)?;
         Ok(WireMoney::new(minor, currency))

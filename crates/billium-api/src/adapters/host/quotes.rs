@@ -49,7 +49,6 @@ async fn run(host: &LedgerHost, action: Action, mut body: Value) -> Outcome {
     let inv = ProblemCode::ValidationInvalid;
     let fields = body.as_object_mut().ok_or(inv)?;
     let key = opt_str(fields, "commandKey")?.ok_or(inv)?;
-    let path_id = opt_str(fields, "_pathQuoteId")?;
     for k in "schema installationRef environment sellerRef digest".split_whitespace() {
         fields.remove(k);
     }
@@ -59,8 +58,8 @@ async fn run(host: &LedgerHost, action: Action, mut body: Value) -> Outcome {
             (QuoteOp::Draft(input), "rating.quote.snapshot.v1")
         }
         Action::Accept | Action::Book => {
-            let raw_id = path_id.as_deref().ok_or(inv)?;
-            let quote_id = PrefixedUlid::parse_with_prefix("qte", raw_id).map_err(|_| inv)?;
+            let raw_id = opt_str(fields, "quote_id")?.ok_or(inv)?;
+            let quote_id = PrefixedUlid::parse_with_prefix("qte", &raw_id).map_err(|_| inv)?;
             let rev = opt_str(fields, "revision_digest")?;
             let src = opt_str(fields, "source_revision")?;
             if !fields.is_empty() {

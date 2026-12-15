@@ -268,6 +268,10 @@ async fn handle(
         || selectors
             .get("operationRef")
             .is_some_and(|reference| body["operationRef"] != *reference)
+        || (quote_route
+            && selectors
+                .get("id")
+                .is_some_and(|id| body["quote_id"] != *id))
     {
         return Err(ProblemCode::AuthDenied.into());
     }
@@ -296,10 +300,6 @@ async fn handle(
     }
     if let Some(endpoint) = endpoint {
         return endpoint.dispatch(&host.context, body, command_key).await;
-    }
-    let mut body = body;
-    if quote_route && let Some(id) = selectors.get("id") {
-        body["_pathQuoteId"] = json!(id);
     }
     if let Some(fields) = body.as_object() {
         let specific: Option<&[&str]> =

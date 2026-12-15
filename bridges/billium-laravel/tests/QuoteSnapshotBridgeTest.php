@@ -79,6 +79,7 @@ final class QuoteSnapshotBridgeTest extends TestCase
             ->push($draftResp, 200, $this->signedHeaders($draftResp, 'application/json'))
             ->push($staleResp, 409, $this->signedHeaders($staleResp, 'application/problem+json'))
             ->push($acceptResp, 200, $this->signedHeaders($acceptResp, 'application/json'))
+            ->push($bookResp, 200, $this->signedHeaders($bookResp, 'application/json'))
             ->push($bookResp, 200, $this->signedHeaders($bookResp, 'application/json'));
 
         $client = new LedgerClient($this->transport($http), 'inst-q', 'test', 'seller-q');
@@ -125,11 +126,37 @@ final class QuoteSnapshotBridgeTest extends TestCase
         self::assertSame($chargeId, $booked->chargeId);
         self::assertSame('1508', $booked->totalAmount->minor);
 
-        $http->assertSentCount(4);
+        $bookedNoDigest = $client->bookQuote('book-2', $quoteId);
+        self::assertSame($chargeId, $bookedNoDigest->chargeId);
+
+        $http->assertSentCount(5);
         $recorded = $http->recorded();
         self::assertStringEndsWith('/billium/v1/sellers/seller-q/quotes/draft', $recorded[0][0]->url());
         self::assertStringEndsWith('/billium/v1/sellers/seller-q/quotes/'.$quoteId.'/accept', $recorded[1][0]->url());
         self::assertStringEndsWith('/billium/v1/sellers/seller-q/quotes/'.$quoteId.'/book', $recorded[3][0]->url());
+        self::assertStringEndsWith('/billium/v1/sellers/seller-q/quotes/'.$quoteId.'/book', $recorded[4][0]->url());
+        foreach ([1, 2, 3, 4] as $index) {
+            $req = $recorded[$index][0];
+            $raw = $req->body();
+            $decoded = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+            self::assertIsArray($decoded);
+            self::assertSame($quoteId, $decoded['quote_id'] ?? null);
+            $this->assertClientSignatureValid($raw, $req->header('X-Axioma-Wire-Signature')[0] ?? '');
+        }
+        $bookNoDigestPayload = json_decode($recorded[4][0]->body(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($bookNoDigestPayload);
+        self::assertArrayNotHasKey('revision_digest', $bookNoDigestPayload);
+    }
+
+    private function assertClientSignatureValid(string $body, string $header): void
+    {
+        self::assertMatchesRegularExpression('/\Aed25519;kid=client;sig=([A-Za-z0-9_-]+)\z/', $header);
+        $sig = sodium_base642bin(substr($header, strlen('ed25519;kid=client;sig=')), SODIUM_BASE64_VARIANT_URLSAFE_NO_PADDING);
+        if ($sig === '') {
+            self::fail('Empty signature.');
+        }
+        $clientPub = sodium_crypto_sign_publickey(sodium_crypto_sign_seed_keypair(str_repeat("\x0b", SODIUM_CRYPTO_SIGN_SEEDBYTES)));
+        self::assertTrue(sodium_crypto_sign_verify_detached($sig, $body, $clientPub));
     }
 
     /** @param array<string, mixed> $value */
