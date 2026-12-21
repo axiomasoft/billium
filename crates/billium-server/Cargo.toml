@@ -35,6 +35,7 @@ sqlx.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 billium-finbridge = { path = "../billium-finbridge" }
 reqwest.workspace = true
 billium-testkit = { path = "../billium-testkit" }

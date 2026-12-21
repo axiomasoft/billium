@@ -290,14 +290,81 @@ mod tests {
         assert_eq!(batches, 1);
     }
 
-    #[tokio::test]
-    async fn expired_drain_closes_both_pools_and_preserves_error() -> io::Result<()> {
-        let pools = std::array::from_fn::<_, 2, _>(|_| {
+    fn pools() -> [sqlx::PgPool; 2] {
+        std::array::from_fn(|_| {
             sqlx::PgPool::connect_lazy_with(sqlx::postgres::PgConnectOptions::new())
-        });
-        let result = close_pools(&pools, tokio::time::Instant::now(), Err(drain_timeout())).await;
-        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stuck_worker_cannot_extend_drain_or_leave_a_pool_open() -> io::Result<()> {
+        let pools = pools();
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let (drain, _stop) = watch::channel(true);
+        let mut workers = tokio::task::JoinSet::new();
+        workers.spawn(std::future::pending());
+        let started = tokio::time::Instant::now();
+        let result = tokio::time::timeout(
+            DRAIN_TIMEOUT + Duration::from_secs(1),
+            serve(listener, Router::new(), pools.clone(), drain, workers),
+        )
+        .await
+        .expect("server exceeded the shared drain deadline");
+        assert!(started.elapsed() >= DRAIN_TIMEOUT);
+        let error = result.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(error.to_string(), "billium.server.drain_timeout");
         assert!(pools.iter().all(sqlx::PgPool::is_closed));
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn unexpected_worker_exit_drains_peers_and_reports_failure() -> io::Result<()> {
+        let pools = pools();
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let (drain, mut stop) = watch::channel(false);
+        let mut workers = tokio::task::JoinSet::new();
+        let (done, finished) = tokio::sync::oneshot::channel();
+        workers.spawn(async move {
+            if stop.wait_for(|requested| *requested).await.is_ok() {
+                let _ = done.send(());
+            }
+        });
+        workers.spawn(async {});
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            serve(listener, Router::new(), pools.clone(), drain, workers),
+        )
+        .await
+        .expect("worker failure did not trigger drain");
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "billium.server.worker_stopped"
+        );
+        finished.await.expect("peer did not finish before shutdown");
+        assert!(pools.iter().all(sqlx::PgPool::is_closed));
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nonce_cleanup_retries_next_round_and_caps_full_batches() {
+        let (drain, stop) = watch::channel(false);
+        let started = tokio::time::Instant::now();
+        let mut attempts = Vec::new();
+        let worker = prune_loop(stop, || {
+            attempts.push(started.elapsed().as_secs());
+            std::future::ready(match attempts.len() {
+                1 => Err(billium_store_pg::multiseller::Error::Unavailable),
+                2..=11 => Ok(1_000),
+                _ => {
+                    drain.send_replace(true);
+                    Ok(0)
+                }
+            })
+        });
+        tokio::time::timeout(Duration::from_secs(121), worker)
+            .await
+            .unwrap();
+        assert_eq!(attempts, [0, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 120]);
     }
 }

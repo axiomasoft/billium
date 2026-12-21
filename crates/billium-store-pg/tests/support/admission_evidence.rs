@@ -1,4 +1,40 @@
-use super::*;
+use billium_core::{PrefixedUlid, ProblemCode};
+use billium_store_pg::{PgStore, TenantScope};
+use billium_usage::{
+    AdmissionEvidence, AttributionSnapshot, FactDocument, Interval, LegacyInputs, MetricModel,
+    SourceFact, SubmitUsage, UsageAttribution, UsageValue,
+};
+use std::{
+    error::Error,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+pub(super) const ENRICHED: &[u8] = include_bytes!("../fixtures/usage.fact.v2.json");
+pub(super) const NOW: &str = "2026-10-17T10:00:05Z";
+
+pub(super) async fn install_modules(
+    store: &PgStore,
+    scope: &TenantScope,
+) -> Result<(), Box<dyn Error>> {
+    let mut setup = store.begin_write(scope).await?;
+    sqlx::query(
+        "INSERT INTO billium_module_state (id,tenant_id,installation_ref,module_id,state,config_revision,schema_version,generation)
+         VALUES ('mod_01J00000000000000000000000',current_setting('billium.tenant_id'),current_setting('billium.installation_ref'),'platform','accepting',1,1,1),
+                ('mod_01J00000000000000000000001',current_setting('billium.tenant_id'),current_setting('billium.installation_ref'),'usage','accepting',1,1,1),
+                ('mod_01J00000000000000000000002',current_setting('billium.tenant_id'),current_setting('billium.installation_ref'),'rating','accepting',1,2,1)",
+    )
+    .execute(setup.conn()).await?;
+    setup.commit().await?;
+    Ok(())
+}
+
+pub(super) fn submission(number: u64, original: &[u8]) -> Result<SubmitUsage, Box<dyn Error>> {
+    Ok(SubmitUsage {
+        id: PrefixedUlid::from_parts("cmd", 0, 0, number)?,
+        received_at: NOW.parse()?,
+        original: original.to_vec(),
+    })
+}
 
 pub(super) struct HostEvidence {
     pub(super) lookups: AtomicUsize,

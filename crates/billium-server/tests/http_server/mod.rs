@@ -35,14 +35,20 @@ pub(super) fn start_at(
         .map_err(|_| "invalid PG URL")?;
     url.set_password(Some("fixture"))
         .map_err(|_| "invalid PG URL")?;
-    let mut server = Server(
-        Command::new(env!("CARGO_BIN_EXE_billium-server"))
-            .env("DATABASE_URL", url.as_str())
-            .env("BILLIUM_HOST_CONFIG", file.path())
-            .env("BILLIUM_SIGNING_SEED", hex::encode(server_key.to_bytes()))
-            .stdout(Stdio::piped())
-            .spawn()?,
-    );
+    let mut command = Command::new(env!("CARGO_BIN_EXE_billium-server"));
+    command
+        .env("DATABASE_URL", url.as_str())
+        .env("BILLIUM_HOST_CONFIG", file.path())
+        .env("BILLIUM_SIGNING_SEED", hex::encode(server_key.to_bytes()))
+        .stdout(Stdio::piped());
+    if config["seller_routing"]["mode"] == "dynamic_installation" {
+        url.set_username("billium_relay")
+            .map_err(|_| "invalid relay URL")?;
+        command
+            .env("BILLIUM_RELAY_DATABASE_URL", url.as_str())
+            .stderr(Stdio::piped());
+    }
+    let mut server = Server(command.spawn()?);
     let mut addr = String::new();
     BufReader::new(server.0.stdout.take().ok_or("missing listener address")?)
         .read_line(&mut addr)?;

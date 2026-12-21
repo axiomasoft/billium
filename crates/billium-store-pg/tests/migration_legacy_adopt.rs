@@ -1,5 +1,7 @@
 //! PG19 integration tests for Paritone multi-schema installation and `legacy_adopt`
-//! over `_billium_platform_migrations` without modifying the 43 SQL migration files.
+//! over `_billium_platform_migrations` without modifying published SQL files.
+#[path = "support/admission_evidence.rs"]
+mod admission_evidence;
 use billium_core::PrefixedUlid;
 use billium_store_pg::{
     BillingSchema, ParitoneMigrationReport, PgStore, StoreError, TenantScope, migrate_platform,
@@ -218,30 +220,7 @@ async fn legacy_adopt_partial_history_adopts_prefix_and_executes_remainder()
     ensure_restricted_role(pg).await?;
 
     let schema = BillingSchema::new("billium_partial")?;
-    let quoted = format!("\"{}\"", schema.as_str());
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
-    let manifest: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(root.join("manifest.json"))?)?;
-    let steps = manifest["migrations"]
-        .as_array()
-        .ok_or("missing migrations")?;
-    let mut prefix = Vec::with_capacity(PARTIAL_LEGACY_COUNT);
-    for (idx, step) in steps.iter().take(PARTIAL_LEGACY_COUNT).enumerate() {
-        let file = step["file"].as_str().ok_or("missing file")?;
-        let raw = fs::read_to_string(root.join("pg19").join(file))?;
-        let sql = AssertSqlSafe(raw.replace("__SCHEMA__", &quoted)).into_sql_str();
-        prefix.push(Migration::new(
-            (idx + 1) as i64,
-            format!("partial-{idx}").into(),
-            MigrationType::Simple,
-            sql,
-            false,
-        ));
-    }
-    let mut migrator = Migrator::with_migrations(prefix);
-    migrator.dangerous_set_table_name(format!("{quoted}._billium_platform_migrations"));
-    let mut owner = owner_conn(pg).await?;
-    migrator.create_schema(quoted).run(&mut owner).await?;
+    install_prefix(pg, &schema, PARTIAL_LEGACY_COUNT).await?;
 
     assert_eq!(
         run_paritone(pg, &schema).await?,
@@ -263,7 +242,7 @@ async fn legacy_adopt_partial_history_adopts_prefix_and_executes_remainder()
 }
 
 #[tokio::test]
-async fn legacy_adopt_rejects_corrupted_checksum_and_manifest_preserves_all_43_files()
+async fn legacy_adopt_rejects_corrupted_checksum_and_checks_manifest_files()
 -> Result<(), Box<dyn Error>> {
     let pg = TestPg19::shared()?;
     ensure_restricted_role(pg).await?;
@@ -312,5 +291,129 @@ async fn legacy_adopt_rejects_corrupted_checksum_and_manifest_preserves_all_43_f
         assert_eq!(step["version"].as_u64(), Some((idx + 1) as u64));
         assert_eq!(step["sha256"].as_str(), Some(sha256_hex(&bytes).as_str()));
     }
+    Ok(())
+}
+
+async fn install_prefix(
+    pg: &TestPg19,
+    schema: &BillingSchema,
+    count: usize,
+) -> Result<(), Box<dyn Error>> {
+    let quoted = format!("\"{}\"", schema.as_str());
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
+    let manifest: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(root.join("manifest.json"))?)?;
+    let steps = manifest["migrations"]
+        .as_array()
+        .ok_or("missing migrations")?;
+    let mut prefix = Vec::with_capacity(count);
+    for (idx, step) in steps.iter().take(count).enumerate() {
+        let file = step["file"].as_str().ok_or("missing file")?;
+        let raw = fs::read_to_string(root.join("pg19").join(file))?;
+        let sql = AssertSqlSafe(raw.replace("__SCHEMA__", &quoted)).into_sql_str();
+        prefix.push(Migration::new(
+            i64::try_from(idx + 1)?,
+            format!("partial-{idx}").into(),
+            MigrationType::Simple,
+            sql,
+            false,
+        ));
+    }
+    let mut migrator = Migrator::with_migrations(prefix);
+    migrator.dangerous_set_table_name(format!("{quoted}._billium_platform_migrations"));
+    let mut owner = owner_conn(pg).await?;
+    migrator.create_schema(quoted).run(&mut owner).await?;
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn populated_usage_rewrites_resume_after_a_blocked_step() -> Result<(), Box<dyn Error>> {
+    use admission_evidence::{ENRICHED, HostEvidence, install_modules, submission};
+    use billium_ports::CommandBus;
+    use billium_store_pg::{PgUsage, UsageContext};
+
+    let pg = TestPg19::shared()?;
+    ensure_restricted_role(pg).await?;
+    let schema = BillingSchema::new("usage_rewrite")?;
+    install_prefix(pg, &schema, 44).await?;
+    let store = app_store(pg, &schema).await?;
+    let ctx = UsageContext {
+        scope: TenantScope::new(TENANT, "usage-installation", "seller-1", "test")?,
+        sources: vec!["tariffler".into()],
+    };
+    install_modules(&store, &ctx.scope).await?;
+    let host = HostEvidence {
+        lookups: Default::default(),
+    };
+    let usage = PgUsage::new(store.clone(), &host);
+    let first = usage
+        .dispatch(&ctx, "submit", submission(1, ENRICHED)?)
+        .await
+        .map_err(|p| p.title)?;
+    assert!(!first.replayed);
+
+    // Pre-rewrite JSON includes a value outside bigint, allowed by the old table.
+    let mut seed = store.begin_write(&ctx.scope).await?;
+    sqlx::raw_sql(r#"INSERT INTO billium_usage_source_head (id,source_ref)
+            VALUES ('ush_01J00000000000000000000000','tariffler');
+        INSERT INTO billium_usage_source_completeness (id,source_ref,evidence_seq,body) VALUES
+            ('usc_01J00000000000000000000001','tariffler',1,'{"rangeStartMicros":-42,"rangeEndMicros":"12"}'),
+            ('usc_01J00000000000000000000002','tariffler',2,'{"rangeStartMicros":0,"rangeEndMicros":"9999999999999999999"}')"#)
+        .execute(seed.conn()).await?;
+    seed.commit().await?;
+
+    // A real reader keeps the table lock for 0046 while 0045 can commit.
+    let mut reader = store.begin_read(&ctx.scope).await?;
+    let evidence = "SELECT body FROM billium_usage_source_completeness ORDER BY evidence_seq";
+    let before: Vec<String> = sqlx::query_scalar(evidence)
+        .fetch_all(reader.conn())
+        .await?;
+    let mut owner = owner_conn(pg).await?;
+    sqlx::raw_sql("SET lock_timeout='500ms'; SET TIME ZONE 'Asia/Tokyo'; SET DateStyle='SQL, DMY'")
+        .execute(&mut owner)
+        .await?;
+    let blocked = migrate_platform_paritone(owner, &schema).await;
+    reader.commit().await?;
+    assert!(
+        matches!(blocked, Err(StoreError::Database(sqlx::Error::Database(ref e))) if e.code().as_deref()==Some("55P03")),
+        "{blocked:?}"
+    );
+    let mut admin = owner_conn(pg).await?;
+    let history = fetch_history(&mut admin, schema.as_str()).await?;
+    assert_eq!(history.len(), 45);
+    assert_eq!(history[44].5, "executed");
+    assert_eq!(
+        run_paritone(pg, &schema).await?,
+        report(0, EXPECTED_COUNT - 45)
+    );
+    assert_eq!(run_paritone(pg, &schema).await?, report(0, 0));
+    let after = fetch_history(&mut admin, schema.as_str()).await?;
+    assert_eq!(after.len(), EXPECTED_COUNT);
+    assert_eq!(&after[..45], history);
+
+    let mut tx = store.begin_read(&ctx.scope).await?;
+    let bodies: Vec<String> = sqlx::query_scalar(evidence).fetch_all(tx.conn()).await?;
+    assert_eq!(bodies, before);
+    let bounds: Vec<(i64, Option<i64>)> = sqlx::query_as(
+        "SELECT range_start_micros, range_end_micros
+         FROM billium_usage_source_completeness ORDER BY evidence_seq",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    assert_eq!(bounds, [(-42, Some(12)), (0, None)]);
+    let facts: Vec<(Vec<u8>, bool)> = sqlx::query_as(
+        "SELECT original,event_at=TIMESTAMPTZ '2026-10-17 10:00:00+00' FROM billium_usage_fact",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    assert_eq!(facts, [(ENRICHED.to_vec(), true)]);
+    tx.commit().await?;
+    let replay = usage
+        .dispatch(&ctx, "retry", submission(2, ENRICHED)?)
+        .await
+        .map_err(|p| p.title)?;
+    assert!(replay.replayed);
+    assert_eq!(replay.body, first.body);
     Ok(())
 }

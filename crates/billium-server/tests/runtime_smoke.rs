@@ -14,6 +14,8 @@ use std::{
 #[path = "../../billium-store-pg/tests/support/active_session.rs"]
 mod active_session;
 mod http_server;
+#[path = "runtime_smoke/shutdown.rs"]
+mod shutdown;
 #[path = "../../billium-store-pg/tests/support/mod.rs"]
 mod support;
 
@@ -101,7 +103,7 @@ async fn binary_reports_readiness_and_drains() -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
     let client = SigningKey::from_bytes(&[11; 32]);
     let server_key = SigningKey::from_bytes(&[23; 32]);
-    let mut config = config(&client);
+    let config = config(&client);
     let signer = Ed25519Signer::new("client".into(), client);
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(3))
@@ -132,22 +134,8 @@ async fn binary_reports_readiness_and_drains() -> Result<(), Box<dyn Error>> {
     );
     #[cfg(unix)]
     {
-        assert!(
-            Command::new("kill")
-                .args(["-TERM", &server.0.id().to_string()])
-                .status()?
-                .success()
-        );
-        let status = tokio::time::timeout(Duration::from_secs(2), async {
-            loop {
-                if let Some(status) = server.0.try_wait()? {
-                    return Ok::<_, std::io::Error>(status);
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await??;
-        assert!(status.success());
+        shutdown::signal(&server, "-TERM")?;
+        shutdown::exited(&mut server).await?;
     }
     #[cfg(not(unix))]
     drop(server);
@@ -167,6 +155,7 @@ async fn binary_reports_readiness_and_drains() -> Result<(), Box<dyn Error>> {
         );
     }
     if cfg!(feature = "remote") {
+        let mut config = config.clone();
         config["profile"] = json!("remote-billium");
         config["accounting_tax_context"] = json!({"taxabilityClass":"out_of_scope"});
         let collector = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -262,5 +251,21 @@ async fn binary_reports_readiness_and_drains() -> Result<(), Box<dyn Error>> {
         }
     }
     assert!(start.elapsed() < Duration::from_secs(5));
+    // Separate fault checks from the healthy startup budget.
+    {
+        let (_process, base) = http_server::start(pg, &config, &server_key)?;
+        shutdown::readiness_recovers(pg, &http, &base).await?;
+    }
+    #[cfg(unix)]
+    {
+        shutdown::drain_and_replay(pg, &http, &config, &signer, &server_key).await?;
+        let mut tx = store.begin_read(&scope).await?;
+        let amounts: Vec<i64> =
+            sqlx::query_scalar("SELECT captured_minor FROM billium_payment_revision")
+                .fetch_all(tx.conn())
+                .await?;
+        assert_eq!(amounts, [1_000]);
+        tx.commit().await?;
+    }
     Ok(())
 }
