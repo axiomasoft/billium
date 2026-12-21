@@ -28,8 +28,15 @@ impl Fixture {
     }
 
     pub(super) async fn connect(&self) -> Result<(PgPool, PgStore), sqlx::Error> {
+        self.connect_with_limit(1).await
+    }
+
+    pub(super) async fn connect_with_limit(
+        &self,
+        limit: u32,
+    ) -> Result<(PgPool, PgStore), sqlx::Error> {
         let pool = PgPoolOptions::new()
-            .max_connections(1)
+            .max_connections(limit)
             .connect_with(self.app.clone())
             .await?;
         Ok((pool.clone(), PgStore::new(pool, self.schema.clone())))

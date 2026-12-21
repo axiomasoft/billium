@@ -132,7 +132,7 @@ impl<H: CustodyHandler<TenantTx>> CommandBus<InboxCommand> for PgInbox<H> {
                 }
                 (InboxCommand::Drain(application_id), _) => (
                     sqlx::query(
-                        "SELECT * FROM billium_inbox_message
+                        "SELECT payload,attempts FROM billium_inbox_message
                          WHERE id = $1 AND partition_id = $2 AND source_sequence = $3 AND status = 'parked_gap'",
                     ).bind(id.as_str()).bind(partition_id).bind(next_accounted)
                         .fetch_optional(tx.conn()).await.map_err(unavailable)?,
@@ -141,7 +141,7 @@ impl<H: CustodyHandler<TenantTx>> CommandBus<InboxCommand> for PgInbox<H> {
                 ),
                 (InboxCommand::Retry { application_id, now }, _) => (
                     sqlx::query(
-                        "SELECT * FROM billium_inbox_message m
+                        "SELECT payload,attempts FROM billium_inbox_message m
                          WHERE m.id = $1 AND m.partition_id = $2 AND m.status = 'parked_dependency'
                            AND m.retry_at <= $3::text::timestamptz AND NOT EXISTS (
                                SELECT FROM billium_inbox_message p WHERE p.partition_id = m.partition_id
@@ -215,7 +215,7 @@ impl<H: CustodyHandler<TenantTx>> CommandBus<InboxCommand> for PgInbox<H> {
             };
             let settled = sqlx::query(
                 "UPDATE billium_inbox_message SET status = $2, result_ref = $3,
-                    retry_at = $4::text::timestamptz, attempts = attempts + 1 WHERE id = $1 RETURNING *",
+                    retry_at = $4::text::timestamptz, attempts = attempts + 1 WHERE id = $1 RETURNING id,status,result_ref",
             ).bind(id.as_str()).bind(status).bind(result_ref).bind(retry_at)
                 .fetch_one(tx.conn()).await.map_err(unavailable)?;
             if advance {
@@ -274,14 +274,14 @@ async fn receive(
                AND (status <> 'quarantined' OR attempts > 0)
          ) THEN 'quarantined' ELSE 'parked_gap' END
          ON CONFLICT (tenant_id, installation_ref, seller_ref, environment, channel, source_authority,
-                      source_lineage, external_event_id) DO NOTHING RETURNING *",
+                      source_lineage, external_event_id) DO NOTHING RETURNING id,status,result_ref,payload,attempts",
     ).bind(id.as_str()).bind(partition).bind(&grant.channel).bind(&grant.source).bind(&grant.lineage)
         .bind(&input.event_id).bind(input.source_sequence).bind(&input.operation_ref).bind(input.operation_revision)
         .bind(&input.content_digest).bind(bytes).bind(proof_digest).fetch_optional(tx.conn()).await.map_err(unavailable)?;
     if let Some(row) = inserted {
         return Ok((row, CustodyDisposition::Received));
     }
-    let prior = sqlx::query("SELECT * FROM billium_inbox_message WHERE external_event_id = $1")
+    let prior = sqlx::query("SELECT id,status,result_ref,content_digest FROM billium_inbox_message WHERE external_event_id = $1")
         .bind(&input.event_id)
         .fetch_optional(tx.conn())
         .await

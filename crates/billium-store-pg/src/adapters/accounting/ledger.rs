@@ -141,7 +141,7 @@ async fn receivable(
     amount: i64,
 ) -> Result<Source, ProblemCode> {
     let (id, buyer, snapshot): (String, String, String) = sqlx::query_as(
-        "SELECT id,customer_ref,snapshot FROM billium_invoice
+        "SELECT id,customer_ref,snapshot::text FROM billium_invoice
         WHERE billing_account_ref=$1 AND invoice_ref=$2",
     )
     .bind(field(body, "billing_account_ref")?)

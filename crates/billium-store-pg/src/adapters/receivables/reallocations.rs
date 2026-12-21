@@ -31,7 +31,9 @@ impl Release<'_> {
             ReleaseScope::Obligation(o) => (None, Some(o)),
             ReleaseScope::Payment(p) => (Some(p), None),
         };
-        let rows=sqlx::query("SELECT a.*,o.obligation_ref FROM billium_allocation a JOIN billium_obligation o ON o.id=a.obligation_id
+        let rows=sqlx::query("SELECT a.id,a.entry_ref,a.billing_account_ref,a.obligation_id,
+                a.currency,a.payment_id,a.credit_id,a.placed_minor,o.obligation_ref
+            FROM billium_allocation a JOIN billium_obligation o ON o.id=a.obligation_id
             WHERE (a.obligation_id=$1 OR a.payment_id=$2) AND a.placed_minor>0
             AND NOT EXISTS(SELECT FROM billium_allocation r WHERE r.reverses_id=a.id) ORDER BY a.posted_seq DESC")
             .bind(obligation).bind(payment).fetch_all(tx.conn()).await.map_err(unavailable)?;
