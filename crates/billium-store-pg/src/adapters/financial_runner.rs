@@ -94,7 +94,10 @@ pub(super) async fn admit(
     .bind(token.map(|t| t.expires_at.to_string()))
     .fetch_optional(tx.conn())
     .await
-    .map_err(unavailable)?
+    .map_err(|e| {
+        tx.observe_error(&e);
+        unavailable(e)
+    })?
     .ok_or(ProblemCode::RecoveryRequired)?;
     let token = token.ok_or(ProblemCode::InstallationQuarantined)?;
     if token.scope != ctx.scope
@@ -155,7 +158,10 @@ pub(super) async fn admit_modules(
 ) -> Result<(), ProblemCode> {
     let states = sqlx::query_as::<_, (String, String)>(
         "SELECT module_id,state FROM billium_module_state WHERE module_id = ANY($1) ORDER BY module_id FOR SHARE")
-        .bind(modules).fetch_all(tx.conn()).await.map_err(unavailable)?;
+        .bind(modules).fetch_all(tx.conn()).await.map_err(|e| {
+            tx.observe_error(&e);
+            unavailable(e)
+        })?;
     let manifest = ModuleManifest::packaged()?;
     if states.len() != modules.len()
         || states.iter().any(|(module, state)| {
@@ -173,7 +179,10 @@ impl FinancialTransaction for TenantTx {
         sqlx::query("SAVEPOINT financial_body")
             .execute(self.conn())
             .await
-            .map_err(unavailable)?;
+            .map_err(|e| {
+                self.observe_error(&e);
+                unavailable(e)
+            })?;
         Ok(())
     }
 
@@ -181,7 +190,10 @@ impl FinancialTransaction for TenantTx {
         sqlx::query("ROLLBACK TO SAVEPOINT financial_body")
             .execute(self.conn())
             .await
-            .map_err(unavailable)?;
+            .map_err(|e| {
+                self.observe_error(&e);
+                unavailable(e)
+            })?;
         Ok(())
     }
 
@@ -204,7 +216,10 @@ impl FinancialTransaction for TenantTx {
         .bind(event.payload.canonical()?)
         .execute(self.conn())
         .await
-        .map_err(unavailable)?;
+        .map_err(|e| {
+            self.observe_error(&e);
+            unavailable(e)
+        })?;
         if let Some(export) = self.accounting.clone() {
             export.publish(self, receipt_id, event).await?;
         }

@@ -162,15 +162,16 @@ async fn catalog(owner: &mut PgConnection) -> Result {
     let indexes: Vec<(String, Vec<String>, String)> = sqlx::query_as(
         "SELECT c.relname::text, ARRAY(SELECT pg_get_indexdef(c.oid, n, false)
              FROM generate_series(1, i.indnkeyatts) n ORDER BY n),
-             pg_get_expr(i.indpred, i.indrelid)
+             coalesce(pg_get_expr(i.indpred, i.indrelid), '')
          FROM pg_class c JOIN pg_index i ON i.indexrelid=c.oid
          WHERE c.relnamespace='dynamic_upgrade'::regnamespace AND i.indisvalid AND i.indisready
           AND ((c.relname='ix_billium_event_order' AND i.indrelid='billium_opaque_receipt_lookup'::regclass)
-           OR (c.relname='ix_billium_host_tasks_pending' AND i.indrelid='billium_host_tasks'::regclass))
+           OR (c.relname='ix_billium_host_tasks_pending' AND i.indrelid='billium_host_tasks'::regclass)
+           OR (c.relname='ix_billium_request_nonces_expires' AND i.indrelid='billium_request_nonces'::regclass))
          ORDER BY c.relname",
     ).fetch_all(&mut *owner).await?;
-    assert_eq!(indexes.len(), 2);
-    for (_, keys, _) in &indexes {
+    assert_eq!(indexes.len(), 3);
+    for (_, keys, _) in &indexes[..2] {
         assert_eq!(
             keys[..4],
             ["tenant_id", "installation_ref", "environment", "seller_ref"]
@@ -183,6 +184,8 @@ async fn catalog(owner: &mut PgConnection) -> Result {
         ["authority_epoch", "journal_seq", "task_id"]
     );
     assert!(indexes[1].2.contains("'queued'") && indexes[1].2.contains("'leased'"));
+    assert_eq!(indexes[2].0, "ix_billium_request_nonces_expires");
+    assert_eq!(indexes[2].1, ["expires_at"]);
     Ok(())
 }
 
@@ -267,5 +270,48 @@ async fn upgrade_preserves_seller_history_and_pending_work() -> Result {
         .await
         .map_err(storage)?;
     tx.commit().await.map_err(storage)?;
+
+    // Expired nonces must be pruned in bounded batches without evicting active ones.
+    let _ = registry
+        .reserve_nonce("sweep", "expired-1", NOW - 120)
+        .await
+        .map_err(storage)?;
+    let _ = registry
+        .reserve_nonce("sweep", "expired-2", NOW - 120)
+        .await
+        .map_err(storage)?;
+    let _ = registry
+        .reserve_nonce("sweep", "active-1", NOW)
+        .await
+        .map_err(storage)?;
+    assert_eq!(
+        registry
+            .prune_expired_nonces(NOW, 1)
+            .await
+            .map_err(storage)?,
+        1
+    );
+    assert_eq!(
+        registry
+            .prune_expired_nonces(NOW, 10)
+            .await
+            .map_err(storage)?,
+        1
+    );
+    assert_eq!(
+        registry
+            .prune_expired_nonces(NOW, 10)
+            .await
+            .map_err(storage)?,
+        0
+    );
+    assert!(matches!(
+        registry.reserve_nonce("sweep", "active-1", NOW).await,
+        Err(Error::Replay)
+    ));
+    assert!(matches!(
+        registry.prune_expired_nonces(NOW, 0).await,
+        Err(Error::Invalid)
+    ));
     Ok(())
 }

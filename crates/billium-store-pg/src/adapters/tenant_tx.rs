@@ -1,14 +1,16 @@
 use super::accounting::AccountingExport;
+use super::metrics::{StoreMetrics, StoreMetricsSnapshot};
 use super::{BillingSchema, StoreError};
 use crate::TenantScope;
-use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
-use std::sync::Arc;
+use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Row, SqlSafeStr, Transaction};
+use std::{sync::Arc, time::Instant};
 
 /// Runtime entry point, configured with the billium_app pool and its installation schema.
 #[derive(Clone)]
 pub struct PgStore {
     pool: PgPool,
     accounting: Option<Arc<AccountingExport>>,
+    metrics: Arc<StoreMetrics>,
     pub(super) schema: BillingSchema,
 }
 
@@ -19,7 +21,13 @@ impl PgStore {
             pool,
             schema,
             accounting: None,
+            metrics: Arc::new(StoreMetrics::default()),
         }
+    }
+
+    /// Snapshot cumulative pool-checkout wait and contention error counters.
+    pub fn metrics(&self) -> StoreMetricsSnapshot {
+        self.metrics.snapshot()
     }
 
     /// Enable accounting publication for the host grant with its explicit tax hints.
@@ -53,8 +61,7 @@ impl PgStore {
         scope: &TenantScope,
     ) -> Result<TenantTx, StoreError> {
         let tx = self
-            .pool
-            .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ")
+            .acquire_tx("BEGIN ISOLATION LEVEL REPEATABLE READ")
             .await?;
         self.bind_scope(tx, scope, "", "", "billium_app").await
     }
@@ -87,17 +94,36 @@ impl PgStore {
         write: bool,
         role: &str,
     ) -> Result<TenantTx, StoreError> {
-        let tx = if write {
-            self.pool
-                .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
-                .await?
+        let begin_sql = if write {
+            "BEGIN ISOLATION LEVEL READ COMMITTED"
         } else {
-            self.pool
-                .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
-                .await?
+            "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
         };
+        let tx = self.acquire_tx(begin_sql).await?;
         self.bind_scope(tx, scope, observation, namespace, role)
             .await
+    }
+
+    async fn acquire_tx(
+        &self,
+        begin_sql: &'static str,
+    ) -> Result<Transaction<'static, Postgres>, StoreError> {
+        let started = Instant::now();
+        let conn = match self.pool.acquire().await {
+            Ok(conn) => {
+                let wait_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+                self.metrics.record_acquire(wait_us);
+                conn
+            }
+            Err(error) => {
+                self.metrics.observe_error(&error);
+                return Err(error.into());
+            }
+        };
+        Transaction::begin(conn, Some(AssertSqlSafe(begin_sql).into_sql_str()))
+            .await
+            .inspect_err(|error| self.metrics.observe_error(error))
+            .map_err(Into::into)
     }
 
     async fn bind_scope(
@@ -136,7 +162,8 @@ impl PgStore {
         .bind(namespace)
         .bind(role)
         .fetch_one(&mut *tx)
-        .await?;
+        .await
+        .inspect_err(|error| self.metrics.observe_error(error))?;
         if settings.try_get::<i32, _>(0)? != 19 {
             return Err(StoreError::UnsupportedVersion);
         }
@@ -153,6 +180,7 @@ impl PgStore {
                 .as_ref()
                 .filter(|export| &export.scope == scope)
                 .cloned(),
+            metrics: self.metrics.clone(),
             event_destinations: Vec::new(),
         })
     }
@@ -161,6 +189,7 @@ impl PgStore {
 /// Active, scoped transaction. Dropping it without committing rolls it back.
 pub struct TenantTx {
     pub(super) accounting: Option<Arc<AccountingExport>>,
+    metrics: Arc<StoreMetrics>,
     tx: Transaction<'static, Postgres>,
     pub(super) event_destinations: Vec<String>,
 }
@@ -171,9 +200,18 @@ impl TenantTx {
         &mut self.tx
     }
 
+    pub(super) fn observe_error(&self, error: &sqlx::Error) {
+        self.metrics.observe_error(error);
+    }
+
     /// Commits every participant's writes together.
     pub async fn commit(self) -> Result<(), StoreError> {
-        Ok(self.tx.commit().await?)
+        let metrics = self.metrics;
+        self.tx
+            .commit()
+            .await
+            .inspect_err(|error| metrics.observe_error(error))
+            .map_err(Into::into)
     }
 
     /// Explicitly discards every participant's writes.

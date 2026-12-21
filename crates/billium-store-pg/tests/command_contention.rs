@@ -244,10 +244,33 @@ async fn exercise(pg: &TestPg19, load: Load) -> TestResult<Value> {
     assert!(!posted.replayed);
     verify(&clients[0], capacity, 0).await?;
 
-    let report = metrics::measure(clients, load).await?;
+    let mut admin = PgConnection::connect(&pg.admin_url()).await?;
+    let deadlocks_before: i64 = sqlx::query_scalar(
+        "SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()",
+    )
+    .fetch_one(&mut admin)
+    .await?;
+    let (mut report, pool_telemetry) = metrics::measure(clients, load).await?;
+    let deadlocks_after: i64 = sqlx::query_scalar(
+        "SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()",
+    )
+    .fetch_one(&mut admin)
+    .await?;
+    let (outbox_undelivered, outbox_max_lag_ms): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), coalesce(greatest(0, floor(extract(epoch FROM
+             transaction_timestamp() - min(available_at)) * 1000)), 0)::bigint
+         FROM billing_test.billium_outbox_delivery WHERE status <> 'delivered'",
+    )
+    .fetch_one(&mut admin)
+    .await?;
+    let mut telemetry = serde_json::to_value(pool_telemetry)?;
+    telemetry["pg_deadlocks"] = serde_json::json!(deadlocks_after.saturating_sub(deadlocks_before));
+    telemetry["outbox_undelivered"] = serde_json::json!(outbox_undelivered);
+    telemetry["outbox_max_lag_ms"] = serde_json::json!(outbox_max_lag_ms);
+    report["telemetry"] = telemetry;
+    assert!(pool_telemetry.pool_acquire_count >= u64::try_from(3 * load.width * load.rounds)?);
     // Fresh disposable tables may not yet have been analyzed by autovacuum;
     // update statistics before running multi-table verification queries.
-    let mut admin = PgConnection::connect(&pg.admin_url()).await?;
     sqlx::query(
         "ANALYZE billing_test.billium_allocation, billing_test.billium_idempotency_receipt,
                  billing_test.billium_ledger_origin, billing_test.billium_outbox_event,

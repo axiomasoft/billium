@@ -185,3 +185,41 @@ pub(crate) async fn serve(
     .await
     .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "billium.server.drain_timeout"))?
 }
+
+const NONCE_PRUNE_INTERVAL: Duration = Duration::from_secs(60);
+const NONCE_PRUNE_BATCH: i64 = 1_000;
+const NONCE_PRUNE_MAX_BATCHES: usize = 10;
+
+pub(crate) async fn serve_dynamic(
+    listener: TcpListener,
+    app: Router,
+    app_pool: sqlx::PgPool,
+    relay_pool: sqlx::PgPool,
+    registry: billium_store_pg::multiseller::Registry,
+) -> io::Result<()> {
+    let (drain, mut stop) = watch::channel(false);
+    let mut workers = tokio::task::JoinSet::new();
+    workers.spawn(async move {
+        while !*stop.borrow() {
+            for _ in 0..NONCE_PRUNE_MAX_BATCHES {
+                let now = jiff::Timestamp::now().as_second();
+                match registry.prune_expired_nonces(now, NONCE_PRUNE_BATCH).await {
+                    Ok(deleted) if deleted == u64::try_from(NONCE_PRUNE_BATCH).unwrap_or(1000) => {}
+                    Ok(_) => break,
+                    Err(_) => {
+                        eprintln!("billium.server.nonce_prune_unavailable");
+                        break;
+                    }
+                }
+            }
+            tokio::select! {
+                biased;
+                _ = stop.wait_for(|requested| *requested) => break,
+                _ = tokio::time::sleep(NONCE_PRUNE_INTERVAL) => {}
+            }
+        }
+    });
+    let result = serve(listener, app, relay_pool, drain, workers).await;
+    app_pool.close().await;
+    result
+}

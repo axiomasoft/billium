@@ -222,14 +222,34 @@ async fn binary_reports_readiness_and_drains() -> Result<(), Box<dyn Error>> {
         let gauges = body["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]
             .as_array()
             .ok_or("missing gauges")?;
-        assert_eq!(gauges.len(), 5);
-        assert_eq!(gauges[0]["name"], "billium_outbox_lag_seconds");
-        assert_eq!(gauges[3]["name"], "billium_execution_unknown");
-        assert!(
-            gauges
+        assert_eq!(gauges.len(), 13);
+        let value = |name: &str| -> Result<i64, Box<dyn Error>> {
+            let metric = gauges
                 .iter()
-                .all(|metric| metric["gauge"]["dataPoints"][0]["asInt"] == "0")
-        );
+                .find(|m| m["name"] == name)
+                .ok_or_else(|| format!("missing gauge {name}"))?;
+            Ok(metric["gauge"]["dataPoints"][0]["asInt"]
+                .as_str()
+                .ok_or("missing asInt")?
+                .parse()?)
+        };
+        assert_eq!(value("billium_outbox_lag_seconds")?, 0);
+        assert_eq!(value("billium_execution_unknown")?, 0);
+        assert!(value("billium_pool_acquire_count")? > 0);
+        assert!(value("billium_pool_acquire_wait_us")? >= 0);
+        assert!(value("billium_pool_acquire_max_us")? >= 0);
+        for name in [
+            "billium_outbox_parked_total",
+            "billium_outbox_expired_claims",
+            "billium_execution_expired_windows",
+            "billium_pool_acquire_timeouts",
+            "billium_pg_lock_timeouts",
+            "billium_pg_deadlocks",
+            "billium_pg_statement_timeouts",
+            "billium_pg_serialization_failures",
+        ] {
+            assert_eq!(value(name)?, 0, "{name}");
+        }
     }
     assert!(start.elapsed() < Duration::from_secs(5));
     Ok(())

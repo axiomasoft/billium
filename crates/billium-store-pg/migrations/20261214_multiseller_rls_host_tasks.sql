@@ -56,6 +56,10 @@ CREATE TABLE IF NOT EXISTS billium_request_nonces (
     PRIMARY KEY (kid, nonce)
 );
 
+-- Bound expiry sweeps to a small index range instead of scanning active nonces.
+CREATE INDEX IF NOT EXISTS ix_billium_request_nonces_expires
+    ON billium_request_nonces (expires_at);
+
 -- Immutable spec hash profile registry (2027-01 active vs 2027-01-legacy-39cf0ef4 verify_only)
 CREATE TABLE IF NOT EXISTS billium_hash_profiles (
     profile_id  TEXT PRIMARY KEY,
@@ -214,24 +218,24 @@ BEGIN
         EXECUTE format($p$
             CREATE POLICY axg_tenant ON %I AS RESTRICTIVE
             FOR ALL TO billium_app
-            USING (tenant_id = billium_guc('app.tenant_id'))
-            WITH CHECK (tenant_id = billium_guc('app.tenant_id'))
+            USING (tenant_id = (SELECT billium_guc('app.tenant_id')))
+            WITH CHECK (tenant_id = (SELECT billium_guc('app.tenant_id')))
         $p$, tbl);
         EXECUTE format('DROP POLICY IF EXISTS p_seller_isolation ON %I', tbl);
         EXECUTE format($p$
             CREATE POLICY p_seller_isolation ON %I
             FOR ALL TO billium_app
             USING (
-                tenant_id        = billium_guc('app.tenant_id')
-                AND installation_ref = billium_guc('app.installation_ref')
-                AND environment      = billium_guc('app.environment')
-                AND seller_ref       = billium_guc('app.seller_ref')
+                tenant_id        = (SELECT billium_guc('app.tenant_id'))
+                AND installation_ref = (SELECT billium_guc('app.installation_ref'))
+                AND environment      = (SELECT billium_guc('app.environment'))
+                AND seller_ref       = (SELECT billium_guc('app.seller_ref'))
             )
             WITH CHECK (
-                tenant_id        = billium_guc('app.tenant_id')
-                AND installation_ref = billium_guc('app.installation_ref')
-                AND environment      = billium_guc('app.environment')
-                AND seller_ref       = billium_guc('app.seller_ref')
+                tenant_id        = (SELECT billium_guc('app.tenant_id'))
+                AND installation_ref = (SELECT billium_guc('app.installation_ref'))
+                AND environment      = (SELECT billium_guc('app.environment'))
+                AND seller_ref       = (SELECT billium_guc('app.seller_ref'))
             )
         $p$, tbl);
     END LOOP;
@@ -275,16 +279,16 @@ BEGIN
         EXECUTE format($p$
             CREATE POLICY p_registry_admin ON %I FOR ALL TO billium_relay
             USING (
-                tenant_id = billium_guc('app.tenant_id')
-                AND installation_ref = billium_guc('app.installation_ref')
-                AND environment = billium_guc('app.environment')
-                AND seller_ref = billium_guc('app.seller_ref')
+                tenant_id = (SELECT billium_guc('app.tenant_id'))
+                AND installation_ref = (SELECT billium_guc('app.installation_ref'))
+                AND environment = (SELECT billium_guc('app.environment'))
+                AND seller_ref = (SELECT billium_guc('app.seller_ref'))
             )
             WITH CHECK (
-                tenant_id = billium_guc('app.tenant_id')
-                AND installation_ref = billium_guc('app.installation_ref')
-                AND environment = billium_guc('app.environment')
-                AND seller_ref = billium_guc('app.seller_ref')
+                tenant_id = (SELECT billium_guc('app.tenant_id'))
+                AND installation_ref = (SELECT billium_guc('app.installation_ref'))
+                AND environment = (SELECT billium_guc('app.environment'))
+                AND seller_ref = (SELECT billium_guc('app.seller_ref'))
             )
         $p$, tbl);
     END LOOP;
@@ -296,15 +300,15 @@ GRANT SELECT, UPDATE (state, updated_at) ON billium_host_tasks TO billium_relay;
 DROP POLICY IF EXISTS p_park_epoch ON billium_host_tasks;
 CREATE POLICY p_park_epoch ON billium_host_tasks FOR ALL TO billium_relay
 USING (
-    tenant_id = billium_guc('app.tenant_id')
-    AND installation_ref = billium_guc('app.installation_ref')
-    AND environment = billium_guc('app.environment')
-    AND seller_ref = billium_guc('app.seller_ref')
+    tenant_id = (SELECT billium_guc('app.tenant_id'))
+    AND installation_ref = (SELECT billium_guc('app.installation_ref'))
+    AND environment = (SELECT billium_guc('app.environment'))
+    AND seller_ref = (SELECT billium_guc('app.seller_ref'))
 )
 WITH CHECK (
-    tenant_id = billium_guc('app.tenant_id')
-    AND installation_ref = billium_guc('app.installation_ref')
-    AND environment = billium_guc('app.environment')
-    AND seller_ref = billium_guc('app.seller_ref')
+    tenant_id = (SELECT billium_guc('app.tenant_id'))
+    AND installation_ref = (SELECT billium_guc('app.installation_ref'))
+    AND environment = (SELECT billium_guc('app.environment'))
+    AND seller_ref = (SELECT billium_guc('app.seller_ref'))
     AND state = 'parked_stale_epoch'
 );

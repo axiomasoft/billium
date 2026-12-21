@@ -3,6 +3,7 @@ use crate::HostConfig;
 use billium_api::AccountingSubscriber;
 use billium_store_pg::{
     ObservationContext, OperationalMetrics, ReadOperationalMetrics, SemanticQuery,
+    StoreMetricsSnapshot,
 };
 use reqwest::{Client, Url};
 use serde_json::{Value, json};
@@ -158,7 +159,7 @@ impl Workers {
                             )
                             .await
                             .map_err(|_| ())?;
-                        let body = otlp(metrics)?;
+                        let body = otlp(metrics, readiness.store.metrics())?;
                         let response = dest
                             .client
                             .post(dest.url.clone())
@@ -194,7 +195,7 @@ async fn wait(stop: &mut watch::Receiver<bool>) -> bool {
     }
 }
 
-fn otlp(metrics: OperationalMetrics) -> Result<String, ()> {
+fn otlp(metrics: OperationalMetrics, pool: StoreMetricsSnapshot) -> Result<String, ()> {
     let now = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_err(|_| ())?;
@@ -222,6 +223,42 @@ fn otlp(metrics: OperationalMetrics) -> Result<String, ()> {
                 vec![json!({"asInt": value.to_string(), "timeUnixNano": timestamp})],
             ));
         }
+    }
+    for (name, unit, value) in [
+        ("billium_pool_acquire_count", "1", pool.pool_acquire_count),
+        (
+            "billium_pool_acquire_wait_us",
+            "us",
+            pool.pool_acquire_wait_us,
+        ),
+        (
+            "billium_pool_acquire_max_us",
+            "us",
+            pool.pool_acquire_max_us,
+        ),
+        (
+            "billium_pool_acquire_timeouts",
+            "1",
+            pool.pool_acquire_timeouts,
+        ),
+        ("billium_pg_lock_timeouts", "1", pool.lock_timeouts),
+        ("billium_pg_deadlocks", "1", pool.deadlocks),
+        (
+            "billium_pg_statement_timeouts",
+            "1",
+            pool.statement_timeouts,
+        ),
+        (
+            "billium_pg_serialization_failures",
+            "1",
+            pool.serialization_failures,
+        ),
+    ] {
+        gauges.push(gauge(
+            name,
+            unit,
+            vec![json!({"asInt": value.to_string(), "timeUnixNano": timestamp})],
+        ));
     }
     let mut deltas = Vec::new();
     for balance in metrics.balances {

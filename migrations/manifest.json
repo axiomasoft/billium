@@ -52,6 +52,7 @@
     {"version": 42, "file": "0042_fiscal_provenance.sql", "sha256": "26a4aa6fde6ac063ecada5dd3d58434e48219c2a393b1026ea9689be3086b486"},
     {"version": 43, "file": "0043_tax_policy.sql", "sha256": "7c6ebd4a2b6138627b3922a5f8d2d96caf9c2f1d83c2863b2c3d10e9c9b79783"},
     {"version": 44, "file": "0044_quote_snapshots.sql", "sha256": "ea26b2c25b079043ed669a797cb1af83007422af4d15454e8084fcd005d5f0ad"},
-    {"version": 45, "file": "0045_usage_fact_event_at.sql", "sha256": "54d76c3e9b8a8360535a9bf6fbeb0249694e2e4fc5b018357734e7c659359508"}
+    {"version": 45, "file": "0045_usage_fact_event_at.sql", "sha256": "54d76c3e9b8a8360535a9bf6fbeb0249694e2e4fc5b018357734e7c659359508"},
+    {"version": 46, "file": "0046_usage_completeness_range.sql", "sha256": "dea282085b43f459df1213fb292cf9a910c7772c1af6b3b11d990edee6970da4"}
   ]
 }

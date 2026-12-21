@@ -24,10 +24,15 @@ The scoped transaction prologue caps lock waits at 2 seconds and keeps tighter s
 
 The dynamic installation profile uses the separate Envelope V2 schema and its own seller registry. Both `billium_app` and `billium_relay` must run on PG 19 without superuser, RLS bypass or CREATE on that schema. Verify the configured search path on both pools. Never mix the dynamic and platform receipt tables in one schema.
 
-For existing dynamic schemas, provision the two additive indexes from [the dynamic schema script](../../crates/billium-store-pg/migrations/20261214_multiseller_rls_host_tasks.sql) as the schema owner. On a busy installation use separate `CREATE INDEX CONCURRENTLY` statements outside a transaction in the target schema. Verify both definitions and `pg_index.indisvalid` before relying on them. New installations create them during bootstrap.
+For existing dynamic schemas, provision the additive indexes from [the dynamic schema script](../../crates/billium-store-pg/migrations/20261214_multiseller_rls_host_tasks.sql) as the schema owner. On a busy installation use separate `CREATE INDEX CONCURRENTLY` statements outside a transaction in the target schema. Verify all definitions and `pg_index.indisvalid` before relying on them. New installations create them during bootstrap.
 
 * `ix_billium_event_order` orders each seller's event receipts for last-event and bounded page reads.
 * `ix_billium_host_tasks_pending` excludes completed tasks from the worker queue index.
+* `ix_billium_request_nonces_expires` bounds expired nonce sweeps executed by `Registry::prune_expired_nonces` (and automatically by the dynamic server loop every 60 seconds in batches of 1,000, without granting `UPDATE` to `billium_relay`).
+
+Dynamic RLS policies wrap `billium_guc(...)` inside `(SELECT billium_guc(...))` so PostgreSQL evaluates each setting as an `InitPlan` rather than once per row while preserving empty-string-safe `42501` failures.
+
+On existing platform schemas with large usage tables, schedule a maintenance window before applying migrations `0045_usage_fact_event_at.sql` and `0046_usage_completeness_range.sql`: adding stored generated columns (`event_at` and `range_start_micros`/`range_end_micros`) rewrites `billium_usage_fact` and `billium_usage_source_completeness` once to avoid `FORCE RLS` full scans during aggregate capture.
 
 ## Probes and shutdown
 
@@ -39,7 +44,7 @@ The example systemd unit reads database and signing credentials from protected f
 
 ## Metrics, restore and retention
 
-The OTLP exporter reports outbox lag in seconds, parked outbox and inbox custody, and expired outbox claims. Remote execution gauges count unresolved attempts after their request window, including legacy attempts without a persisted deadline. With accounting projection enabled, the reconciliation gauge compares each stored balance checkpoint with the sum of its local journal deltas by currency. Use the FinBridge watermark and the consumer's matching checkpoint for cross-system reconciliation.
+The OTLP exporter reports outbox lag in seconds, parked outbox and inbox custody, and expired outbox claims, alongside runtime pool and contention counters (`billium_pool_acquire_count`, `billium_pool_acquire_wait_us`, `billium_pool_acquire_max_us`, `billium_pool_acquire_timeouts`, `billium_pg_lock_timeouts` for `55P03`, `billium_pg_deadlocks` for `40P01`, `billium_pg_statement_timeouts` for `57014`, and `billium_pg_serialization_failures` for `40001`). Remote execution gauges count unresolved attempts after their request window, including legacy attempts without a persisted deadline. With accounting projection enabled, the reconciliation gauge compares each stored balance checkpoint with the sum of its local journal deltas by currency. Use the FinBridge watermark and the consumer's matching checkpoint for cross-system reconciliation.
 
 For a restored database, isolate egress before attaching the instance, obtain a fresh attachment generation and verify external retirement evidence before activation. Preserve the financial session and evidence history, outbox, inbox, receipts, accounting checkpoints and export cursors in the same backup. Preserve legal holds, unknown attempts and their evidence, and business identity bindings. The HTTP server schedules no automatic financial data purge.
 

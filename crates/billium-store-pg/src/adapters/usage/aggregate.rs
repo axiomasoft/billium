@@ -178,8 +178,8 @@ async fn capture(
         "SELECT
             ARRAY(SELECT e.body FROM billium_usage_source_completeness e
                   WHERE e.source_ref=ANY($1)
-                    AND (e.body::jsonb->>'rangeStartMicros')::bigint < $4
-                    AND (e.body::jsonb->>'rangeEndMicros')::bigint > $5
+                    AND e.range_start_micros < $4
+                    AND e.range_end_micros > $5
                   ORDER BY e.source_ref, e.evidence_seq),
             ARRAY(SELECT DISTINCT ON (f.source,f.fact_id) f.body FROM billium_usage_fact f
                   WHERE f.metric_ref=$2 AND f.metric_version=$3

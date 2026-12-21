@@ -33,6 +33,7 @@ pub(super) async fn claim(
         DO NOTHING")
         .bind(command.id().as_str()).bind(kind).bind(key).bind(command.digest())
         .execute(tx.conn()).await.map_err(|e| {
+            tx.observe_error(&e);
             if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("55P03") {
                 ProblemCode::IdempotencyInFlight
             } else { unavailable(e) }
@@ -42,7 +43,10 @@ pub(super) async fn claim(
     }
     // A separate READ COMMITTED statement sees the winner of the unique-index race.
     let row = sqlx::query("SELECT id, digest, result FROM billium_idempotency_receipt WHERE command_kind = $1 AND command_key = $2")
-        .bind(kind).bind(key).fetch_optional(tx.conn()).await.map_err(unavailable)?.ok_or(ProblemCode::IdempotencyConflict)?;
+        .bind(kind).bind(key).fetch_optional(tx.conn()).await.map_err(|e| {
+            tx.observe_error(&e);
+            unavailable(e)
+        })?.ok_or(ProblemCode::IdempotencyConflict)?;
     if row.try_get::<&str, _>("digest").map_err(unavailable)? != command.digest() {
         return Err(ProblemCode::IdempotencyConflict);
     }
@@ -91,7 +95,10 @@ pub(super) async fn complete(
     .bind(session_epoch)
     .execute(tx.conn())
     .await
-    .map_err(unavailable)?
+    .map_err(|e| {
+        tx.observe_error(&e);
+        unavailable(e)
+    })?
     .rows_affected();
     if count != 1 {
         return Err(ProblemCode::LookupUnavailable);

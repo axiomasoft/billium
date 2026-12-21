@@ -190,6 +190,31 @@ impl Registry {
             nonce: nonce.to_owned(),
         })
     }
+
+    /// Delete up to `limit` expired request nonces using the expiry index
+    /// without requiring UPDATE privilege on `billium_relay`.
+    pub async fn prune_expired_nonces(&self, now_ts: i64, limit: i64) -> Result<u64, Error> {
+        if !(1..=10_000).contains(&limit) {
+            return Err(Error::Invalid);
+        }
+        let mut tx = begin_runtime(&self.0, "billium_relay", None, true).await?;
+        let deleted = sqlx::query(
+            "DELETE FROM billium_request_nonces
+             WHERE ctid = ANY(ARRAY(
+                 SELECT ctid FROM billium_request_nonces
+                 WHERE expires_at <= TIMESTAMPTZ 'epoch' + $1::bigint * interval '1 second'
+                 ORDER BY expires_at
+                 LIMIT $2
+             ))",
+        )
+        .bind(now_ts)
+        .bind(limit)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        Ok(deleted)
+    }
 }
 
 impl ReservedRequest<'_> {
