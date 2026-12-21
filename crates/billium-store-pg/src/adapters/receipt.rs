@@ -43,10 +43,7 @@ pub(super) async fn claim(
     }
     // A separate READ COMMITTED statement sees the winner of the unique-index race.
     let row = sqlx::query("SELECT id, digest, result FROM billium_idempotency_receipt WHERE command_kind = $1 AND command_key = $2")
-        .bind(kind).bind(key).fetch_optional(tx.conn()).await.map_err(|e| {
-            tx.observe_error(&e);
-            unavailable(e)
-        })?.ok_or(ProblemCode::IdempotencyConflict)?;
+        .bind(kind).bind(key).fetch_optional(tx.conn()).await.map_err(|e| tx.unavailable(e))?.ok_or(ProblemCode::IdempotencyConflict)?;
     if row.try_get::<&str, _>("digest").map_err(unavailable)? != command.digest() {
         return Err(ProblemCode::IdempotencyConflict);
     }
@@ -66,7 +63,7 @@ pub(super) async fn completed_by_key(
     .bind(key)
     .fetch_optional(tx.conn())
     .await
-    .map_err(unavailable)?
+    .map_err(|e| tx.unavailable(e))?
     .map(|row| decode(row, true))
     .transpose()
 }
@@ -95,10 +92,7 @@ pub(super) async fn complete(
     .bind(session_epoch)
     .execute(tx.conn())
     .await
-    .map_err(|e| {
-        tx.observe_error(&e);
-        unavailable(e)
-    })?
+    .map_err(|e| tx.unavailable(e))?
     .rows_affected();
     if count != 1 {
         return Err(ProblemCode::LookupUnavailable);
@@ -129,7 +123,7 @@ impl SemanticQuery<OpaqueReceipt> for PgStore {
             .bind(reference)
             .fetch_optional(tx.conn())
             .await
-            .map_err(unavailable)?;
+            .map_err(|e| tx.unavailable(e))?;
             let found = row.map(|r| decode(r, false)).transpose()?;
             tx.commit().await.map_err(problem)?;
             Ok(found)
@@ -173,7 +167,7 @@ impl CommandBus<BackfillReceiptLookup> for PgStore {
                     JOIN billium_opaque_receipt_source s ON s.receipt_id=batch.id ON CONFLICT (receipt_id) DO NOTHING
                 ) SELECT CASE WHEN count(*) = 1000 AND max(id) < $2 THEN max(id) END FROM batch")
                 .bind(page.after.as_ref().map_or("", PrefixedUlid::as_str)).bind(through)
-                .fetch_one(tx.conn()).await.map_err(unavailable)?;
+                .fetch_one(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
             let checkpoint = next
                 .map(|id| PrefixedUlid::parse_with_prefix("cmd", &id))
                 .transpose()

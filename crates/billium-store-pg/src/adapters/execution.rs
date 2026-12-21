@@ -6,6 +6,8 @@ mod original_replay;
 mod provider;
 mod reconciliation;
 mod reconciliation_event;
+mod reservation;
+use reservation::lookup;
 
 use super::{
     collection::{self, egress},
@@ -145,53 +147,6 @@ impl PgExecution {
     }
 }
 
-async fn lookup(
-    tx: &mut TenantTx,
-    namespace: &str,
-    source: &str,
-    intent: &str,
-) -> Result<Option<Reservation>, ProblemCode> {
-    let row: Option<String> = sqlx::query_scalar(
-        "SELECT body FROM billium_execution_reservation
-        WHERE namespace=$1 AND source_context=$2 AND intent_ref=$3",
-    )
-    .bind(namespace)
-    .bind(source)
-    .bind(intent)
-    .fetch_optional(tx.conn())
-    .await
-    .map_err(unavailable)?;
-    row.map(|body| JsonObject::parse(body.as_bytes())?.decode())
-        .transpose()
-}
-
-impl SemanticQuery<ReadReservation> for PgExecution {
-    type Context = ExecutionContext;
-    type Output = Option<Reservation>;
-    fn execute<'a>(
-        &'a self,
-        ctx: &'a ExecutionContext,
-        query: ReadReservation,
-    ) -> PortFuture<'a, Self::Output> {
-        Box::pin(async move {
-            let mut tx = self
-                .store
-                .begin_read(&ctx.financial.scope)
-                .await
-                .map_err(problem)?;
-            let found = lookup(
-                &mut tx,
-                &ctx.namespace,
-                &query.source_context,
-                &query.intent_ref,
-            )
-            .await?;
-            tx.commit().await.map_err(problem)?;
-            Ok(found)
-        })
-    }
-}
-
 struct Registry<'a>(&'a ExecutionContext, UtcTimestamp);
 
 impl FinancialOperation<TenantTx> for Registry<'_> {
@@ -220,7 +175,7 @@ impl FinancialOperation<TenantTx> for Registry<'_> {
         .bind(revision.canonical()?)
         .execute(tx.conn())
         .await
-        .map_err(unavailable)?
+        .map_err(|e| tx.unavailable(e))?
         .rows_affected();
         if rows != 1 {
             return Err(ProblemCode::IdempotencyConflict.into());
@@ -244,7 +199,7 @@ impl FinancialOperation<TenantTx> for Registry<'_> {
                 .bind(with_prefix(cmd.id(),"cap")?.as_str()).bind(namespace).bind(&merchant.revision_ref)
                 .bind(capacity.currency.to_string()).bind(capacity.minor).execute(tx.conn()).await
         };
-        if result.map_err(unavailable)?.rows_affected() != 1 {
+        if result.map_err(|e| tx.unavailable(e))?.rows_affected() != 1 {
             return Err(ProblemCode::IdempotencyConflict.into());
         }
         Ok(applied(
@@ -318,7 +273,7 @@ impl FinancialOperation<TenantTx> for Reserve<'_> {
         .bind(namespace)
         .fetch_optional(tx.conn())
         .await
-        .map_err(unavailable)?
+        .map_err(|e| tx.unavailable(e))?
         .ok_or(ProblemCode::RecoveryRequired)?;
         let class = "execution.intent.reserved.v1";
         if let Some(stored) =
@@ -354,7 +309,7 @@ impl FinancialOperation<TenantTx> for Reserve<'_> {
         .bind(revision)
         .fetch_one(tx.conn())
         .await
-        .map_err(unavailable)?;
+        .map_err(|e| tx.unavailable(e))?;
         let merchant: MerchantRevision = JsonObject::parse(body.as_bytes())?.decode()?;
         if self
             .active_driver
@@ -391,7 +346,7 @@ impl FinancialOperation<TenantTx> for Reserve<'_> {
             ) ON CONFLICT DO NOTHING")
             .bind(reservation.reservation_ref.as_str()).bind(namespace).bind(&merchant.revision_ref)
             .bind(&reservation.intent.source_context).bind(&reservation.intent.intent_ref).bind(&reservation.intent.operation_ref)
-            .bind(body.canonical()?).execute(tx.conn()).await.map_err(unavailable)?.rows_affected();
+            .bind(body.canonical()?).execute(tx.conn()).await.map_err(|e| tx.unavailable(e))?.rows_affected();
         if rows != 1 {
             return Err(ProblemCode::IdempotencyConflict.into());
         }
@@ -411,7 +366,7 @@ impl FinancialOperation<TenantTx> for Reserve<'_> {
         .bind(namespace)
         .execute(tx.conn())
         .await
-        .map_err(unavailable)?;
+        .map_err(|e| tx.unavailable(e))?;
         Ok(applied(cmd, class, body, self.at, true)?)
     }
     async fn project(

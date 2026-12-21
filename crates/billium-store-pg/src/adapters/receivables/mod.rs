@@ -74,7 +74,7 @@ impl<C: Mutation> FinancialOperation<TenantTx> for ReceivableHandler<C> {
             let (digest, result): (String, String) = sqlx::query_as(
                 "SELECT r.digest,r.result FROM billium_ledger_origin b JOIN billium_idempotency_receipt r ON r.id=b.id
                  WHERE b.receipt_ref=$1 AND r.outcome='accepted'")
-                .bind(&reference).fetch_one(tx.conn()).await.map_err(unavailable)?;
+                .bind(&reference).fetch_one(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
             if digest != cmd.digest() {
                 return Err(ProblemCode::IdempotencyConflict.into());
             }
@@ -124,7 +124,7 @@ async fn claim_origin(
     .bind(reference)
     .execute(tx.conn())
     .await
-    .map_err(unavailable)?;
+    .map_err(|e| tx.unavailable(e))?;
     Ok(inserted.rows_affected() == 1)
 }
 
@@ -159,7 +159,7 @@ pub(super) async fn project_invoice_issue(
         .bind(event.payload.canonical()?)
         .execute(tx.conn())
         .await
-        .map_err(unavailable)?;
+        .map_err(|e| tx.unavailable(e))?;
     }
     Ok(())
 }
@@ -282,7 +282,7 @@ async fn insert_obligation(
             .bind(obligation.money.currency.as_str()).bind(obligation.money.minor).bind(evidence)
             .bind(policy.and_then(|p| p.due_at).map(|t| t.to_string()))
             .bind(policy.and_then(|p| p.collection_eligible_at).map(|t| t.to_string()))
-            .execute(tx.conn()).await.map_err(write_error)?;
+            .execute(tx.conn()).await.inspect_err(|e| tx.observe_error(e)).map_err(write_error)?;
     event(
         cmd,
         "obligation.created.v1",

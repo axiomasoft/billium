@@ -6,7 +6,6 @@ use billium_schedule::{CorrectionOutcome, OccurrenceCorrection};
 use super::{
     Mutation, claim_origin,
     credit_note::{CreditParts, write_part},
-    unavailable,
 };
 use crate::TenantTx;
 
@@ -47,7 +46,7 @@ pub(in crate::adapters) async fn credit_usage(
     .bind(matches!(mode, CreditNoteMode::ReverseAllocations))
     .fetch_all(tx.conn())
     .await
-    .map_err(unavailable)?;
+    .map_err(|e| tx.unavailable(e))?;
     rows.sort_by_key(|row| row.3);
 
     let mut remaining = money.minor;
@@ -70,7 +69,7 @@ pub(in crate::adapters) async fn credit_usage(
     }
     let invoice_refs: Vec<_> = invoices.keys().collect();
     sqlx::query("SELECT id FROM billium_invoice WHERE billing_account_ref=$1 AND invoice_ref=ANY($2) ORDER BY id FOR UPDATE")
-        .bind(account).bind(&invoice_refs).fetch_all(tx.conn()).await.map_err(unavailable)?;
+        .bind(account).bind(&invoice_refs).fetch_all(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
 
     let credit_note_ref = format!("rating:{}", booking.correction_ref);
     if !claim_origin(tx, cmd, &format!("credit-note:{credit_note_ref}")).await? {

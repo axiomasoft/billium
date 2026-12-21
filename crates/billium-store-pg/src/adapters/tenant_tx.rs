@@ -204,6 +204,11 @@ impl TenantTx {
         self.metrics.observe_error(error);
     }
 
+    pub(super) fn unavailable(&self, error: sqlx::Error) -> billium_core::ProblemCode {
+        self.observe_error(&error);
+        super::receipt::unavailable(error)
+    }
+
     /// Commits every participant's writes together.
     pub async fn commit(self) -> Result<(), StoreError> {
         let metrics = self.metrics;
@@ -216,6 +221,10 @@ impl TenantTx {
 
     /// Explicitly discards every participant's writes.
     pub async fn rollback(self) -> Result<(), StoreError> {
-        Ok(self.tx.rollback().await?)
+        self.tx
+            .rollback()
+            .await
+            .inspect_err(|error| self.metrics.observe_error(error))
+            .map_err(Into::into)
     }
 }

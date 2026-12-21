@@ -239,6 +239,41 @@ async fn relay_and_inbox_preserve_custody_after_lost_ack() -> Result<(), Box<dyn
     );
     let relay = PgRelay::new(store.clone(), DESTINATION.into(), 60, 5, 10)?;
     let now: UtcTimestamp = "2099-01-01T00:00:00Z".parse()?;
+    // A blocked claim must be counted once before mapping to the public problem.
+    let (pool, contender) = fixture.connect().await?;
+    sqlx::query("SET lock_timeout='50ms'")
+        .execute(&pool)
+        .await?;
+    let mut barrier = owner.begin().await?;
+    sqlx::query("LOCK TABLE billing_test.billium_outbox_delivery IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *barrier)
+        .await?;
+    let blocked = PgRelay::new(contender.clone(), DESTINATION.into(), 60, 5, 10)?;
+    let result = blocked
+        .dispatch(
+            &scope,
+            id("lse", 99)?.as_str(),
+            DeliveryCommand::Claim {
+                lane: DeliveryLane::Event,
+                now,
+                limit: 1,
+            },
+        )
+        .await;
+    barrier.rollback().await?;
+    assert_eq!(
+        result.err().map(|p| p.code()),
+        Some(ProblemCode::LookupUnavailable)
+    );
+    let metrics = contender.metrics();
+    assert_eq!(
+        (
+            metrics.pool_acquire_count,
+            metrics.lock_timeouts,
+            metrics.pool_acquire_timeouts
+        ),
+        (1, 1, 0)
+    );
     let abandoned = id("lse", 1)?;
     struct Interrupted(std::sync::Arc<tokio::sync::Notify>);
     impl EventPublisher for Interrupted {

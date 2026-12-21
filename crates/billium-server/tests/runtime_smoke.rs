@@ -228,6 +228,16 @@ async fn binary_reports_readiness_and_drains() -> Result<(), Box<dyn Error>> {
                 .iter()
                 .find(|m| m["name"] == name)
                 .ok_or_else(|| format!("missing gauge {name}"))?;
+            let unit = match name {
+                "billium_outbox_lag_seconds" => "s",
+                "billium_pool_acquire_wait_us" | "billium_pool_acquire_max_us" => "us",
+                _ => "1",
+            };
+            assert_eq!(metric["unit"], unit, "{name}");
+            assert_eq!(
+                metric["gauge"]["dataPoints"].as_array().map(Vec::len),
+                Some(1)
+            );
             Ok(metric["gauge"]["dataPoints"][0]["asInt"]
                 .as_str()
                 .ok_or("missing asInt")?

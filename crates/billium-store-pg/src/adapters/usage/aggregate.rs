@@ -10,7 +10,6 @@ use billium_usage::{
 use super::super::{
     control_receipt::{prepare, record, with_prefix},
     query::problem,
-    receipt::unavailable,
 };
 use super::{PgUsage, UsageContext, decode};
 use crate::{TenantScope, TenantTx};
@@ -103,7 +102,7 @@ impl<A: UsageAttribution<TenantScope>> CommandBus<FreezeAggregate> for PgUsage<A
                     .bind(JsonObject::encode(&snapshot)?.canonical()?)
                     .execute(tx.conn())
                     .await
-                    .map_err(unavailable)?;
+                    .map_err(|e| tx.unavailable(e))?;
                     (snapshot, true)
                 }
             };
@@ -150,7 +149,7 @@ pub(in crate::adapters) async fn lock_series(
         .bind(series)
         .execute(tx.conn())
         .await
-        .map_err(unavailable)?;
+        .map_err(|e| tx.unavailable(e))?;
     Ok(())
 }
 
@@ -162,7 +161,7 @@ async fn head(tx: &mut TenantTx, series: &str) -> Result<Option<AggregateSnapsho
     .bind(series)
     .fetch_optional(tx.conn())
     .await
-    .map_err(unavailable)?;
+    .map_err(|e| tx.unavailable(e))?;
     body.as_deref().map(decode).transpose()
 }
 
@@ -197,7 +196,7 @@ async fn capture(
     .bind(input.window.interval.start.to_string())
     .fetch_one(tx.conn())
     .await
-    .map_err(unavailable)?;
+    .map_err(|e| tx.unavailable(e))?;
     let evidence = evidence
         .iter()
         .map(|s| decode(s))
@@ -239,7 +238,7 @@ impl<A: UsageAttribution<TenantScope>> SemanticQuery<ReadAggregate> for PgUsage<
                           JOIN billium_usage_fact f
                             ON f.source=m.source AND f.fact_id=m.\"factId\" AND f.revision=m.revision)
                  FROM billium_usage_aggregate s WHERE s.id=$1",
-            ).bind(query.snapshot_ref.as_str()).fetch_optional(tx.conn()).await.map_err(unavailable)?;
+            ).bind(query.snapshot_ref.as_str()).fetch_optional(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
             tx.commit().await.map_err(problem)?;
             let Some((body, facts)) = row else {
                 return Ok(None);

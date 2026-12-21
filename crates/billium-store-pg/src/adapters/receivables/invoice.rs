@@ -42,7 +42,7 @@ impl Mutation for CreateInvoice {
         let locked: Vec<(String,String,String,String,i64,i64)> = sqlx::query_as(
             "SELECT obligation_ref,id,customer_ref,currency,amount_due_minor+adjusted_minor,allocated_minor FROM billium_obligation
              WHERE billing_account_ref=$1 AND obligation_ref=ANY($2) ORDER BY id FOR UPDATE")
-            .bind(&self.billing_account_ref).bind(&refs).fetch_all(tx.conn()).await.map_err(unavailable)?;
+            .bind(&self.billing_account_ref).bind(&refs).fetch_all(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
         if locked.len() != refs.len() {
             return Err(ProblemCode::ReferenceUnknown);
         }
@@ -135,10 +135,10 @@ impl Mutation for IssueInvoice {
             "SELECT o.amount_due_minor+o.adjusted_minor,o.currency,l.tax_minor FROM billium_invoice i
              JOIN billium_invoice_line l ON l.invoice_id=i.id JOIN billium_obligation o ON o.id=l.obligation_id
              WHERE i.billing_account_ref=$1 AND i.invoice_ref=$2 ORDER BY o.id FOR UPDATE OF o")
-            .bind(&self.billing_account_ref).bind(&self.invoice_ref).fetch_all(tx.conn()).await.map_err(unavailable)?;
+            .bind(&self.billing_account_ref).bind(&self.invoice_ref).fetch_all(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
         let (id,status,revision): (String,String,i32) = sqlx::query_as(
             "SELECT id,status,revision FROM billium_invoice WHERE billing_account_ref=$1 AND invoice_ref=$2 FOR UPDATE")
-            .bind(&self.billing_account_ref).bind(&self.invoice_ref).fetch_optional(tx.conn()).await.map_err(unavailable)?
+            .bind(&self.billing_account_ref).bind(&self.invoice_ref).fetch_optional(tx.conn()).await.map_err(|e| tx.unavailable(e))?
             .ok_or(ProblemCode::ReferenceUnknown)?;
         if status != "draft" {
             return Err(ProblemCode::InvoiceTransitionInvalid);

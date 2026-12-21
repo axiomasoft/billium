@@ -97,7 +97,7 @@ impl<H: CustodyHandler<TenantTx>> CommandBus<InboxCommand> for PgInbox<H> {
                          VALUES ($1,$2,$3,$4,$5)
                          ON CONFLICT (tenant_id, installation_ref, seller_ref, environment, channel, source_authority, partition_ref) DO NOTHING",
                     ).bind(partition_id.as_str()).bind(&grant.channel).bind(&grant.source)
-                        .bind(&grant.lineage).bind(&grant.partition).execute(tx.conn()).await.map_err(unavailable)?;
+                        .bind(&grant.lineage).bind(&grant.partition).execute(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
                     Some(observation)
                 }
                 _ => None,
@@ -106,7 +106,7 @@ impl<H: CustodyHandler<TenantTx>> CommandBus<InboxCommand> for PgInbox<H> {
                 sqlx::query("SELECT id, accounted_sequence, custody_sequence FROM billium_feed_partition FOR UPDATE")
                     .fetch_optional(tx.conn())
                     .await
-                    .map_err(unavailable)?
+                    .map_err(|e| tx.unavailable(e))?
                     .ok_or(ProblemCode::ReferenceUnknown)?;
             let partition_id: &str = partition.try_get("id").map_err(unavailable)?;
             let next_accounted = partition
@@ -135,7 +135,7 @@ impl<H: CustodyHandler<TenantTx>> CommandBus<InboxCommand> for PgInbox<H> {
                         "SELECT payload,attempts FROM billium_inbox_message
                          WHERE id = $1 AND partition_id = $2 AND source_sequence = $3 AND status = 'parked_gap'",
                     ).bind(id.as_str()).bind(partition_id).bind(next_accounted)
-                        .fetch_optional(tx.conn()).await.map_err(unavailable)?,
+                        .fetch_optional(tx.conn()).await.map_err(|e| tx.unavailable(e))?,
                     true,
                     Some(application_id),
                 ),
@@ -148,7 +148,7 @@ impl<H: CustodyHandler<TenantTx>> CommandBus<InboxCommand> for PgInbox<H> {
                                  AND p.operation_ref = m.operation_ref AND p.operation_revision < m.operation_revision
                                  AND p.status = 'parked_dependency')",
                     ).bind(id.as_str()).bind(partition_id).bind(now.to_string())
-                        .fetch_optional(tx.conn()).await.map_err(unavailable)?,
+                        .fetch_optional(tx.conn()).await.map_err(|e| tx.unavailable(e))?,
                     false,
                     Some(application_id),
                 ),
@@ -217,7 +217,7 @@ impl<H: CustodyHandler<TenantTx>> CommandBus<InboxCommand> for PgInbox<H> {
                 "UPDATE billium_inbox_message SET status = $2, result_ref = $3,
                     retry_at = $4::text::timestamptz, attempts = attempts + 1 WHERE id = $1 RETURNING id,status,result_ref",
             ).bind(id.as_str()).bind(status).bind(result_ref).bind(retry_at)
-                .fetch_one(tx.conn()).await.map_err(unavailable)?;
+                .fetch_one(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
             if advance {
                 sqlx::query(
                     "UPDATE billium_feed_partition SET accounted_sequence = $2 WHERE id = $1",
@@ -226,7 +226,7 @@ impl<H: CustodyHandler<TenantTx>> CommandBus<InboxCommand> for PgInbox<H> {
                 .bind(input.source_sequence)
                 .execute(tx.conn())
                 .await
-                .map_err(unavailable)?;
+                .map_err(|e| tx.unavailable(e))?;
             }
             let result = receipt(&settled, CustodyDisposition::Received)?;
             tx.commit().await.map_err(problem)?;
@@ -277,7 +277,7 @@ async fn receive(
                       source_lineage, external_event_id) DO NOTHING RETURNING id,status,result_ref,payload,attempts",
     ).bind(id.as_str()).bind(partition).bind(&grant.channel).bind(&grant.source).bind(&grant.lineage)
         .bind(&input.event_id).bind(input.source_sequence).bind(&input.operation_ref).bind(input.operation_revision)
-        .bind(&input.content_digest).bind(bytes).bind(proof_digest).fetch_optional(tx.conn()).await.map_err(unavailable)?;
+        .bind(&input.content_digest).bind(bytes).bind(proof_digest).fetch_optional(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
     if let Some(row) = inserted {
         return Ok((row, CustodyDisposition::Received));
     }
@@ -285,7 +285,7 @@ async fn receive(
         .bind(&input.event_id)
         .fetch_optional(tx.conn())
         .await
-        .map_err(unavailable)?
+        .map_err(|e| tx.unavailable(e))?
         .ok_or(ProblemCode::AuthDenied)?;
     if prior
         .try_get::<&str, _>("content_digest")
@@ -298,7 +298,7 @@ async fn receive(
         "INSERT INTO billium_inbox_conflict (inbox_id, conflicting_digest, payload) VALUES ($1,$2,$3)
          ON CONFLICT (inbox_id, conflicting_digest) DO NOTHING",
     ).bind(prior.try_get::<&str, _>("id").map_err(unavailable)?).bind(&input.content_digest)
-        .bind(bytes).execute(tx.conn()).await.map_err(unavailable)?;
+        .bind(bytes).execute(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
     Ok((prior, CustodyDisposition::Conflict))
 }
 
@@ -320,7 +320,7 @@ async fn advance_custody(
              AND (m.status <> 'quarantined' OR m.attempts > 0)
          )
          UPDATE billium_feed_partition SET custody_sequence = (SELECT max(seq) FROM contiguous) WHERE id = $1",
-    ).bind(partition).bind(first).execute(tx.conn()).await.map_err(unavailable)?;
+    ).bind(partition).bind(first).execute(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
     Ok(())
 }
 
@@ -353,7 +353,7 @@ impl<H: Send + Sync> SemanticQuery<InboxQuery> for PgInbox<H> {
                      SELECT m.id FROM next n JOIN billium_inbox_message m ON m.partition_id = n.id
                      WHERE m.source_sequence = n.seq AND m.status = 'parked_gap'",
                 ).fetch_optional(tx.conn()).await,
-            }.map_err(unavailable)?;
+            }.map_err(|e| tx.unavailable(e))?;
             tx.commit().await.map_err(problem)?;
             Ok(row)
         })

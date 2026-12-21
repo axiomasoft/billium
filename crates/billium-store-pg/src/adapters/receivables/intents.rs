@@ -107,7 +107,7 @@ impl Mutation for CloseSettlementIntent {
         .bind(self.currency.as_str())
         .fetch_optional(tx.conn())
         .await
-        .map_err(unavailable)?
+        .map_err(|e| tx.unavailable(e))?
         .ok_or(ProblemCode::ReferenceUnknown)?;
         let observed: bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM billium_observed_payment WHERE business_intent_ref=$1 AND parent_id IS NULL)")
             .bind(&self.business_intent_ref).fetch_one(tx.conn()).await.map_err(unavailable)?;

@@ -6,7 +6,7 @@ use std::{env, error::Error, time::Duration};
 use billium_core::{PrefixedUlid, ProblemCode};
 use billium_ledger::{Allocate, prepare_command};
 use billium_ports::CommandBus;
-use billium_store_pg::{PgFinancialRunner, ReceivableHandler};
+use billium_store_pg::{BillingSchema, PgFinancialRunner, PgStore, ReceivableHandler};
 use billium_testkit::TestPg19;
 use serde_json::Value;
 use sqlx::{Connection, PgConnection};
@@ -181,16 +181,18 @@ async fn exercise(pg: &TestPg19, load: Load) -> TestResult<Value> {
     })?;
     // With more than two tenant clients the same backend must change scope.
     let shared = if load.scenario == Scenario::Tenants {
-        Some(fixture.connect_with_limit(2).await?.1)
+        Some(fixture.connect_with_limit(2).await?)
     } else {
         None
     };
     let mut clients = Vec::new();
+    let mut measured = Vec::new();
+    let schema = BillingSchema::new("billing_test")?;
     let mut sellers = Vec::new();
     for index in 0..load.width {
-        let store = match &shared {
+        let (pool, store) = match &shared {
             Some(shared) => shared.clone(),
-            None => fixture.connect().await?.1,
+            None => fixture.connect().await?,
         };
         let seller = if load.scenario == Scenario::Spread {
             index
@@ -223,6 +225,10 @@ async fn exercise(pg: &TestPg19, load: Load) -> TestResult<Value> {
             seed(&ledger, 1 + 2 * u64::from(number), capacity).await?;
             sellers.push(client(ledger.store.clone(), &tenant, seller)?);
         }
+        // Preserve the warmed connections, with fresh counters for the timed calls.
+        if index == 0 || shared.is_none() {
+            measured.push(PgStore::new(pool, schema.clone()));
+        }
         clients.push(ledger);
     }
 
@@ -250,7 +256,7 @@ async fn exercise(pg: &TestPg19, load: Load) -> TestResult<Value> {
     )
     .fetch_one(&mut admin)
     .await?;
-    let (mut report, pool_telemetry) = metrics::measure(clients, load).await?;
+    let (mut report, pool_telemetry) = metrics::measure(clients, measured, load).await?;
     let deadlocks_after: i64 = sqlx::query_scalar(
         "SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()",
     )
@@ -268,7 +274,11 @@ async fn exercise(pg: &TestPg19, load: Load) -> TestResult<Value> {
     telemetry["outbox_undelivered"] = serde_json::json!(outbox_undelivered);
     telemetry["outbox_max_lag_ms"] = serde_json::json!(outbox_max_lag_ms);
     report["telemetry"] = telemetry;
-    assert!(pool_telemetry.pool_acquire_count >= u64::try_from(3 * load.width * load.rounds)?);
+    assert_eq!(
+        pool_telemetry.pool_acquire_count,
+        u64::try_from(3 * load.width * load.rounds)?
+    );
+    assert!(pool_telemetry.pool_acquire_max_us <= pool_telemetry.pool_acquire_wait_us);
     // Fresh disposable tables may not yet have been analyzed by autovacuum;
     // update statistics before running multi-table verification queries.
     sqlx::query(

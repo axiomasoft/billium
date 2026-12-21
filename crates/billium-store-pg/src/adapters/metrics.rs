@@ -11,11 +11,11 @@ pub struct StoreMetricsSnapshot {
     pub pool_acquire_max_us: u64,
     /// Connection checkout failures caused by `PoolTimedOut`.
     pub pool_acquire_timeouts: u64,
-    /// Queries aborted by PostgreSQL `lock_timeout` (`55P03`).
+    /// Lock unavailable (`55P03`), including lock timeouts and NOWAIT.
     pub lock_timeouts: u64,
     /// Queries aborted by PostgreSQL deadlock detection (`40P01`).
     pub deadlocks: u64,
-    /// Queries aborted by PostgreSQL `statement_timeout` (`57014`).
+    /// Query canceled (`57014`), including statement timeouts and explicit cancellation.
     pub statement_timeouts: u64,
     /// Queries aborted by PostgreSQL serialization failure (`40001`).
     pub serialization_failures: u64,

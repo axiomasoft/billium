@@ -103,17 +103,17 @@ impl Mutation for ReallocatePayment {
         .bind(&payment)
         .fetch_all(tx.conn())
         .await
-        .map_err(unavailable)?;
+        .map_err(|e| tx.unavailable(e))?;
         sqlx::query("SELECT i.id FROM billium_invoice i WHERE EXISTS (
             SELECT FROM billium_invoice_line l JOIN billium_allocation a ON a.obligation_id=l.obligation_id
-            WHERE l.invoice_id=i.id AND a.payment_id=$1) ORDER BY i.id FOR UPDATE").bind(&payment).fetch_all(tx.conn()).await.map_err(unavailable)?;
+            WHERE l.invoice_id=i.id AND a.payment_id=$1) ORDER BY i.id FOR UPDATE").bind(&payment).fetch_all(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
         sqlx::query("SELECT i.id FROM billium_settlement_intent i JOIN billium_observed_payment p ON p.business_intent_ref=i.business_intent_ref
-            WHERE p.id=$1 FOR UPDATE OF i").bind(&payment).fetch_one(tx.conn()).await.map_err(unavailable)?;
+            WHERE p.id=$1 FOR UPDATE OF i").bind(&payment).fetch_one(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
         sqlx::query("SELECT id FROM billium_observed_payment WHERE id=$1 FOR UPDATE")
             .bind(&payment)
             .fetch_one(tx.conn())
             .await
-            .map_err(unavailable)?;
+            .map_err(|e| tx.unavailable(e))?;
         let (allocated,captured,refunded,account,currency):(i64,i64,i64,String,String)=sqlx::query_as(
             "SELECT p.allocated_minor,r.captured_minor,r.refunded_minor,i.billing_account_ref,p.currency
             FROM billium_observed_payment p JOIN billium_payment_revision r ON r.payment_id=p.id AND r.revision=p.applied_revision
