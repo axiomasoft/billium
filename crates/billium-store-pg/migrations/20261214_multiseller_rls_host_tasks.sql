@@ -97,6 +97,11 @@ CREATE INDEX IF NOT EXISTS ix_billium_receipt_causation
     ON billium_opaque_receipt_lookup (tenant_id, installation_ref, environment, seller_ref, causation_ref)
     WHERE causation_ref IS NOT NULL;
 
+-- Seek to either end of a seller's event stream without sorting its history.
+CREATE INDEX IF NOT EXISTS ix_billium_event_order
+    ON billium_opaque_receipt_lookup (tenant_id, installation_ref, environment, seller_ref, causation_ref, journal_seq)
+    WHERE command_class = 'events';
+
 -- Pull-mode Host Tasks (eliminates PHP-FPM deadlock completely!)
 CREATE TABLE IF NOT EXISTS billium_host_tasks (
     task_id           TEXT NOT NULL,
@@ -121,6 +126,10 @@ CREATE TABLE IF NOT EXISTS billium_host_tasks (
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_billium_host_tasks_idem
     ON billium_host_tasks (tenant_id, installation_ref, environment, seller_ref, kind, idempotency_key);
+
+CREATE INDEX IF NOT EXISTS ix_billium_host_tasks_pending
+    ON billium_host_tasks (tenant_id, installation_ref, environment, seller_ref, authority_epoch, journal_seq, task_id)
+    WHERE state IN ('queued', 'leased');
 
 -- Corroboration unique index preventing double-settlement when BOTH outgoing_payments & incoming_observations are enabled
 CREATE TABLE IF NOT EXISTS billium_payment_external_facts (

@@ -253,8 +253,12 @@ pub(super) async fn append_event(
     seq: i64,
     mut event: Value,
 ) -> DynamicResult<()> {
-    let existing = rows(tx, scope, "events").await?;
-    event["journal_seq"] = (existing.len() + 1).to_string().into();
+    let tail = events_pull::watermark(tx, scope, &stream_key(scope, "events")?).await?;
+    event["journal_seq"] = tail
+        .checked_add(1)
+        .ok_or(ProblemCode::LookupUnavailable)?
+        .to_string()
+        .into();
     append(tx, scope, "events", seq, event).await?;
     Ok(())
 }

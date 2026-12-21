@@ -95,20 +95,45 @@ pub enum Administration {
 
 type Tx = Transaction<'static, Postgres>;
 
-async fn set_scope(tx: &mut Tx, s: &MultiSellerScope) -> Result<(), Error> {
-    sqlx::query(
-        "SELECT set_config('app.tenant_id', $1, true), \
-                set_config('app.installation_ref', $2, true), \
-                set_config('app.environment', $3, true), \
-                set_config('app.seller_ref', $4, true)",
-    )
-    .bind(&s.tenant_id)
-    .bind(&s.installation_ref)
-    .bind(&s.environment)
-    .bind(&s.seller_ref)
-    .execute(&mut **tx)
+// Envelope V2 has a separate schema and opaque tenant IDs. Pin the schema
+// selected by the pool, and check the role before any seller or nonce access.
+async fn begin_runtime(
+    pool: &PgPool,
+    role: &str,
+    scope: Option<&MultiSellerScope>,
+    write: bool,
+) -> Result<Tx, Error> {
+    let mut tx = pool
+        .begin_with(if write {
+            "BEGIN ISOLATION LEVEL READ COMMITTED"
+        } else {
+            "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
+        })
+        .await?;
+    let allowed: bool = sqlx::query_scalar(concat!(
+        "SELECT pg_catalog.current_setting('server_version_num')::integer / 10000 = 19
+                AND rolname::text = $5 AND NOT rolsuper AND NOT rolbypassrls
+                AND NOT pg_catalog.has_schema_privilege(pg_catalog.current_schema(), 'CREATE'),
+                pg_catalog.set_config('app.tenant_id', coalesce($1,''), true),
+                pg_catalog.set_config('app.installation_ref', coalesce($2,''), true),
+                pg_catalog.set_config('app.environment', coalesce($3,''), true),
+                pg_catalog.set_config('app.seller_ref', coalesce($4,''), true),
+                pg_catalog.set_config('search_path', 'pg_catalog,' ||
+                    pg_catalog.quote_ident(pg_catalog.current_schema()) || ',pg_temp', true), ",
+        include_str!("transaction_limits.sql"),
+        " FROM pg_catalog.pg_roles WHERE rolname = current_user"
+    ))
+    .bind(scope.map(|s| &s.tenant_id))
+    .bind(scope.map(|s| &s.installation_ref))
+    .bind(scope.map(|s| &s.environment))
+    .bind(scope.map(|s| &s.seller_ref))
+    .bind(role)
+    .fetch_one(&mut *tx)
     .await?;
-    Ok(())
+    if !allowed {
+        return Err(Error::Unavailable);
+    }
+    Ok(tx)
 }
 
 fn active(row: Option<(String, i64)>, epoch: i64) -> Result<(), Error> {
@@ -144,6 +169,7 @@ impl Registry {
         nonce: &str,
         ts: i64,
     ) -> Result<ReservedRequest<'_>, Error> {
+        let mut tx = begin_runtime(&self.0, "billium_relay", None, true).await?;
         let inserted = sqlx::query(
             "INSERT INTO billium_request_nonces(kid, nonce, expires_at)
              VALUES ($1,$2, TIMESTAMPTZ 'epoch' + ($3::bigint + 61) * interval '1 second')
@@ -152,11 +178,12 @@ impl Registry {
         .bind(kid)
         .bind(nonce)
         .bind(ts)
-        .execute(&self.0)
+        .execute(&mut *tx)
         .await?;
         if inserted.rows_affected() != 1 {
             return Err(Error::Replay);
         }
+        tx.commit().await?;
         Ok(ReservedRequest {
             registry: self,
             kid: kid.to_owned(),
@@ -173,8 +200,7 @@ impl ReservedRequest<'_> {
         authority_epoch: i64,
         flags: CapabilityFlags,
     ) -> Result<AdoptedSession, Error> {
-        let mut tx = self.registry.0.begin().await?;
-        set_scope(&mut tx, &scope).await?;
+        let mut tx = begin_runtime(&self.registry.0, "billium_relay", Some(&scope), false).await?;
         let (status, epoch, modules, units): (String,i64,Vec<String>,Vec<String>) = sqlx::query_as(
             "SELECT status, authority_epoch, ARRAY(SELECT jsonb_array_elements_text(enabled_modules)),
                     ARRAY(SELECT jsonb_array_elements_text(supported_units))
@@ -202,8 +228,7 @@ impl ReservedRequest<'_> {
         action: Administration,
         body_sha256: &str,
     ) -> Result<(i64, i64), Error> {
-        let mut tx = self.registry.0.begin().await?;
-        set_scope(&mut tx, s).await?;
+        let mut tx = begin_runtime(&self.registry.0, "billium_relay", Some(s), true).await?;
         let operation = match &action {
             Administration::Register { .. } => "registerSeller",
             Administration::Suspend => "suspendSeller",
@@ -283,7 +308,6 @@ async fn apply_scoped_rls_prologue(
     is_write: bool,
 ) -> Result<(), Error> {
     let s = session.scope();
-    set_scope(tx, s).await?;
     let query = if is_write {
         "SELECT status, authority_epoch FROM billium_seller_registry
          WHERE tenant_id=$1 AND installation_ref=$2 AND environment=$3 AND seller_ref=$4 FOR SHARE"
@@ -313,11 +337,7 @@ impl Store {
         session: &'a AdoptedSession,
         is_write: bool,
     ) -> Result<ScopedTx<'a>, Error> {
-        let mut tx = if is_write {
-            self.0.begin().await?
-        } else {
-            self.0.begin_with("BEGIN READ ONLY").await?
-        };
+        let mut tx = begin_runtime(&self.0, "billium_app", Some(session.scope()), is_write).await?;
         apply_scoped_rls_prologue(&mut tx, session, is_write).await?;
         Ok(ScopedTx { tx, session })
     }

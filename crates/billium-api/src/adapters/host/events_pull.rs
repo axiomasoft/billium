@@ -1,4 +1,4 @@
-use super::{ProblemCode, Value, decode, json};
+use super::{DynamicResult, ProblemCode, ScopedTx, Value, decode, json, stream_key};
 use billium_store_pg::MultiSellerScope;
 use serde::Deserialize;
 
@@ -88,15 +88,63 @@ pub(in crate::adapters) fn event(
     Some(row)
 }
 
-pub(in crate::adapters) fn pull(
+fn stored(raw: &str) -> Result<Value, ProblemCode> {
+    serde_json::from_str(raw).map_err(|_| ProblemCode::LookupUnavailable)
+}
+
+pub(super) async fn watermark(
+    tx: &mut ScopedTx<'_>,
     scope: &MultiSellerScope,
-    rows: Vec<Value>,
+    cause: &str,
+) -> DynamicResult<i64> {
+    let Some(raw) = tx.event_rows(cause, 0, 1, true).await?.pop() else {
+        return Ok(0);
+    };
+    let tail = stored(&raw)?;
+    check_scope(scope, &tail)?;
+    let seq: billium_core::DecimalId =
+        decode(tail["journal_seq"].clone()).map_err(|_| ProblemCode::LookupUnavailable)?;
+    Ok(seq.get())
+}
+
+pub(in crate::adapters) async fn read(
+    tx: &mut ScopedTx<'_>,
+    scope: &MultiSellerScope,
     (after, limit): (i64, usize),
+) -> DynamicResult<Value> {
+    let cause = stream_key(scope, "events")?;
+    let head = watermark(tx, scope, &cause).await?;
+    let count = (head - after).clamp(
+        0,
+        i64::try_from(limit).map_err(|_| ProblemCode::ValidationInvalid)?,
+    );
+    let mut events = Vec::new();
+    if count > 0 {
+        let trailing = head - after - count;
+        for raw in tx
+            .event_rows(&cause, after.min(trailing), count, trailing < after)
+            .await?
+        {
+            events.push(stored(&raw)?);
+        }
+    }
+    Ok(pull(scope, events, (after, limit), head)?)
+}
+
+fn pull(
+    scope: &MultiSellerScope,
+    events: Vec<Value>,
+    (after, limit): (i64, usize),
+    head: i64,
 ) -> Result<Value, ProblemCode> {
-    let offset = usize::try_from(after).map_err(|_| ProblemCode::ValidationInvalid)?;
-    let watermark = rows.len().to_string();
-    let events: Vec<_> = rows.into_iter().skip(offset).take(limit).collect();
-    let result = json!({"events":events,"journal_seq":watermark});
+    if events.len()
+        != usize::try_from((head - after).max(0))
+            .unwrap_or(usize::MAX)
+            .min(limit)
+    {
+        return Err(ProblemCode::LookupUnavailable);
+    }
+    let result = json!({"events":events,"journal_seq":head.to_string()});
     validate(scope, after, limit, &result)?;
     Ok(result)
 }
@@ -128,13 +176,14 @@ mod tests {
             item["journal_seq"] = (rows.len() + 1).to_string().into();
             rows.push(item);
         }
-        let page = pull(&scope, rows.clone(), (1, 2))?;
+        let page = pull(&scope, rows[1..3].to_vec(), (1, 2), 5)?;
         assert_eq!(page["journal_seq"], "5");
         assert_eq!(page["events"][0]["type"], "credit_note.issued");
         assert_eq!(page["events"][1]["type"], "payment.outcome");
         assert_eq!(page["events"][1]["journal_seq"], "3");
+        assert!(pull(&scope, Vec::new(), (1, 2), 5).is_err());
         rows.remove(2);
-        assert!(pull(&scope, rows, (1, 2)).is_err());
+        assert!(pull(&scope, rows[1..3].to_vec(), (1, 2), 5).is_err());
         assert!(event(&scope, "receiveObservation", &json!({"corroborated":true})).is_none());
         Ok(())
     }

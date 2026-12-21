@@ -17,6 +17,17 @@ The `remote` build also accepts `"profile": "remote-billium"`. It mounts only th
 - Set `otlp_metrics` in the remote profile to `{"endpoint":"http://127.0.0.1:4318/v1/metrics"}` to export OTLP/HTTP JSON to a local collector. For HTTPS, supply `ca_pem`. The collector can attach deployment resource attributes before forwarding.
 - Apply the existing checksummed migrations with a separate owner connection to PostgreSQL 19. Run HTTP and workers with `billium_app`. Readiness checks role and schema permissions, the adopted financial session, and the accepting state of selected modules. Monitoring queries run through the same scoped RLS transactions as application queries.
 
+## PostgreSQL contention and deployment
+
+The scoped transaction prologue caps lock waits at 2 seconds and keeps tighter settings. It sets a 30 second statement timeout when the connection has none. Explicit nonzero statement timeouts still apply. Watch lock timeouts, pool checkout failures and long transactions separately. A timed-out receipt claim returns an in-flight response. For a transient failure or a lost response, retry with the same command key and identical input under the API retry policy. External effects still require a stable idempotency key at the recipient.
+
+The dynamic installation profile uses the separate Envelope V2 schema and its own seller registry. Both `billium_app` and `billium_relay` must run on PG 19 without superuser, RLS bypass or CREATE on that schema. Verify the configured search path on both pools. Never mix the dynamic and platform receipt tables in one schema.
+
+For existing dynamic schemas, provision the two additive indexes from [the dynamic schema script](../../crates/billium-store-pg/migrations/20261214_multiseller_rls_host_tasks.sql) as the schema owner. On a busy installation use separate `CREATE INDEX CONCURRENTLY` statements outside a transaction in the target schema. Verify both definitions and `pg_index.indisvalid` before relying on them. New installations create them during bootstrap.
+
+* `ix_billium_event_order` orders each seller's event receipts for last-event and bounded page reads.
+* `ix_billium_host_tasks_pending` excludes completed tasks from the worker queue index.
+
 ## Probes and shutdown
 
 Use `GET /health/live` for liveness and `GET /health/ready` for traffic admission. The latter returns 200 or 503 and the `X-Billium-Readiness` diagnostic. Keep traffic outside the load balancer while the remote profile is in recovery. The existing `/billium/live` and `/billium/ready` routes keep their signature requirements and empty success bodies.

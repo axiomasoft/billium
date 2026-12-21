@@ -53,6 +53,42 @@ impl ScopedTx<'_> {
         )
     }
 
+    /// Fetch only the requested event payloads, skipping receipt keys from
+    /// the nearer end. The public event cursor is dense, unlike journal_seq.
+    pub async fn event_rows(
+        &mut self,
+        cause: &str,
+        offset: i64,
+        count: i64,
+        from_end: bool,
+    ) -> Result<Vec<String>, Error> {
+        if offset < 0 || !(1..=1000).contains(&count) {
+            return Err(Error::Invalid);
+        }
+        // Keep the index order explicit even when PostgreSQL selects a generic plan.
+        Ok(sqlx::query_scalar(
+            "WITH page AS MATERIALIZED (
+                (SELECT journal_seq, command_key, hash_profile FROM billium_opaque_receipt_lookup
+                 WHERE causation_ref=$1 AND command_class='events' AND NOT $4
+                 ORDER BY journal_seq LIMIT $3 OFFSET $2)
+                UNION ALL
+                (SELECT journal_seq, command_key, hash_profile FROM billium_opaque_receipt_lookup
+                 WHERE causation_ref=$1 AND command_class='events' AND $4
+                 ORDER BY journal_seq DESC LIMIT $3 OFFSET $2)
+             )
+             SELECT CASE WHEN p.hash_profile='2027-01' THEN j.result_json::text END
+             FROM page p LEFT JOIN billium_command_journal j
+               ON j.command_key=p.command_key AND j.journal_seq=p.journal_seq
+             ORDER BY p.journal_seq",
+        )
+        .bind(cause)
+        .bind(offset)
+        .bind(count)
+        .bind(from_end)
+        .fetch_all(&mut *self.tx)
+        .await?)
+    }
+
     /// Serialize replay checks before consuming a sequence number or producing effects.
     pub async fn start_command(
         &mut self,

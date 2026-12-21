@@ -1,6 +1,8 @@
 //! Compare historical snapshots on PG19 before rehearsing the dynamic HTTP writer.
 #[path = "pg19_multiseller_rls_catalog_gate.rs"]
 mod live;
+#[path = "../../billium-store-pg/tests/support/lock_wait.rs"]
+mod lock_wait;
 mod shadow_oracle;
 
 use billium_import::edufy_39cf0ef4::SCHEMA_HASH;
@@ -136,6 +138,38 @@ echo json_encode($receipt,JSON_THROW_ON_ERROR);
     Ok(serde_json::from_slice(&output.stdout)?)
 }
 
+async fn expired_heartbeat(host: &mut Host, task: &Value) -> Result {
+    use sqlx::{Connection, PgConnection};
+    let task_id = task["task_id"].as_str().ok_or("task id")?;
+    let heartbeat = command(
+        "expired-heartbeat",
+        "heartbeatHostTask",
+        json!({"task_id":task_id,"lease_token":task["lease_token"]}),
+    );
+    let db = billium_testkit::TestPg19::shared()?.admin_url();
+    let mut observer = PgConnection::connect(&db).await?;
+    let mut owner = PgConnection::connect(&db).await?;
+    sqlx::query("UPDATE billium_host_tasks SET lease_expires_at=clock_timestamp()+interval '500 milliseconds'
+                 WHERE task_id=$1 AND state='leased'")
+        .bind(task_id).execute(&mut host.owner).await?;
+    let mut blocker = owner.begin().await?;
+    sqlx::query("SELECT FROM rehearsal.billium_host_tasks WHERE task_id=$1 FOR UPDATE")
+        .bind(task_id)
+        .fetch_one(&mut *blocker)
+        .await?;
+    let release = async {
+        lock_wait::blocked_writer(&mut observer).await?;
+        sqlx::query("SELECT pg_sleep_until(lease_expires_at) FROM rehearsal.billium_host_tasks WHERE task_id=$1")
+            .bind(task_id).execute(&mut *blocker).await?;
+        blocker.commit().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (reply, released) = tokio::join!(host.post(EXEC, heartbeat, 409), release);
+    released?;
+    assert_eq!(reply?["code"], "command_conflict");
+    Ok(())
+}
+
 async fn payments(host: &mut Host) -> Result {
     use billium_core::{Money, MoneyAllocation, ProblemCode};
     use billium_execution::reserve_capacity;
@@ -155,8 +189,7 @@ async fn payments(host: &mut Host) -> Result {
         };
         let (task, worker_receipt) = if action == "capture" {
             let lost = worker(host, "crash", "crash")?;
-            sqlx::query("UPDATE billium_host_tasks SET lease_expires_at=now()-interval '1 second' WHERE state='leased'")
-                .execute(&mut host.owner).await?;
+            expired_heartbeat(host, &lost).await?;
             // Reacquire lease without completing yet so stale-token rejection hits lease CAS directly.
             let retry = worker(host, "restart", "lease-only")?;
             assert_eq!(lost["task_id"], retry["task_id"]);
@@ -197,6 +230,12 @@ async fn payments(host: &mut Host) -> Result {
     let list = events["events"].as_array().ok_or("events")?;
     // 1 legacy allocation.applied + 1 invoice.issued + 2 payment.outcome (corroboration adds 0).
     assert_eq!(list.len(), 4);
+    for (after, limit, end) in [(0, 1, 1), (1, 2, 3), (2, 5, 4), (3, 1, 4), (4, 1, 4)] {
+        let query = json!({"query":"pullDomainEvents","after_seq":after.to_string(),"limit":limit});
+        let page = host.post("events/pull", query, 200).await?;
+        assert_eq!(page["journal_seq"], "4");
+        assert_eq!(page["events"], json!(&list[after..end]));
+    }
     assert_eq!(list[0]["type"], "allocation.applied");
     assert_eq!(
         list[0]["payload"]["references"]["profile"],

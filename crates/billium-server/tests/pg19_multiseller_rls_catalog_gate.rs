@@ -342,11 +342,28 @@ async fn forced_catalog_and_runtime_scope() -> Result {
     assert_eq!(splice["code"], "seller_scope_mismatch");
     authority_cutover(&mut host).await?;
     let stale = host.admit().await?;
-    host.post(BUMP, json!({}), 200).await?;
+    let owner_options: PgConnectOptions = TestPg19::shared()?.admin_url().parse()?;
+    let owner = PgPool::connect_with(owner_options.options([("search_path", "billium")])).await?;
     assert!(matches!(
-        Store::new(host.app.clone())
-            .begin_scoped(&stale, true)
+        Store::new(owner.clone()).begin_scoped(&stale, false).await,
+        Err(billium_store_pg::multiseller::Error::Unavailable)
+    ));
+    assert!(matches!(
+        Registry::new(owner)
+            .reserve_nonce("host", "wrong-role", 1)
             .await,
+        Err(billium_store_pg::multiseller::Error::Unavailable)
+    ));
+    // A concurrent epoch change must not advance the watermark of a read
+    // that was admitted against the old registry and journal snapshot.
+    let store = Store::new(host.app.clone());
+    let mut snapshot = store.begin_scoped(&stale, false).await.unwrap();
+    let before = snapshot.current_seq().await.unwrap();
+    host.post(BUMP, json!({}), 200).await?;
+    assert_eq!(snapshot.current_seq().await.unwrap(), before);
+    snapshot.commit().await.unwrap();
+    assert!(matches!(
+        store.begin_scoped(&stale, true).await,
         Err(billium_store_pg::multiseller::Error::Stale)
     ));
     Ok(())
