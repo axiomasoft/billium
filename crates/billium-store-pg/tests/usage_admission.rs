@@ -18,11 +18,10 @@ use billium_ports::{CommandBus, SemanticQuery};
 use billium_store_pg::{PgUsage, TenantScope, UsageContext};
 use billium_testkit::TestPg19;
 use billium_usage::{
-    AdmissionEvidence, AggregateWindow, AggregationPolicy, AttributionSnapshot, CompletenessStatus,
-    FactDocument, FreezeAggregate, FreezeAggregateInput, Interval, LatePolicy, LegacyInputs,
-    MetricModel, ReadAggregate, ReadCompleteness, ReadUsageFact, RecordUsageSource, ReducerVersion,
-    SourceCompleteness, SourceFact, SourceFinalityContract, SourceRecord, SubmitUsage,
-    UsageAttribution, UsageRounding, UsageValue, digest,
+    AggregateWindow, AggregationPolicy, CompletenessStatus, FactDocument, FreezeAggregate,
+    FreezeAggregateInput, Interval, LatePolicy, ReadAggregate, ReadCompleteness, ReadUsageFact,
+    RecordUsageSource, ReducerVersion, SourceCompleteness, SourceFinalityContract, SourceRecord,
+    UsageRounding, UsageValue, digest,
 };
 use serde::Deserialize;
 use std::{
@@ -32,20 +31,10 @@ use std::{
 };
 
 const LEGACY: &[u8] = include_bytes!("fixtures/usage.fact.v1.json");
-const ENRICHED: &[u8] = include_bytes!("fixtures/usage.fact.v2.json");
-const NOW: &str = "2026-10-17T10:00:05Z";
 
 #[path = "support/admission_evidence.rs"]
 mod admission_evidence;
-use admission_evidence::HostEvidence;
-
-fn submission(number: u64, original: &[u8]) -> Result<SubmitUsage, Box<dyn Error>> {
-    Ok(SubmitUsage {
-        id: PrefixedUlid::from_parts("cmd", 0, 0, number)?,
-        received_at: NOW.parse()?,
-        original: original.to_vec(),
-    })
-}
+use admission_evidence::{ENRICHED, HostEvidence, NOW, submission};
 
 #[derive(Deserialize)]
 struct Verdict {
@@ -58,15 +47,7 @@ async fn usage_admission_preserves_original_replays_and_conflicts() -> Result<()
     let (_, store) = fixture.connect().await?;
     let scope = TenantScope::new(support::TENANT, "usage-installation", "seller-1", "test")?;
     check_range_bounds(&store, &scope).await?;
-    let mut setup = store.begin_write(&scope).await?;
-    sqlx::query(
-        "INSERT INTO billium_module_state (id,tenant_id,installation_ref,module_id,state,config_revision,schema_version,generation)
-         VALUES ('mod_01J00000000000000000000000',current_setting('billium.tenant_id'),current_setting('billium.installation_ref'),'platform','accepting',1,1,1),
-                ('mod_01J00000000000000000000001',current_setting('billium.tenant_id'),current_setting('billium.installation_ref'),'usage','accepting',1,1,1),
-                ('mod_01J00000000000000000000002',current_setting('billium.tenant_id'),current_setting('billium.installation_ref'),'rating','accepting',1,2,1)",
-    )
-    .execute(setup.conn()).await?;
-    setup.commit().await?;
+    admission_evidence::install_modules(&store, &scope).await?;
 
     let start = Instant::now();
     let host = HostEvidence {
