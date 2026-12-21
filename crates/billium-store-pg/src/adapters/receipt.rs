@@ -27,14 +27,7 @@ pub(super) async fn claim(
     key: &str,
     command: &FinancialCommand,
 ) -> Result<Option<CommandReceipt>, ProblemCode> {
-    let previous: String = sqlx::query_scalar("SELECT current_setting('lock_timeout')")
-        .fetch_one(tx.conn())
-        .await
-        .map_err(unavailable)?;
-    sqlx::query("SET LOCAL lock_timeout = '2s'")
-        .execute(tx.conn())
-        .await
-        .map_err(unavailable)?;
+    // TenantTx bounds the index wait as well as subsequent domain locks.
     let inserted = sqlx::query("INSERT INTO billium_idempotency_receipt (id, command_kind, command_key, digest)
         VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id, seller_ref, environment, command_kind, command_key)
         DO NOTHING")
@@ -44,11 +37,6 @@ pub(super) async fn claim(
                 ProblemCode::IdempotencyInFlight
             } else { unavailable(e) }
         })?;
-    sqlx::query("SELECT set_config('lock_timeout', $1, true)")
-        .bind(previous)
-        .execute(tx.conn())
-        .await
-        .map_err(unavailable)?;
     if inserted.rows_affected() == 1 {
         return Ok(None);
     }
@@ -171,14 +159,6 @@ impl CommandBus<BackfillReceiptLookup> for PgStore {
                 return Err(ProblemCode::ValidationInvalid.into());
             }
             let mut tx = self.begin_write(ctx).await.map_err(problem)?;
-            sqlx::query("SET LOCAL lock_timeout = '2s'")
-                .execute(tx.conn())
-                .await
-                .map_err(unavailable)?;
-            sqlx::query("SET LOCAL statement_timeout = '30s'")
-                .execute(tx.conn())
-                .await
-                .map_err(unavailable)?;
             let next: Option<String> = sqlx::query_scalar("WITH batch AS MATERIALIZED (
                     SELECT id FROM billium_idempotency_receipt WHERE id > $1 AND id <= $2 ORDER BY id LIMIT 1000
                 ), indexed AS (

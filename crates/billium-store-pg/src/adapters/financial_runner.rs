@@ -135,6 +135,16 @@ pub(super) async fn admit(
     }
 
     admit_modules(tx, modules, class).await?;
+    // The session and module locks can both queue. A timestamp evaluated in
+    // the locking SELECT does not cover that wait.
+    let valid: bool = sqlx::query_scalar("SELECT clock_timestamp() < $1::text::timestamptz")
+        .bind(token.expires_at.to_string())
+        .fetch_one(tx.conn())
+        .await
+        .map_err(unavailable)?;
+    if !valid {
+        return Err(ProblemCode::InstallationQuarantined);
+    }
     Ok(epoch)
 }
 

@@ -160,6 +160,45 @@ fn context(scope: TenantScope) -> Result<FinancialContext, Box<dyn Error>> {
     })
 }
 
+async fn expires_while_waiting(
+    pg: &TestPg19,
+    runner: &PgFinancialRunner<Effect>,
+    mut ctx: FinancialContext,
+) -> Result<(), Box<dyn Error>> {
+    let mut observer = PgConnection::connect(&pg.admin_url()).await?;
+    let mut owner = PgConnection::connect(&pg.admin_url()).await?;
+    let mut blocker = owner.begin().await?;
+    sqlx::query(
+        "SELECT FROM billing_test.billium_module_state WHERE module_id='ledger' FOR UPDATE",
+    )
+    .execute(&mut *blocker)
+    .await?;
+    let deadline: String = sqlx::query_scalar(
+        "SELECT to_char((clock_timestamp() + interval '500 milliseconds') AT TIME ZONE 'UTC',
+                         'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')",
+    )
+    .fetch_one(&mut observer)
+    .await?;
+    ctx.session.as_mut().ok_or("missing session")?.expires_at = deadline.parse()?;
+    let release = async {
+        lock_wait::blocked_writer(&mut observer).await?;
+        sqlx::query("SELECT pg_sleep_until($1::text::timestamptz)")
+            .bind(deadline)
+            .execute(&mut observer)
+            .await?;
+        blocker.rollback().await?;
+        Ok::<_, Box<dyn Error>>(())
+    };
+    let input = command(99, br#"{"action":99}"#)?;
+    let (result, released) = tokio::join!(runner.dispatch(&ctx, "expired-at-lock", input), release);
+    released?;
+    assert_eq!(
+        result.err(),
+        Some(ProblemCode::InstallationQuarantined.into())
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn financial_command_survives_runner_restart() -> Result<(), Box<dyn Error>> {
     if let Some(url) = receipt_process::child_url() {
@@ -173,6 +212,7 @@ async fn financial_command_survives_runner_restart() -> Result<(), Box<dyn Error
     install_active_session(pg, &store, &scope).await?;
     let mut ctx = context(scope)?;
     let runner = PgFinancialRunner::new(store.clone(), Effect::Accept);
+    expires_while_waiting(pg, &runner, ctx.clone()).await?;
     let crash_start = Instant::now();
     receipt_process::verify(pg, &store).await?;
     let (_, other_store) = fixture.connect().await?;

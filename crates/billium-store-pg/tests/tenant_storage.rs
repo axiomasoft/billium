@@ -62,6 +62,12 @@ async fn seller_reads_only_its_command_lease_in_configured_schema() -> Result<()
         .await?;
     let (_, second) = fixture.connect().await?;
     let mut independent = second.begin_write(&seller_b).await?;
+    let limits: (String, String) = sqlx::query_as(
+        "SELECT current_setting('lock_timeout'), current_setting('statement_timeout')",
+    )
+    .fetch_one(independent.conn())
+    .await?;
+    assert_eq!(limits, ("2s".into(), "30s".into()));
     let updated = tokio::time::timeout(
         Duration::from_secs(2),
         sqlx::query("UPDATE billium_feed_command_lease SET owner_ref='seller-b-writer'")
@@ -70,7 +76,36 @@ async fn seller_reads_only_its_command_lease_in_configured_schema() -> Result<()
     .await??;
     assert_eq!(updated.rows_affected(), 1);
     independent.commit().await?;
+    // Exercise bounded contention on the same row, then reuse the same
+    // connection with its tighter operator settings intact.
+    let (patient, contender) = fixture.connect().await?;
+    sqlx::raw_sql("SET lock_timeout='50ms'; SET statement_timeout='5s'")
+        .execute(&patient)
+        .await?;
+    let mut waiting = contender.begin_write(&seller_a).await?;
+    let error = sqlx::query("UPDATE billium_feed_command_lease SET lease_epoch=101")
+        .execute(waiting.conn())
+        .await
+        .expect_err("the earlier writer still owns the row");
+    assert_eq!(
+        error.as_database_error().and_then(|e| e.code()).as_deref(),
+        Some("55P03")
+    );
+    waiting.rollback().await?;
+    let restored: (String, String) = sqlx::query_as(
+        "SELECT current_setting('lock_timeout'), current_setting('statement_timeout')",
+    )
+    .fetch_one(&patient)
+    .await?;
+    assert_eq!(restored, ("50ms".into(), "5s".into()));
     tx.rollback().await?;
+    assert_eq!(
+        contender
+            .execute(&seller_a, CommandLeaseEpoch(key_a.clone()))
+            .await
+            .unwrap(),
+        Some(3)
+    );
     let unscoped = || {
         sqlx::query_as::<_, (i32, i64)>(
             "SELECT pg_backend_pid(), count(*) FROM billing_test.billium_feed_command_lease",
