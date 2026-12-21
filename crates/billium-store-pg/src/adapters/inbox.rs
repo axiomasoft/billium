@@ -103,21 +103,26 @@ impl<H: CustodyHandler<TenantTx>> CommandBus<InboxCommand> for PgInbox<H> {
                 _ => None,
             };
             let partition: PgRow =
-                sqlx::query("SELECT id, accounted_sequence FROM billium_feed_partition FOR UPDATE")
+                sqlx::query("SELECT id, accounted_sequence, custody_sequence FROM billium_feed_partition FOR UPDATE")
                     .fetch_optional(tx.conn())
                     .await
                     .map_err(unavailable)?
                     .ok_or(ProblemCode::ReferenceUnknown)?;
             let partition_id: &str = partition.try_get("id").map_err(unavailable)?;
-            let accounted: i64 = partition
-                .try_get("accounted_sequence")
-                .map_err(unavailable)?;
+            let next_accounted = partition
+                .try_get::<i64, _>("accounted_sequence")
+                .map_err(unavailable)?
+                .checked_add(1);
             let (row, advance, application_id) = match (command, observation) {
                 (InboxCommand::Receive { bytes, application_id, .. }, Some(input)) => {
                     let (row, disposition) = receive(&mut tx, &id, partition_id, grant, &input, &bytes, self.proof_digest.as_deref()).await?;
-                    if disposition != CustodyDisposition::Received || application_id.is_none()
-                        || input.source_sequence != accounted + 1
-                        || row.try_get::<&str, _>("status").map_err(unavailable)? != "parked_gap"
+                    let fresh = disposition == CustodyDisposition::Received
+                        && row.try_get::<&str, _>("status").map_err(unavailable)? == "parked_gap";
+                    let custody: i64 = partition.try_get("custody_sequence").map_err(unavailable)?;
+                    if fresh && custody.checked_add(1) == Some(input.source_sequence) {
+                        advance_custody(&mut tx, partition_id, input.source_sequence).await?;
+                    }
+                    if !fresh || application_id.is_none() || next_accounted != Some(input.source_sequence)
                     {
                         let result = receipt(&row, disposition)?;
                         tx.commit().await.map_err(problem)?;
@@ -129,7 +134,7 @@ impl<H: CustodyHandler<TenantTx>> CommandBus<InboxCommand> for PgInbox<H> {
                     sqlx::query(
                         "SELECT * FROM billium_inbox_message
                          WHERE id = $1 AND partition_id = $2 AND source_sequence = $3 AND status = 'parked_gap'",
-                    ).bind(id.as_str()).bind(partition_id).bind(accounted + 1)
+                    ).bind(id.as_str()).bind(partition_id).bind(next_accounted)
                         .fetch_optional(tx.conn()).await.map_err(unavailable)?,
                     true,
                     Some(application_id),
@@ -274,16 +279,6 @@ async fn receive(
         .bind(&input.event_id).bind(input.source_sequence).bind(&input.operation_ref).bind(input.operation_revision)
         .bind(&input.content_digest).bind(bytes).bind(proof_digest).fetch_optional(tx.conn()).await.map_err(unavailable)?;
     if let Some(row) = inserted {
-        sqlx::query(
-            "WITH RECURSIVE contiguous(seq) AS (
-                SELECT custody_sequence FROM billium_feed_partition WHERE id = $1
-                UNION ALL
-                SELECT m.source_sequence FROM contiguous c JOIN billium_inbox_message m
-                  ON m.partition_id = $1 AND m.source_sequence = c.seq + 1
-                 AND (m.status <> 'quarantined' OR m.attempts > 0)
-             )
-             UPDATE billium_feed_partition SET custody_sequence = (SELECT max(seq) FROM contiguous) WHERE id = $1",
-        ).bind(partition).execute(tx.conn()).await.map_err(unavailable)?;
         return Ok((row, CustodyDisposition::Received));
     }
     let prior = sqlx::query("SELECT * FROM billium_inbox_message WHERE external_event_id = $1")
@@ -305,6 +300,28 @@ async fn receive(
     ).bind(prior.try_get::<&str, _>("id").map_err(unavailable)?).bind(&input.content_digest)
         .bind(bytes).execute(tx.conn()).await.map_err(unavailable)?;
     Ok((prior, CustodyDisposition::Conflict))
+}
+
+// Only a new message filling the first gap can extend custody. The partition
+// lock covers the entire walk. Project the successor into the recursive row
+// so the index join compares plain columns under FORCE RLS.
+async fn advance_custody(
+    tx: &mut TenantTx,
+    partition: &str,
+    first: i64,
+) -> Result<(), ProblemCode> {
+    sqlx::query(
+        "WITH RECURSIVE contiguous(seq, successor) AS (
+            SELECT $2::bigint, nullif($2::bigint, 9223372036854775807) + 1
+            UNION ALL
+            SELECT m.source_sequence, nullif(m.source_sequence, 9223372036854775807) + 1
+            FROM contiguous c JOIN billium_inbox_message m
+              ON m.partition_id = $1 AND m.source_sequence = c.successor
+             AND (m.status <> 'quarantined' OR m.attempts > 0)
+         )
+         UPDATE billium_feed_partition SET custody_sequence = (SELECT max(seq) FROM contiguous) WHERE id = $1",
+    ).bind(partition).bind(first).execute(tx.conn()).await.map_err(unavailable)?;
+    Ok(())
 }
 
 impl<H: Send + Sync> SemanticQuery<InboxQuery> for PgInbox<H> {

@@ -368,8 +368,27 @@ async fn scoped_bootstrap_hands_off_to_the_complete_filtered_tail() -> Result<()
         .dispatch(&scope, "will-expire", bootstrap(10)?)
         .await
         .unwrap();
+    // Make the lease expire while acknowledgement is blocked on its row.
+    // The old snapshot still sees a valid lease until this transaction commits.
+    let mut blocker = PgConnection::connect(&pg.admin_url()).await?;
+    let mut expiry = blocker.begin().await?;
     sqlx::query("UPDATE billing_test.billium_feed_bootstrap_lease SET expires_at=now()-interval '1 second' WHERE id=$1")
-        .bind(expired.lease_ref.as_str()).execute(&mut admin).await?;
+        .bind(expired.lease_ref.as_str()).execute(&mut *expiry).await?;
+    let ack = feed.dispatch(
+        &scope,
+        "late-ack",
+        AcknowledgeBootstrap {
+            reference: selection.reference.clone(),
+            lease_ref: expired.lease_ref.clone(),
+            snapshot_digest: expired.snapshot_digest.clone(),
+        },
+    );
+    let release = async {
+        lock_wait::blocked_writer(&mut admin).await.unwrap();
+        expiry.commit().await.unwrap();
+    };
+    let (result, ()) = tokio::join!(ack, release);
+    assert_eq!(result.unwrap_err(), ProblemCode::RecoveryRequired.into());
     assert_eq!(
         feed.execute(&scope, read(expired.cursor.token))
             .await

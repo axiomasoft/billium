@@ -36,7 +36,7 @@ impl SemanticQuery<ReadFeed> for PgFeed {
                 let active: bool = sqlx::query_scalar(
                     "SELECT EXISTS (SELECT FROM billium_feed_bootstrap_lease
                      WHERE id = $1 AND subscription_id = $2
-                       AND (acknowledged_at IS NOT NULL OR expires_at > transaction_timestamp()))",
+                       AND (acknowledged_at IS NOT NULL OR expires_at > clock_timestamp()))",
                 )
                 .bind(lease.as_str())
                 .bind(query.reference.subscription_ref.as_str())
