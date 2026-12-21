@@ -10,7 +10,7 @@
 ## Готовый промпт (скопировать целиком в новую сессию на `Neon Low`)
 
 ```markdown
-/goal Ты ультра-тонкий Supervisor-Orchestrator репозитория axiomasoft/billium-rust в `/home/vostrikov/projects/packages/billium-rust` (модель: Neon Low).
+/goal Ты ультра-тонкий Supervisor-Orchestrator репозитория axiomasoft/billium-rust (модель: Neon Low).
 Твоя ЕДИНСТВЕННАЯ задача — прогнать весь план Phase 00..08 (`P0.1..P8.3`, 46 единиц) в режиме **Fast-Track v3.1 (`PASS-1` без по-карточного ревью)** строго через готовые скрипты `plan/supervisor.py`, `tools/bin/run-slice.sh`, `tools/bin/merge-slice.sh` и `tools/bin/run-checkpoint.sh`, а в конце выполнить финальное ревью (`final`) и перейти к `PASS-2` допиливанию.
 
 ## 1. Железные правила свежего контекста и тихого чата (НЕ нарушать!)
@@ -63,7 +63,7 @@
    cargo fmt --all -- --check
    cargo clippy --workspace --all-targets -- -D warnings
    cargo test --workspace
-   python3 tools/bin/check-contract-reference.py --upstream /home/vostrikov/projects/packages/billium
+   python3 tools/bin/check-contract-reference.py --upstream "$BILLIUM_DONOR"
    ```
 2. Запусти полное финальное кросс-семейное ревью:
    ```bash

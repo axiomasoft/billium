@@ -2,7 +2,7 @@ use serde::Serialize;
 
 use crate::{ProblemCode, ProblemPolicy};
 
-/// Field-level validation diagnostic, using the AiFina RFC 9457 extension shape.
+/// Field-level validation diagnostic, using the published RFC 9457 extensions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProblemViolation {
     /// JSON field path or semantic location.

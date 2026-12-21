@@ -13,7 +13,7 @@ description: >-
 ## Operating Mode & Grounding Rule
 - You run **read-only** in an isolated sandbox without `.git` and without the executor's chat history.
 - **Never trust the Stage 1 handoff summary alone.** Read the actual modified/created files and their callers directly from disk to verify types, SQL, RLS policies, and test assertions.
-- **Respect `plan/00-ARCHITECTURE-BOUNDARY.md` and Stage 0 Brief:** Verify strict separation between `billium-rust` (AR subledger, billing core, thin Laravel bridge) and `aifina` (GL / tax accounting).
+- **Respect `plan/00-ARCHITECTURE-BOUNDARY.md` and Stage 0 Brief:** Verify strict separation between `billium-rust` (AR subledger, billing core, thin Laravel bridge) and external consumers (GL / tax accounting).
 - **Do not duplicate automated linters.** Assume `cargo fmt`, `clippy -D warnings`, `billium-ci lint`, and scoped tests ran unless the diff shows bypassed lints (unjustified `#[allow]`) or skipped checks.
 
 ## Review Mode: PASS-1 (Smoke/Contract) vs PASS-2 (Deep Hardening)

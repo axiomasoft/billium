@@ -1,4 +1,4 @@
-//! Zero-skip check over a captured `cargo test` log, ported from AiFina's `aifina-ci zero-skip`.
+//! Zero-skip check over a captured `cargo test` log.
 //!
 //! A shard passes only when it ran at least one test, ignored none and every integration
 //! test target ran at least one test. The last rule catches a `tests/*.rs` file whose tests

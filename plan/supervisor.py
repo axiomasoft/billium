@@ -27,9 +27,6 @@ REPO = Path(os.environ.get("BILLIUM_REPO_DIR", PLAN.parent)).resolve()
 PHP_BILLIUM = Path(
     os.environ.get("BILLIUM_PHP_UPSTREAM_DIR", REPO.parent / "billium")
 ).resolve()
-AIFINA_REPO = Path(
-    os.environ.get("AIFINA_REPO_DIR", REPO.parent.parent / "aifina")
-).resolve()
 
 PINNED_PHP_COMMIT = "a3910f4407d253e0277cb75ee8fb3abe20a08654"
 
@@ -159,7 +156,7 @@ def cmd_preflight() -> int:
     opt = {t: shutil.which(t) for t in optional_tools}
 
     repos = {}
-    for label, path in (("billium_rust", REPO), ("php_billium", PHP_BILLIUM), ("aifina", AIFINA_REPO)):
+    for label, path in (("billium_rust", REPO), ("php_billium", PHP_BILLIUM)):
         if path.exists():
             try:
                 repos[label] = {
@@ -305,7 +302,7 @@ def cmd_exec_prompt(unit: str, mode: str, base_override: str | None) -> int:
         f"- **Executor Assignment:** `codex/{sl['model']} ({sl['effort']})`",
         f"- **Donor Repos (READ-ONLY, NEVER MODIFY):**",
         f"  - PHP/Dart Billium (`{PINNED_PHP_COMMIT[:7]}`): `{PHP_BILLIUM}`",
-        f"  - AiFina 2.0 Rust Core: `{AIFINA_REPO}` (crates in `{AIFINA_REPO}/crates/aifina-rs/crates/`)",
+        "  - Wire contracts and reference vectors: `contracts/reference/billium/`, `plan/materials/schemas/`",
         f"- **Required Gate Command:** `{sl['gate_cmd']}{' --fast' if mode == 'PASS-1' else ''}` (`--base {base_sha}`)",
         "",
         "## Fast-Track Execution Rules (STRICT)",
@@ -315,12 +312,12 @@ def cmd_exec_prompt(unit: str, mode: str, base_override: str | None) -> int:
             if mode == "PASS-1"
             else "Implement FULL `§6` (`§6-PASS1` + `§6-PASS2`), close `[PASS-2]` entries for this unit in `TECH_DEBT.md`, and run targeted PG 19 / golden vector suites for this scope only (do NOT run full `--workspace` tests; aim for <= 3 cargo runs; full workspace gate runs at the end)."
         ),
-        "2. **Reuse First (Port Don't Reinvent):** Read the exact donor paths listed in `§1` / `§2` from PHP Billium and AiFina directly. Reuse workspace primitives from `plan/specs/09-clean-hexagonal-and-shared-primitives.md` (§2)"
+        "2. **Reuse First (Port Don't Reinvent):** Read the exact donor paths listed in `§1` / `§2` from PHP Billium and the local reference corpus. Reuse workspace primitives from `plan/specs/09-clean-hexagonal-and-shared-primitives.md` (§2)"
         + (" and `architecture/generated/ast-facts.json` (`cargo run -p billium-ctx -- locate|slice`)." if ast_exists else "."),
         "3. **Non-Negotiable L0 Laws (`AGENTS.md` + `plan/00-ARCHITECTURE-BOUNDARY.md`):**",
         "   - ZERO `f32`/`f64`/float in money, rates, usage, or allocation; `i64` minor units + explicit `RoundingMode` + Hamilton allocation.",
         "   - ZERO `todo!()`/`unimplemented!()`/`InMemory` stubs in production constructors/wiring.",
-        "   - ZERO GL account codes (`62.01`, `debitAccount`, `creditAccount`, `rsbuAccount`); ZERO shared DB with AiFina.",
+        "   - ZERO GL account codes (`62.01`, `debitAccount`, `creditAccount`, `rsbuAccount`); ZERO shared DB with consumers.",
         "   - ZERO business logic / money math / direct SQL in `bridges/billium-laravel` (`PHP >=8.4 <8.7`, `Laravel ^13.0`).",
         "   - `#![forbid(unsafe_code)]` in domain crates; 0 `axum`/`sqlx`/`tokio` in `billium-ports`; `jiff 0.2` (`UTC Z`, 0 `chrono`); `serde_json_canonicalizer =0.4.1` (0 `serde_jcs`); PG 19 `TenantTx` + Paired `ENABLE + FORCE RLS TO billium_app`.",
         "   - Every new `.rs`/`.sql`/`.php` file `<= 450 LOC` (hard cap `480 LOC`). Clean domain names (0 `p02_`/`r2_` prefixes; never `billium_rust` in crate/symbol names). ZERO mutation testing.",
@@ -374,7 +371,7 @@ def cmd_checkpoint_prompt(stage: str) -> int:
     elif stage == "final":
         title = "Final Deep Review & PASS-2 Hardening Audit (Post-P8.3, Read-Only)"
         focus = [
-            "1. Full `AGENTS.md` L0 & `plan/00-ARCHITECTURE-BOUNDARY.md` compliance across all crates & `bridges/billium-laravel` (0 floats, 0 GL codes, 0 shared DB with AiFina, 0 stubs, Paired `FORCE RLS` on all 153-table mappings).",
+            "1. Full `AGENTS.md` L0 & `plan/00-ARCHITECTURE-BOUNDARY.md` compliance across all crates & `bridges/billium-laravel` (0 floats, 0 GL codes, 0 shared DB with consumers, 0 stubs, Paired `FORCE RLS` on all 153-table mappings).",
             "2. FinBridge parity (`billium-finbridge`): 10 fact types, 3 hashes (`sourceFactRef`, `digest`, `economicContentSha256`) matching `JCS-FINBRIDGE-SOURCE-FACT-REF-009`, Pull/Ack/Wakeup/Air-Gap `.jcs.ndjson`, `billium.reconciliation.subledger_balance.v1`.",
             "3. Enumerate every open `[PASS-2]` entry in `TECH_DEBT.md` and every `§6-PASS2` gap across Phases 00..08, grouped into an actionable prioritized `PASS-2` hardening batch list.",
             "4. Verify full workspace gate: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `python3 tools/bin/check-contract-reference.py`, PHPStan/PHPUnit.",
@@ -413,7 +410,6 @@ def cmd_scout_prompt(unit: str) -> int:
     print("repo_head", git_head(REPO))
     print("card_sha256", hashlib.sha256(raw).hexdigest())
     print("php_billium", PHP_BILLIUM, git_head(PHP_BILLIUM) if PHP_BILLIUM.exists() else "missing")
-    print("aifina", AIFINA_REPO, git_head(AIFINA_REPO) if AIFINA_REPO.exists() else "missing")
     print(
         f"ACTIVE_SLICE: {sl['slice'] or 'SINGLE'}. Return a short Markdown brief (< 3000 tokens) with exact live path:line signatures, donor files to port, and actionable blockers."
     )

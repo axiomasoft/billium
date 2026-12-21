@@ -101,7 +101,7 @@ Final content-addressed parity output is written outside the checkout to
 Use the [parity runner instructions](parity.md) to reproduce it. This report is
 distinct from both the Rust-only AST digest and the scoped gate's source digest.
 
-The actual AiFina consumer domain/application suite passed 24 tests in a disposable
+The reference consumer domain/application suite passed 24 tests in a disposable
 archive preserving Rust source bytes. Archived PHP/Dart compatibility passed 147
 steps. Details, exact commits and evidence limitations are in
 [consumer qualification](consumer-qualification.md). The pinned donor CT-01–CT-20
@@ -110,7 +110,7 @@ loopback corpus is donor baseline evidence, not Rust or live-provider acceptance
 ## Release boundary
 
 [TECH_DEBT](../../TECH_DEBT.md) now distinguishes implemented local slices from
-the eight explicit upstream readiness gates. Durable AiFina ingress/ACK/quarantine
+the eight explicit upstream readiness gates. Durable consumer ingress/ACK/quarantine
 still needs upstream implementation and executable E2E-21/F14 evidence; this is not
 fixed by supplying credentials alone. Real source freeze/export, target reconciliation,
 authority activation, provider qualification and operational retention require their

@@ -1,26 +1,12 @@
 # Local consumer and archived-client qualification
 
-Executed on 2026-12-09 without modifying either donor checkout or creating commits.
+## FinBridge subscriber
 
-## AiFina consumer
+On 2026-12-09 a reference subscriber at `f45893b9da6ab7e1d48eecf0d3d9ce94daa031de` passed **24 tests, 0 failed, 0 ignored** in 0.20 seconds. The tests ran on Rust 1.99.1 from an isolated archive with a reduced workspace because the original workspace had conflicting Tokio feature declarations. The consumer sources and expected results were unchanged. The log SHA-256 was `9c30511f54b298a0c085f4a26336646b573055c18d9081501a1915cd09a55f2d`.
 
-Source: AiFina `f45893b9da6ab7e1d48eecf0d3d9ce94daa031de`. The live files under `crates/aifina-rs` and `plan/examples` match that commit. Its normal workspace command fails during manifest loading: `aifina-client-bridge` inherits `tokio` with `default-features = false`, which conflicts with the workspace declaration.
+The validator checked the identity, transport digest, minor units and economic digest of [vector 009](../../plan/materials/schemas/rfc8785-jcs-and-source-fact-ref-vectors.json) and its redelivery at 99012 and conflicting content at 99013. The projector checked `NoopAlreadyApplied` and `PAYLOAD_CONFLICT_SAME_FACT_REF`. Other passing checks covered signed envelopes, all ten fact types, scope and same-watermark reconciliation.
 
-A disposable `git archive` at `/tmp/billium-qualification/aifina` preserves the consumer implementation and tests. Only its workspace member list was reduced to `aifina-core`, `aifina-ports`, `aifina-authz`, `aifina-ledger`, `aifina-tax` and `aifina-bridges`; Cargo pruned the disposable lockfile offline. No donor Rust source or expected result was changed. The installed explicit toolchain is required because the donor does not pin the local default, which is Rust 1.97.1.
-
-```sh
-CARGO_TARGET_DIR=/tmp/billium-qualification-target CARGO_BUILD_JOBS=4 \
-  cargo +1.99.1 test --offline --manifest-path crates/aifina-rs/Cargo.toml \
-  -p aifina-bridges --lib finbridge::tests:: -- --nocapture
-```
-
-Result: **24 passed, 0 failed, 0 ignored**, test execution 0.20 seconds. Log: `/tmp/billium-aifina-consumer-isolated.log`, SHA-256 `9c30511f54b298a0c085f4a26336646b573055c18d9081501a1915cd09a55f2d`.
-
-The donor's `finbridge/tests.rs::vector_009_matches_identity_transport_and_economics_across_deliveries` executes its real validator for the original vector, redelivery at 99012 and changed economics at 99013, checking exact source identity, envelope digests, minor units and economic digests. `finbridge/tests/decisions.rs::applied_receipt_is_keyed_by_org_and_reference_and_rechecks_unhashed_hints` executes the real application projector and checks `NoopAlreadyApplied` and `PAYLOAD_CONFLICT_SAME_FACT_REF`. Other passing tests cover signed envelopes, all ten frozen fact forms, scope checks and same-watermark reconciliation.
-
-These are real consumer domain/application decisions over test snapshots. They do not prove a deployed durable consumer inbox, database commit, acknowledgement recovery or cross-system restart. At this donor commit, no FinBridge store integration suite or executable E2E-21/F14 runner was found; `aifina-vopr` and `aifina-chaos` are absent. Their plan and vector material is not executable acceptance evidence. The owner of that consumer deployment must supply durable signed pull/ack/restart/quarantine and reconciliation evidence before those gates close.
-
-This also requires completing upstream runtime wiring: `aifina-api/src/router/payments.rs::handle_finbridge_wakeup` currently dispatches a generic idempotent command returning acknowledgement and cursor fields. It is not evidence that a FinBridge ingress worker committed the facts. The F14 safety specification requires one unknown future schema to be quarantined while the remaining 99 facts progress, with Hard Close blocked until replay. P9.1 additionally requires durable downstream ACK, quarantine replay, concurrent delivery, restart and closed-period recovery; credentials alone cannot supply those missing implementation checks.
+These results cover domain and application decisions over test snapshots. Each subscriber owner must separately demonstrate persisted ingestion, commit before ACK, recovery after response loss, parallel delivery, restart, quarantine replay, reconciliation and closed-period recovery. A wakeup response alone cannot establish that facts were committed. For F14 the subscriber must quarantine one unknown future schema, continue processing the other 99 facts and block period close until successful replay. Billium can validate its own published contracts without a subscriber checkout.
 
 ## Archived PHP and Dart clients
 

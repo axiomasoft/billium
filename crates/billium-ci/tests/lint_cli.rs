@@ -21,7 +21,7 @@ fn clean_donor_sample_passes_the_lint_entrypoint() {
 
 #[test]
 fn diff_input_reports_a_forbidden_type_with_its_source_line() {
-    // AiFina L01 canary, isolated from production scans.
+    // L01 canary, isolated from production scans.
     let path = std::env::temp_dir().join(format!("billium-ci-{}-amount.rs", std::process::id()));
     let file = std::fs::File::create_new(&path).unwrap();
     writeln!(&file, "struct Amount {{\n    minor: f64,\n}}").unwrap();

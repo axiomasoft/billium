@@ -1,5 +1,5 @@
 //! Parity | Billium a3910f4 PHP/Dart callback.json (authentic, wrong-amount)
-//! | Same canonical UTF-8 transcript, with the wire Ed25519 header from AiFina e7a9319.
+//! | Same canonical UTF-8 transcript, with the signed Ed25519 wire header.
 use billium_ports::SignatureError;
 use billium_wire::{Ed25519Signer, Ed25519Verifier, WireError, sign_json, verify_json};
 use ed25519_dalek::{SigningKey, VerifyingKey};

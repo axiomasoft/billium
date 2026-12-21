@@ -14,14 +14,14 @@
 | P5.2 | Nonterminal/partial/exceptional callback material, реальные cash effects отдельно от exposure, финансовый hold и evidence-bound resolution | `callback_states`, `callback_material`, `callback_custody` |
 | P5.3 | Durable bounded backoff, независимая correction policy, stable correction basis, exceptional provenance и immutable external confirmations | `fiscal_smoke`, `fiscal_provenance` |
 | P5.4 | Guarded saved-method charge, capped backoff с deterministic donor jitter, owner fences, advisory signals и signed SPI | `dunning_charge`, `host_spi` |
-| P6.1 | Vector 009 и реальные AiFina validator/projector tests; это не durable consumer runtime | [consumer qualification](docs/release/consumer-qualification.md) |
+| P6.1 | Vector 009 и проверки валидатора и проектора потребителя; это не durable consumer runtime | [consumer qualification](docs/release/consumer-qualification.md) |
 | P8.3 | Capture → смена writer через production CLI → refund по исходному binding → PG restart → сверка → epoch-3 replay | `authority_cutover` |
 
 Optional decline classification и запуск scheduled jobs остаются host extension points,
 как у донора. Storage adapter обязан реализовать irreversible tombstone и реальное
 истечение read grant; core не может обещать это за произвольное внешнее хранилище.
 Статус delivery `signed` — бизнес-статус получателя, не архив проверенной ЭП.
-Act/UPD здесь не означают XSD ФНС или налоговый учёт AiFina.
+Act/UPD здесь не означают XSD ФНС или налоговый учёт потребителя.
 
 ## Финальная локальная проверка
 
@@ -47,12 +47,12 @@ P5.1a/b, P5.2a/b, P5.3, P5.4a/b и P6.1a требуется независимы
 | `GATE-EXT-SOURCE-HOST-FREEZE` | Source operator: остановка writers/egress, freeze certificate, tail и retention evidence |
 | `GATE-EXT-TARGET-RECONCILE` | Migration owner: акт сверки реального source/target на одном watermark без необъяснённой дельты |
 | `GATE-EXT-AUTHORITY-ACTIVATION` | Deployment authority: подписанная retirement/activation цепочка для выбранной установки |
-| `GATE-EXT-CONSUMER-RUNTIME` | AiFina: завершить durable ingress/ACK/quarantine/replay и выполнить E2E-21/F14, restart и closed-period recovery |
+| `GATE-EXT-CONSUMER-RUNTIME` | Владельцу системы учёта предстоит завершить durable ingress/ACK/quarantine/replay и выполнить E2E-21/F14, restart и closed-period recovery |
 | `GATE-EXT-PSP-QUALIFICATION` | Владелец конкретного PSP/fiscal adapter: квалификация реального sandbox/provider, включая неизвестный исход и повтор |
 | `GATE-EXT-OPS-RETENTION-POLICY` | Operations/storage owner: утверждённые retention, tombstone, grant-expiry и recovery правила с эксплуатационным evidence |
 | `GATE-PHASE-P9-INDEPENDENT-REVIEW` | Release owner: независимая приёмка и подписанный пакет на одном approved candidate SHA |
 
-У AiFina сейчас подтверждены domain/application проверки, но не полноценный
+У проверенного потребителя подтверждены domain/application проверки, но не полноценный
 durable FinBridge consumer. Нужна реализация upstream runtime, а не только
 credentials: [точный проверенный commit и ограничения](docs/release/consumer-qualification.md).
-В рамках этого репозитория запрещено обходить эту границу прямой записью в AiFina DB.
+В рамках этого репозитория запрещено обходить эту границу прямой записью в БД потребителя.

@@ -1,4 +1,4 @@
-//! AiFina 2ca8d48, SEAM-BIL-ACC62-RECON-002: partial settlement at cursor 10450.
+//! SEAM-BIL-ACC62-RECON-002: partial settlement at cursor 10450.
 use billium_core::{DecimalId, Money, ProblemCode};
 use billium_finbridge::{AckFacts, ReadBalance};
 use billium_ledger::{

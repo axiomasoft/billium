@@ -11,15 +11,15 @@ import sys
 import time
 from pathlib import Path
 
-from jsonschema import Draft202012Validator
-from referencing.jsonschema import DRAFT202012
-
 sys.dont_write_bytecode = True
 from money_parity import ROOT, VECTOR_ID, check_source
 
-AIFINA_SHA = "e7a9319314fff6faea296c6f0b537ba1861db5fb"
 FINBRIDGE_ID = "JCS-FINBRIDGE-SOURCE-FACT-REF-009"
-AIFINA_VECTOR = f"tools/statutory_harness/vectors/12_cross_lang_jcs_billium_seams/{FINBRIDGE_ID}.json"
+# Keep the historical source commit in per-scenario reports. Qualification
+# now reads the byte-pinned local corpus, without accessing that repository.
+FINBRIDGE_SOURCE_SHA = "e7a9319314fff6faea296c6f0b537ba1861db5fb"
+FINBRIDGE_VECTORS = ROOT / "plan/materials/schemas/rfc8785-jcs-and-source-fact-ref-vectors.json"
+FINBRIDGE_DIGEST = "sha256:3e6ad23b7af755ee4b59937b07b9be33893c2c4c89772bbd42437cd3847f3019"
 VECTOR_IDS = (VECTOR_ID, "canon/digest/unicode-key-order", "canon/digest/nested-digest-kept")
 SPEC = "2027-01"
 SMOKE_SECONDS = 5
@@ -85,7 +85,15 @@ def report_path(path, root):
     return resolved
 
 
-def release_vectors(donor, source_sha, aifina, schemas, resolve_golden, first_error):
+def finbridge_vector(path):
+    raw = path.read_bytes()
+    if sha256(raw) != FINBRIDGE_DIGEST:
+        raise ValueError("FinBridge reference vector checksum mismatch")
+    vector, = (v for v in json.loads(raw)["vectors"] if v["vectorId"] == FINBRIDGE_ID)
+    return vector
+
+
+def release_vectors(donor, source_sha, schemas, resolve_golden, first_error):
     corpus = []
     for scenario in VECTOR_IDS:
         fixture = json.loads(pinned(donor, source_sha, f"fixtures/vectors/{scenario}.json"))
@@ -94,16 +102,14 @@ def release_vectors(donor, source_sha, aifina, schemas, resolve_golden, first_er
             raise ValueError(f"{scenario}: {problem or 'fixture id mismatch'}")
         expected = resolve_golden(fixture["expect"], donor / "fixtures/golden")
         corpus.append((fixture, expected, source_sha))
-    vector = json.loads(pinned(aifina, AIFINA_SHA, AIFINA_VECTOR))
-    command = vector["commands"][0]["facts"]
-    expected = vector["expected_registers"]
+    vector = finbridge_vector(FINBRIDGE_VECTORS)
     script = [
-        {"op": op, "args": {"json_text": json.dumps(command[key])}}
+        {"op": op, "args": {"json_text": json.dumps(vector[key])}}
         for key in ("sourceFactKeyTuple", "envelopeWithoutRootDigest")
         for op in ("canon.canonicalize", "canon.digest")
     ]
     outputs = [
-        {"ok": {key: expected[name]}}
+        {"ok": {key: vector[name]}}
         for key, name in [
             ("text", "expectedSourceFactTupleJcs"),
             ("digest", "expectedSourceFactRef"),
@@ -111,9 +117,10 @@ def release_vectors(donor, source_sha, aifina, schemas, resolve_golden, first_er
             ("digest", "expectedEnvelopeDigest"),
         ]
     ]
-    corpus.append(({"id": vector["id"], "spec_refs": ["ADR-066", "S03.02 §2.2"],
-                    "given": {}, "script": script, "input_revision": "2026-12"},
-                   outputs, AIFINA_SHA))
+    corpus.append(({"id": FINBRIDGE_ID, "spec_refs": ["ADR-066", "S03.02 §2.2"],
+                    "given": {}, "script": script,
+                    "input_revision": vector["envelopeWithoutRootDigest"]["specRevision"]},
+                   outputs, FINBRIDGE_SOURCE_SHA))
     return corpus
 
 
@@ -186,7 +193,6 @@ def ct_evidence(donor, source_sha, report_path, row):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--donor", type=Path, required=True)
-    parser.add_argument("--aifina", type=Path, required=True)
     parser.add_argument("--rust-adapter", type=Path, required=True)
     parser.add_argument("--dart", default="dart", help="standalone Dart VM executable")
     parser.add_argument("--ct-report", type=Path, required=True, help="pinned consumer loopback transcript")
@@ -196,6 +202,9 @@ def main():
     args = parser.parse_args()
     if args.working_tree and args.report is None:
         parser.error("--working-tree requires --report outside the source checkout")
+    from jsonschema import Draft202012Validator
+    from referencing.jsonschema import DRAFT202012
+
     output = report_path(args.report, ROOT) if args.report else None
     donor = args.donor.resolve()
     adapter = args.rust_adapter.resolve()
@@ -220,7 +229,7 @@ def main():
         }
 
     schemas = Schemas(donor / "specs/versions/0.3.0/schema")
-    corpus = release_vectors(donor, source_sha, args.aifina, schemas, resolve_golden, first_error)
+    corpus = release_vectors(donor, source_sha, schemas, resolve_golden, first_error)
     vector_schema = json.loads(json.dumps(schemas.vector.schema))
     vector_schema["$defs"]["profile"]["enum"].append("rust")
     vector_schema["$defs"]["op"]["enum"].append("module.check")
@@ -296,7 +305,7 @@ def main():
               "fixtures/integration/consumer/vectors/CT-20.json",
               "conformance/import/migration-drill-manifest.json", readiness_path]
     report = {
-        **identity, "source_sha": source_sha, "aifina_sha": AIFINA_SHA,
+        **identity, "source_sha": source_sha, "finbridge_vectors_digest": FINBRIDGE_DIGEST,
         "adapter_digest": external_inputs[adapter], "smoke_seconds": elapsed,
         "smoke_pass": elapsed < SMOKE_SECONDS,
         "runtimes": {

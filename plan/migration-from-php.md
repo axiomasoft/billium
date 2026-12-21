@@ -9,7 +9,7 @@
 Проверьте эталон из корня нового репозитория и найдите обращения к публичным интерфейсам в репозитории хоста. Команды поиска дают отправную точку. Уточните DI по реальному контейнеру, динамические вызовы, jobs/cron, callbacks, Artisan, внешние SQL-отчёты и операции администратора.
 
 ```bash
-python3 tools/bin/check-contract-reference.py --upstream /home/vostrikov/projects/packages/billium
+python3 tools/bin/check-contract-reference.py --upstream "$BILLIUM_DONOR"
 # Далее из корня приложения-потребителя
 composer show --locked 'axiomasoft/billium*'
 rg -n 'Billium\\|billium:|billium_|/billium/v1/' app config routes database tests

@@ -7,9 +7,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from jsonschema import Draft202012Validator
-from referencing.jsonschema import DRAFT202012
-
 ROOT = Path(__file__).resolve().parents[1]
 VECTOR_ID = "money/bounds/parse-rub-above-2p53"
 
@@ -34,6 +31,9 @@ def main():
     parser.add_argument("--rust-adapter", type=Path, required=True)
     parser.add_argument("--dart", default="dart", help="Dart SDK executable")
     args = parser.parse_args()
+    from jsonschema import Draft202012Validator
+    from referencing.jsonschema import DRAFT202012
+
     donor = args.donor.resolve()
     pin = json.loads((ROOT / "contracts/reference/billium/manifest.json").read_text())
     check_source(donor, pin["commit"])

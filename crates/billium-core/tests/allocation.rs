@@ -1,6 +1,6 @@
 //! Public API smoke and parity checks. Billium a3910f4, BC-MW-15/16,
 //! fixtures/vectors/money/allocation/{one-minor-three-equal,negative-three-equal}.
-//! AiFina e7a9319, MoneyAllocation::allocate_indexed, positional parity.
+//! MoneyAllocation::allocate_indexed preserves the original position on ties.
 
 use billium_core::{AllocationError, Money, MoneyAllocation};
 

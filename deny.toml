@@ -1,5 +1,4 @@
-# cargo-deny policy for the Billium workspace, aligned with AiFina's
-# crates/aifina-rs/deny.toml so both sides of the FinBridge seam accept the same graph.
+# cargo-deny policy for the Billium workspace.
 
 [graph]
 all-features = true
@@ -27,7 +26,7 @@ allow = [
     "ISC",
     "Apache-2.0 WITH LLVM-exception",
 ]
-# The allow-list above is AiFina's policy. These crates carry other permissive licenses;
+# These crates carry other permissive licenses.
 # each one is allowed for that crate only, so a new crate with the same license still fails.
 exceptions = [
     # Unicode-3.0: ICU4X and the Unicode data tables (via url/idna and jsonschema).
