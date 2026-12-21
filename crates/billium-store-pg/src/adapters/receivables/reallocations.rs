@@ -131,14 +131,20 @@ impl Mutation for ReallocatePayment {
         .await?;
         let mut notes = Vec::new();
         if self.mode == ReallocationMode::CreditNote {
-            // Derive credits only from the journal actually posted by this root.
+            // Every credit needs an issued original, including when accounting
+            // export is disabled. A missing line rolls back the entire release.
+            let rows: Vec<(String,String,i64)>=sqlx::query_as("SELECT a.entry_ref,o.obligation_ref,a.reversed_minor-a.placed_minor
+                FROM billium_allocation a JOIN billium_obligation o ON o.id=a.obligation_id
+                JOIN billium_invoice_line l ON l.obligation_id=o.id JOIN billium_invoice i ON i.id=l.invoice_id
+                WHERE a.receipt_id=$1 AND i.status<>'draft' ORDER BY a.part")
+                .bind(cmd.id().as_str()).fetch_all(tx.conn()).await.map_err(unavailable)?;
+            if rows.len() != reversals.len() {
+                return Err(ProblemCode::InvoiceTransitionInvalid);
+            }
             sqlx::query("UPDATE billium_obligation o SET credited_minor=o.credited_minor+s.amount,revision=o.revision+1
                 FROM (SELECT obligation_id,sum(reversed_minor-placed_minor)::bigint AS amount FROM billium_allocation
                 WHERE receipt_id=$1 GROUP BY obligation_id) s WHERE o.id=s.obligation_id")
                 .bind(cmd.id().as_str()).execute(tx.conn()).await.map_err(write_error)?;
-            let rows: Vec<(String,String,i64)>=sqlx::query_as("SELECT a.entry_ref,o.obligation_ref,a.reversed_minor-a.placed_minor
-                FROM billium_allocation a JOIN billium_obligation o ON o.id=a.obligation_id WHERE a.receipt_id=$1 ORDER BY a.part")
-                .bind(cmd.id().as_str()).fetch_all(tx.conn()).await.map_err(unavailable)?;
             for (entry, obligation, amount) in rows {
                 notes.push(json!({"credit_note_ref":entry,"obligation_ref":obligation,"amount_minor":amount.to_string()}));
             }

@@ -1,22 +1,5 @@
 use super::*;
 
-pub(super) fn submission(
-    n: u64,
-    fact_id: &str,
-    quantity: &str,
-) -> Result<SubmitUsage, Box<dyn Error>> {
-    let mut fact: serde_json::Value = serde_json::from_slice(FACT)?;
-    fact["factId"] = fact_id.into();
-    fact["value"]["quantity"] = quantity.into();
-    fact["receivedAt"] = NOW.into();
-    fact["digest"] = digest(&fact, "digest")?.into();
-    Ok(SubmitUsage {
-        id: ledger::id(n)?,
-        received_at: NOW.parse()?,
-        original: serde_json::to_vec(&fact)?,
-    })
-}
-
 pub(super) async fn book(
     pricing: &PgPricing,
     schedule: &PgSchedule,
@@ -334,7 +317,26 @@ pub(super) async fn check_split(
         let released: i64 = sqlx::query_scalar("SELECT sum(reversed_minor-placed_minor)::bigint FROM billium_allocation WHERE receipt_id=$1")
             .bind(ledger::id(n)?.as_str()).fetch_one(read.conn()).await?;
         assert_eq!(released, 4000);
+        correction_fixture::check_credit_facts(&mut read, &applied.id).await?;
         read.commit().await?;
+        for (reference, part) in ["original", "supplemental"].into_iter().zip(parts) {
+            let entries = finance
+                .store
+                .execute(
+                    &finance.ctx.scope,
+                    billium_ledger::ReadInvoiceCorrections {
+                        account: "original-account".into(),
+                        invoice_ref: reference.into(),
+                    },
+                )
+                .await
+                .map_err(|p| p.title)?;
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].receipt_id, applied.id);
+            let evidence: serde_json::Value = entries[0].evidence.decode()?;
+            assert_eq!(evidence["invoice_ref"], reference);
+            assert_eq!(evidence["credit_note_ref"], part.as_str());
+        }
         let history = schedule
             .execute(
                 &finance.ctx.scope,

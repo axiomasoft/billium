@@ -26,6 +26,8 @@ mod ledger;
 #[path = "support/receivables.rs"]
 mod ledger_fixture;
 mod support;
+#[path = "settlements/unissued.rs"]
+mod unissued;
 use ledger::Ledger;
 use ledger_fixture::{accepted, context};
 
@@ -122,6 +124,12 @@ async fn payments_and_credit_settle_and_reverse_through_the_financial_bus()
         due_policy: None,
     };
     accepted(&ledger.dispatch(1, "obligation", &debt).await?)?;
+    let unbilled = RecordObligation {
+        obligation_ref: "unbilled".into(),
+        basis_ref: "basis-unbilled".into(),
+        ..debt
+    };
+    accepted(&ledger.dispatch(50, "unbilled", &unbilled).await?)?;
     accepted(
         &ledger
             .dispatch(
@@ -131,7 +139,7 @@ async fn payments_and_credit_settle_and_reverse_through_the_financial_bus()
                     billing_account_ref: ACCOUNT.into(),
                     business_intent_ref: "intent-a".into(),
                     currency: rub(0).currency,
-                    obligation_refs: vec![DEBT.into()],
+                    obligation_refs: vec![DEBT.into(), unbilled.obligation_ref.clone()],
                     policy_version: "pro_rata_open/1".into(),
                 },
             )
@@ -462,5 +470,6 @@ async fn payments_and_credit_settle_and_reverse_through_the_financial_bus()
         ],
     )
     .await?;
+    unissued::refund(&recovered, &unbilled.obligation_ref).await?;
     Ok(())
 }

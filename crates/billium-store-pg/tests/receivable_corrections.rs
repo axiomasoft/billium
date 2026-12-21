@@ -15,8 +15,8 @@ use billium_ledger::{
     ReadObligation, RecordCustomerCredit, RecordObligation, RecordWriteOff,
 };
 use billium_platform::JsonObject;
-use billium_ports::SemanticQuery;
-use billium_store_pg::TenantScope;
+use billium_ports::{CommandBus, SemanticQuery};
+use billium_store_pg::{PgFinancialRunner, ReceivableHandler, TenantScope};
 use billium_testkit::TestPg19;
 use serde_json::json;
 
@@ -86,6 +86,37 @@ async fn corrections_preserve_the_issued_bundle_and_its_source() -> Result<(), B
         cause_ref: "price-update".into(),
     };
     accepted(&ledger.dispatch(4, "adjust-draft", &adjustment).await?)?;
+    // The total would still cover the invoice tax, but line one would be 189 < 190.
+    adjustment.money = Money::new(-1002, eur);
+    adjustment.adjustment_ref = "adj-negative-subtotal".into();
+    let adjust = PgFinancialRunner::new(
+        ledger.store.clone(),
+        ReceivableHandler::<AdjustObligation>::new(ledger.at),
+    );
+    assert_eq!(
+        adjust
+            .dispatch(
+                &ledger.ctx,
+                "negative-subtotal",
+                billium_ledger::prepare_command(id(41)?, &adjustment)?,
+            )
+            .await
+            .err()
+            .map(|p| p.code()),
+        Some(ProblemCode::ValidationInvalid)
+    );
+    let read = || ReadInvoice {
+        account: account.into(),
+        reference: invoice.into(),
+    };
+    let draft = ledger
+        .store
+        .execute(&scope, read())
+        .await
+        .map_err(|p| p.title)?;
+    assert_eq!((draft.total.minor, draft.revision), (1549, 2));
+    assert_eq!(draft.lines[0].amount.minor, 1191);
+    assert_eq!(draft.lines[1].amount.minor, 358);
     let issue = IssueInvoice {
         billing_account_ref: account.into(),
         invoice_ref: invoice.into(),
@@ -93,16 +124,13 @@ async fn corrections_preserve_the_issued_bundle_and_its_source() -> Result<(), B
     };
     let issued = ledger.dispatch(5, "issue-bundle", &issue).await?;
     accepted(&issued)?;
-    let read = || ReadInvoice {
-        account: account.into(),
-        reference: invoice.into(),
-    };
     let original = ledger
         .store
         .execute(&scope, read())
         .await
         .map_err(|p| p.title)?;
     adjustment.adjustment_ref = "adj-late".into();
+    adjustment.money = Money::new(1, eur);
     assert_eq!(
         accepted(&ledger.dispatch(6, "late-adjust", &adjustment).await?),
         Err(ProblemCode::InvoiceFrozen)

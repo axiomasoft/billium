@@ -2,6 +2,7 @@ use super::super::{query::problem, receipt::unavailable};
 use crate::{PgStore, TenantScope, TenantTx};
 use billium_core::{DecimalId, ProblemCode};
 use billium_finbridge::{AckFacts, FactPage, FactWatermark, ReadFacts};
+use billium_platform::valid_reference;
 use billium_ports::{CommandBus, PortFuture, SemanticQuery};
 
 async fn watermark(tx: &mut TenantTx) -> Result<i64, ProblemCode> {
@@ -54,21 +55,32 @@ impl CommandBus<AckFacts> for PgStore {
     ) -> PortFuture<'a, DecimalId> {
         Box::pin(async move {
             // The position itself is the replay key within a subscriber's scope.
-            if key != ack.through.to_string()
-                || ack.subscriber.is_empty()
-                || ack.subscriber.len() > 200
-            {
+            if key != ack.through.to_string() || !valid_reference(&ack.subscriber) {
                 return Err(ProblemCode::ValidationInvalid.into());
             }
             let mut tx = self.begin_write(ctx).await.map_err(problem)?;
-            if ack.through.get() > watermark(&mut tx).await? {
-                return Err(ProblemCode::ValidationInvalid.into());
-            }
-            let through: i64 = sqlx::query_scalar(
-                "INSERT INTO billium_accounting_ack AS a (subscriber, through_seq) VALUES ($1,$2)
-                 ON CONFLICT (tenant_id,installation_ref,seller_ref,environment,subscriber)
-                 DO UPDATE SET through_seq=greatest(a.through_seq,excluded.through_seq) RETURNING through_seq"
-            ).bind(ack.subscriber).bind(ack.through.get()).fetch_one(tx.conn()).await.map_err(unavailable)?;
+            // Imported streams can start above one. Check the actual, immutable
+            // position even on stale acknowledgements. Replays need no row lock.
+            let current: Option<i64> = sqlx::query_scalar(
+                "SELECT (SELECT through_seq FROM billium_accounting_ack WHERE subscriber=$1)
+                 FROM billium_accounting_fact WHERE cursor_seq=$2",
+            )
+            .bind(&ack.subscriber)
+            .bind(ack.through.get())
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(unavailable)?
+            .ok_or(ProblemCode::ValidationInvalid)?;
+            let through = if let Some(through) = current.filter(|&n| n >= ack.through.get()) {
+                through
+            } else {
+                // A concurrent ack may have advanced since the read above.
+                sqlx::query_scalar(
+                    "INSERT INTO billium_accounting_ack AS a (subscriber, through_seq) VALUES ($1,$2)
+                     ON CONFLICT (tenant_id,installation_ref,seller_ref,environment,subscriber)
+                     DO UPDATE SET through_seq=greatest(a.through_seq,excluded.through_seq) RETURNING through_seq"
+                ).bind(ack.subscriber).bind(ack.through.get()).fetch_one(tx.conn()).await.map_err(unavailable)?
+            };
             tx.commit().await.map_err(problem)?;
             Ok(DecimalId::new(through).map_err(|_| ProblemCode::LookupUnavailable)?)
         })

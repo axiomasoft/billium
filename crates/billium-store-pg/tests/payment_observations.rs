@@ -25,6 +25,8 @@ use serde_json::{Value, json};
 mod active_session;
 #[path = "support/receivables.rs"]
 mod ledger_fixture;
+#[path = "support/lock_wait.rs"]
+mod lock_wait;
 #[path = "support/observation_history.rs"]
 mod observation_history;
 mod support;
@@ -237,5 +239,68 @@ async fn ordered_custody_assigns_totals_once_and_releases_refunds() -> Result<()
         start.elapsed()
     );
     observation_history::refund_basis(&store, &bus, &mut ctx, at).await?;
+    reconcile_during_revision(pg, &peer, &mut ctx, &job, &req).await?;
+    Ok(())
+}
+
+async fn reconcile_during_revision(
+    pg: &TestPg19,
+    writer: &PgPaymentObservations,
+    ctx: &mut PaymentObservationContext,
+    job: &PgFinancialRunner<RefundReconciler>,
+    req: &ReconcileRefunds,
+) -> Result<(), Box<dyn Error>> {
+    use sqlx::{Connection, PgConnection};
+
+    let mut charge: Value = serde_json::from_str(REFUND.lines().nth(1).ok_or("missing charge")?)?;
+    charge["sourceAuthority"] = json!(req.source_authority);
+    charge["sourceSequence"] = json!(5);
+    charge["eventId"] = json!("01JBX5Q0Z8M3N4P7R9S5000005");
+    charge["operationRevision"] = json!(3);
+    charge["refundedTotal"]["amount"] = json!("45.00");
+    charge["contentDigest"] =
+        json!(scan_json_strict(charge.to_string().as_bytes())?.envelope_digest("contentDigest")?);
+    let payload = JsonObject::encode(&charge)?.canonical()?;
+    let financial = ledger_fixture::context(&ctx.stream.financial.scope)?;
+
+    // Stop the writer after updating the parent and before commit. Release only
+    // when the reconciler is waiting on the uncommitted parent row.
+    let mut admin = PgConnection::connect(&pg.admin_url()).await?;
+    let mut barrier = admin.begin().await?;
+    sqlx::query("LOCK TABLE billing_test.billium_outbox_event IN SHARE MODE")
+        .execute(&mut *barrier)
+        .await?;
+    let compare = async {
+        lock_wait::blocked_writer(&mut barrier).await?;
+        let release = async {
+            while !sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted AND locktype='transactionid')",
+            )
+            .fetch_one(&mut *barrier)
+            .await?
+            {
+                tokio::task::yield_now().await;
+            }
+            barrier.commit().await
+        };
+        let run = job.dispatch(
+            &financial,
+            "compare-during-revision",
+            prepare_command(ledger_fixture::id(121)?, req)?,
+        );
+        let (receipt, unlocked) = tokio::join!(run, release);
+        unlocked?;
+        Ok::<_, Box<dyn Error>>(receipt.map_err(|p| p.title)?)
+    };
+    let (observed, report) = tokio::time::timeout(Duration::from_secs(8), async {
+        tokio::try_join!(receive(writer, ctx, 120, &payload), compare)
+    })
+    .await??;
+    assert!(matches!(observed, PaymentObservationResult::Applied(_)));
+    let body: Value = ledger_fixture::accepted(&report)?.decode()?;
+    assert_eq!(body["charge_revision"], 3);
+    assert_eq!(body["expected_minor"], "4500");
+    assert_eq!(body["actual_minor"], "4000");
+    assert_eq!(body["recorded"], true);
     Ok(())
 }
