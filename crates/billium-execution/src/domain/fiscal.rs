@@ -131,7 +131,7 @@ impl FiscalPolicy {
     /// Enforce ownership and validate the frozen driver selection.
     pub fn validate(&self) -> Result<(), ProblemCode> {
         let embedded = match self.execution_profile.as_str() {
-            "embedded-commerz" => true,
+            billium_platform::EMBEDDED_PROFILE => true,
             "standalone-billium" | "remote-billium" => false,
             _ => return Err(ProblemCode::CapabilityUnsupported),
         };

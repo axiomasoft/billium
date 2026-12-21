@@ -20,7 +20,7 @@ fn usage_fact(
     correction: Option<Value>,
 ) -> Result<Value> {
     let mut fact = json!({
-        "schema": "usage.fact.v2", "sellerRef": SCHOOL, "source": "controllm",
+        "schema": "usage.fact.v2", "sellerRef": SCHOOL, "source": "usage-provider",
         "factId": fact_id, "unit": "credit", "metricRef": "ai_credits_overage",
         "metricVersion": "v1", "windowRef": window_ref, "revision": revision,
         "value": {"kind": "decimal", "quantity": quantity}
@@ -42,10 +42,8 @@ async fn read_summary(host: &Host, window_ref: &str) -> Result<Value> {
 }
 
 pub(crate) async fn rehearse(host: &Host) -> Result {
-    if let Ok(root) = std::env::var("EDUFY_MASTER_PLAN") {
-        let external = std::fs::read(format!(
-            "{root}/examples/golden-vectors/billium-overage-and-leaf-ledger.vectors.json"
-        ))?;
+    if let Some(path) = std::env::var_os("BILLIUM_OVERAGE_REFERENCE") {
+        let external = std::fs::read(path)?;
         assert_eq!(external.as_slice(), GOLDEN_VECTORS);
     }
     let vector: Value = scan_json_strict(GOLDEN_VECTORS)?.decode()?;
@@ -97,7 +95,7 @@ async fn rehearse_leaf_ledger(host: &Host, vector: &Value) -> Result {
 
     // Event 2: unknown placeholder rejected; authoritative window summary stays at 7.
     let unknown = json!({
-        "schema": "usage.fact.v2", "sellerRef": SCHOOL, "source": "controllm",
+        "schema": "usage.fact.v2", "sellerRef": SCHOOL, "source": "usage-provider",
         "factId": "loqum:voc_1_unk", "unit": "credit", "metricRef": "ai_credits_overage",
         "metricVersion": "v1", "windowRef": "leaf-w", "revision": 1,
         "value": {"kind": "decimal", "quantity": null}

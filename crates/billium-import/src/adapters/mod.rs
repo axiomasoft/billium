@@ -1,3 +1,4 @@
+pub(crate) mod integrations;
 use crate::{ArchiveScope, HistoryPreview, SignedArchive, domain::Archive};
 use crate::{
     HistoryExport,

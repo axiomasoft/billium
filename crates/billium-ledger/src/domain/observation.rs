@@ -97,7 +97,7 @@ impl PaymentObservation {
             || !super::valid_digest(&o.content_digest)
             || !matches!(
                 o.source_authority.as_str(),
-                "embedded-commerz" | "remote-billium" | "standalone-billium"
+                billium_platform::EMBEDDED_PROFILE | "remote-billium" | "standalone-billium"
             )
             || !matches!(
                 o.state.as_str(),

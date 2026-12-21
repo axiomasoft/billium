@@ -31,6 +31,6 @@ pub use domain::{
     OperationClass, SchemaCheckpoint, TransitionFacts,
 };
 
-pub use domain::{ExecutionRoute, IntentBinding};
+pub use domain::{EMBEDDED_PROFILE, ExecutionRoute, IntentBinding};
 
 pub use ports::{ModuleStatus, ModuleTransitionEvidence};

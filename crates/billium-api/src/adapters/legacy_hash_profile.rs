@@ -2,7 +2,7 @@
 use billium_store_pg::MultiSellerScope;
 use serde_json::{Value, json};
 
-pub(crate) use billium_import::edufy_39cf0ef4::{PROFILE as LEGACY, SCHEMA_HASH as HASH};
+pub(crate) use billium_import::legacy_39cf0ef4::{PROFILE as LEGACY, SCHEMA_HASH as HASH};
 
 pub(crate) fn write_error(body: &Value) -> Option<&'static str> {
     let hashes = [
@@ -77,7 +77,7 @@ mod tests {
 
     #[test]
     fn verifies_the_original_import_row() -> Result<(), &'static str> {
-        use billium_import::edufy_39cf0ef4::{
+        use billium_import::legacy_39cf0ef4::{
             AcceptanceToken, LookupRow, ReceiptSource, Scope, synthesize,
         };
         let scope = Scope {

@@ -11,25 +11,10 @@ use billium_store_pg::ObservationContext;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{LedgerHost, Outcome, seller};
+use super::{HttpProfile, LedgerHost, Outcome, seller};
 
 /// Self-contained OpenAPI 3.1 export of the legacy route and schema catalog.
 pub const LEGACY_OPENAPI: &str = include_str!("../../../../contracts/openapi/legacy-http.json");
-
-/// Named host composition from the packaged module manifest.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum HttpProfile {
-    /// External execution with an optional HTTP server.
-    EmbeddedCommerz,
-    /// External execution with a dedicated ledger HTTP server.
-    #[default]
-    LedgerOnly,
-    /// Local execution without HTTP delivery.
-    StandaloneBillium,
-    /// Server-owned execution.
-    RemoteBillium,
-}
 
 #[derive(Deserialize)]
 struct Catalog {

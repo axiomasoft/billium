@@ -219,7 +219,7 @@ mod projection_http {
     use crate::{LedgerHost, adapters};
     use adapters::{BODY_LIMIT, to_bytes};
     use axum::{Router, body::Body, extract::Request, http::header};
-    use billium_import::edufy_39cf0ef4::SCHEMA_HASH as HASH;
+    use billium_import::legacy_39cf0ef4::SCHEMA_HASH as HASH;
     use billium_store_pg::{
         CapabilityFlags,
         multiseller::{Registry, Store},

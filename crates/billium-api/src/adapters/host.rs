@@ -284,7 +284,7 @@ pub(super) async fn rows(
 }
 
 use crate::application::legacy_hash_profile as profile;
-use billium_import::edufy_39cf0ef4::LookupRow;
+use billium_import::legacy_39cf0ef4::LookupRow;
 use billium_ports::CommandBus;
 use billium_store_pg::multiseller::{AdoptedSession, Store};
 

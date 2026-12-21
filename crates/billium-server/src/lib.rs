@@ -17,7 +17,7 @@ mod host_spi;
 use billium_api::{
     AccountingSubscriber, HOST_OPERATIONS_OPENAPI, HostOperations, HttpProfile, LEGACY_OPENAPI,
     LedgerHost, accounting_router, ledger_bindings, router_with_host_spi,
-    router_with_remote_operations,
+    router_with_remote_operations, seller_accounting_router,
 };
 use billium_core::UtcTimestamp;
 use billium_platform::ObservationGrant;
@@ -230,7 +230,11 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
         if composition.accounting_wakeup {
             wakeup_subscriber = Some(subscriber.clone());
         }
-        export = accounting_router(subscriber);
+        export = if settings.seller_routes_only {
+            seller_accounting_router(subscriber)
+        } else {
+            accounting_router(subscriber)
+        };
     }
     if let Some(settings) = config.history_import {
         export = export.merge(settings.router(

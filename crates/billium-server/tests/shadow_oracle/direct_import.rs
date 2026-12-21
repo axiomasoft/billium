@@ -4,7 +4,7 @@ use super::{DonorFixture, SCHOOL};
 use billium_core::PrefixedUlid;
 use billium_import::{
     ApplyHistory, HistoryExport, HistoryKey, HistoryRow, PreviewHistory,
-    edufy_39cf0ef4::{
+    legacy_39cf0ef4::{
         AcceptanceToken, Change, LookupRow, Migration, PROFILE, ReceiptSource, SCHEMA_HASH, Scope,
         classify_and_backfill, synthesize,
     },
@@ -21,7 +21,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::collections::{BTreeMap, HashMap};
 
 const RECOVERY_TENANT: &str = "ten_01J00000000000000000000001";
-const BATCH: &str = "edufy-39cf0ef4-direct";
+const BATCH: &str = "legacy-39cf0ef4-direct";
 const PLATFORM_CORE: &str =
     "packages/core/database/migrations/platform/2026_12_01_100001_create_billium_platform_core.php";
 const DOC_EXTEND: &str = "packages/core/database/migrations/documents/2026_12_02_600005_extend_document_types_and_delivery_tracking.php";
@@ -118,7 +118,7 @@ pub(super) async fn persist_and_load_snapshot(
     let cursor = json!({"position":{"txId":"1","id":"18"},"token":"cur:18"});
     let mut export: HistoryExport = serde_json::from_value(json!({
         "scope":{"installationRef":"inst","sellerRef":SCHOOL,"environment":"test",
-                 "sourceInstallation":"inst","sourceBook":"edufy-39cf0ef4"},
+                 "sourceInstallation":"inst","sourceBook":"legacy-39cf0ef4"},
         "batchId":BATCH,"exportCutoff":"2026-12-01T00:00:10Z","snapshotToken":"snap:39cf0ef4",
         "snapshotCursor":cursor,"throughCursor":cursor,
         "sanitizationPolicy":{"piiRedacted":true,"secretsStripped":true,"policyVersion":"v1"},
@@ -155,7 +155,7 @@ pub(super) async fn persist_and_load_snapshot(
         store.clone(),
         scope.clone(),
         "inst".into(),
-        "edufy-39cf0ef4".into(),
+        "legacy-39cf0ef4".into(),
         Box::new(verifier),
     )?;
 

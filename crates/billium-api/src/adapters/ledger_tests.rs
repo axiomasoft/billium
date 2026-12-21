@@ -28,7 +28,7 @@ pub(super) fn test_host() -> Result<(LedgerHost, Ed25519Signer), Box<dyn Error>>
             },
             grant: ObservationGrant {
                 channel: "payment.observation".into(),
-                source: "embedded-commerz".into(),
+                source: billium_platform::EMBEDDED_PROFILE.into(),
                 lineage: "L1".into(),
                 partition: "part-1".into(),
                 origin: None,

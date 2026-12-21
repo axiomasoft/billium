@@ -5,7 +5,7 @@ mod live;
 mod lock_wait;
 mod shadow_oracle;
 
-use billium_import::edufy_39cf0ef4::SCHEMA_HASH;
+use billium_import::legacy_39cf0ef4::SCHEMA_HASH;
 use live::{Host, Result};
 use serde_json::{Value, json};
 use std::process::Command;
@@ -239,7 +239,7 @@ async fn payments(host: &mut Host) -> Result {
     assert_eq!(list[0]["type"], "allocation.applied");
     assert_eq!(
         list[0]["payload"]["references"]["profile"],
-        billium_import::edufy_39cf0ef4::PROFILE
+        billium_import::legacy_39cf0ef4::PROFILE
     );
     let (facts,confirmed,refund):(i64,i64,i64)=sqlx::query_as("SELECT count(*),count(*) FILTER(WHERE corroborated_at IS NOT NULL AND observation_ref='statement'),
         (SELECT sum((result_json#>>'{money,minor}')::bigint)::bigint FROM billium_host_tasks WHERE state='completed' AND result_json->>'action'='refund')

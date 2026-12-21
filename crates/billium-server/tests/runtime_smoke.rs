@@ -151,6 +151,21 @@ async fn binary_reports_readiness_and_drains() -> Result<(), Box<dyn Error>> {
     }
     #[cfg(not(unix))]
     drop(server);
+    // Independent hosts can opt out of every compatibility route. The
+    // seller-scoped surface still requires a signed request.
+    {
+        let mut independent = config.clone();
+        independent["accounting_subscriber"] = json!({
+            "subscriber":"books", "kid":"subscriber",
+            "public_key":independent["client_key"], "seller_routes_only":true,
+        });
+        let (_server, base) = http_server::start(pg, &independent, &server_key)?;
+        let path = "/billium/v1/sellers/seller-a/accounting/facts";
+        assert_eq!(
+            http.get(format!("{base}{path}")).send().await?.status(),
+            401
+        );
+    }
     if cfg!(feature = "remote") {
         config["profile"] = json!("remote-billium");
         config["accounting_tax_context"] = json!({"taxabilityClass":"out_of_scope"});
