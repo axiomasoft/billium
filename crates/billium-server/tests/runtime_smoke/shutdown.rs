@@ -111,13 +111,10 @@ pub(super) async fn drain_and_replay(
     // The listener must stop accepting before we release the admitted request.
     let addr = origin.strip_prefix("http://").ok_or("missing address")?;
     tokio::time::timeout(Duration::from_secs(1), async {
-        loop {
-            match tokio::net::TcpStream::connect(addr).await {
-                Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => return Ok(()),
-                Err(e) => return Err(e),
-                Ok(_) => tokio::task::yield_now().await,
-            }
+        while !listener_closed(tokio::net::TcpStream::connect(addr).await.map(drop))? {
+            tokio::task::yield_now().await;
         }
+        Ok::<_, std::io::Error>(())
     })
     .await??;
     assert!(server.0.try_wait()?.is_none());
@@ -133,6 +130,34 @@ pub(super) async fn drain_and_replay(
     let (_next, base) = http_server::start(pg, config, key)?;
     let replay = receipt(&verifier, send(&base).await?, true).await?;
     assert_eq!(replay, first);
+    Ok(())
+}
+
+#[cfg(unix)]
+fn listener_closed(probe: std::io::Result<()>) -> std::io::Result<bool> {
+    use std::io::ErrorKind;
+    match probe {
+        Err(e) if e.kind() == ErrorKind::ConnectionRefused => Ok(true),
+        // A probe racing listener shutdown can be reset. Require a fresh refusal.
+        Err(e) if e.kind() == ErrorKind::ConnectionReset => Ok(false),
+        Ok(()) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn listener_reset_requires_another_probe() -> std::io::Result<()> {
+    use std::io::ErrorKind;
+    assert!(!listener_closed(Ok(()))?);
+    assert!(!listener_closed(Err(ErrorKind::ConnectionReset.into()))?);
+    assert!(listener_closed(Err(ErrorKind::ConnectionRefused.into()))?);
+    assert_eq!(
+        listener_closed(Err(ErrorKind::TimedOut.into()))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::TimedOut
+    );
     Ok(())
 }
 
