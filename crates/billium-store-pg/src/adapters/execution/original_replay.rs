@@ -1,10 +1,10 @@
-use super::reconciliation::{MODULES, lock_due};
+use super::reconciliation::{MODULES, egress_class, lock_due};
 use super::{ExecutionContext, PgExecution, applied, prepare, unavailable, with_prefix};
 use crate::{PgFinancialRunner, TenantTx};
 use billium_core::{ProblemCode, UtcTimestamp};
 use billium_execution::{
-    ExecutionCommand, PaymentAction, ReadReconciliation, ReconciliationState, ReplayAuthorization,
-    ReplayOriginal, WriterLease, verify_lease,
+    ExecutionCommand, ReadReconciliation, ReconciliationState, ReplayAuthorization, ReplayOriginal,
+    WriterLease, verify_lease,
 };
 use billium_platform::{
     AppliedCommand, BusinessRefusal, CommandReceipt, FinancialCommand, FinancialOperation,
@@ -69,11 +69,7 @@ impl FinancialOperation<TenantTx> for Authorize<'_> {
         {
             return Err(ProblemCode::RecoveryRequired.into());
         }
-        let class = match original.attempt.operation.action {
-            PaymentAction::Execute | PaymentAction::Authorize => OperationClass::NewIntent,
-            PaymentAction::Refund => OperationClass::OriginalOwnerRefund,
-            _ => OperationClass::FrozenIntentCompletion,
-        };
+        let class = egress_class(original.attempt.operation.action, true);
         crate::adapters::financial_runner::admit_modules(tx, MODULES, class).await?;
         let body = JsonObject::encode(grant)?;
         let id = with_prefix(cmd.id(), "rpl")?;
@@ -141,6 +137,7 @@ impl CommandBus<ExecutionCommand<ReplayOriginal>> for PgExecution {
             let original = self
                 .execute(ctx, ReadReconciliation(request.input.attempt_ref))
                 .await?;
+            let action = original.attempt.operation.action;
             let permission = async {
                 if !original.retry_due
                     || original.outcome.is_some()
@@ -191,8 +188,15 @@ impl CommandBus<ExecutionCommand<ReplayOriginal>> for PgExecution {
             if !receipt.replayed
                 && let ReceiptResult::Accepted { body, .. } = &receipt.result
             {
-                let grant = body.decode()?;
-                super::provider::check_egress(&self.store, ctx).await?;
+                let grant: ReplayAuthorization = body.decode()?;
+                super::reconciliation::check_egress(
+                    &self.store,
+                    ctx,
+                    &grant.attempt_ref,
+                    action,
+                    Some(&grant),
+                )
+                .await?;
                 self.replay
                     .as_ref()
                     .ok_or(ProblemCode::RecoveryRequired)?

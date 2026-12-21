@@ -15,6 +15,52 @@ use sqlx::Row;
 
 pub(super) const MODULES: &[&str] = &["execution", "platform", "ledger"];
 
+pub(super) fn egress_class(action: PaymentAction, replay: bool) -> OperationClass {
+    match action {
+        PaymentAction::Execute | PaymentAction::Authorize if replay => OperationClass::NewIntent,
+        PaymentAction::Refund => OperationClass::OriginalOwnerRefund,
+        _ => OperationClass::FrozenIntentCompletion,
+    }
+}
+
+/// Admission commits before provider I/O. A callback, review, lease expiry
+/// or session change in that gap can invalidate the original permission.
+pub(super) async fn check_egress(
+    store: &crate::PgStore,
+    ctx: &ExecutionContext,
+    attempt: &billium_core::PrefixedUlid,
+    action: PaymentAction,
+    replay: Option<&billium_execution::ReplayAuthorization>,
+) -> Result<(), billium_core::ProblemDetails> {
+    let mut tx = store
+        .begin_write(&ctx.financial.scope)
+        .await
+        .map_err(problem)?;
+    let class = egress_class(action, replay.is_some());
+    crate::adapters::financial_runner::admit(&mut tx, &ctx.financial, MODULES, class).await?;
+    let live: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM billium_execution_attempt a
+         JOIN billium_execution_capacity c ON c.namespace=a.namespace
+         LEFT JOIN billium_execution_original_replay p ON p.id=a.last_replay_ref
+         WHERE a.namespace=$1 AND a.id=$2 AND a.outcome IS NULL AND NOT c.financial_hold
+           AND CASE WHEN $3::text IS NULL THEN a.last_review_ref IS NULL
+                    AND a.last_replay_ref IS NULL AND clock_timestamp() < a.request_deadline
+               ELSE p.approval_ref=$3 AND p.review_ref=a.last_review_ref
+                    AND clock_timestamp() < $4::text::timestamptz END)",
+    )
+    .bind(&ctx.namespace)
+    .bind(attempt.as_str())
+    .bind(replay.map(|grant| &grant.approval_ref))
+    .bind(replay.map(|grant| grant.expires_at.to_string()))
+    .fetch_one(tx.conn())
+    .await
+    .map_err(unavailable)?;
+    if !live {
+        return Err(ProblemCode::RecoveryRequired.into());
+    }
+    tx.commit().await.map_err(problem)
+}
+
 fn stamp(value: String) -> Result<UtcTimestamp, ProblemCode> {
     value.parse().map_err(|_| ProblemCode::LookupUnavailable)
 }

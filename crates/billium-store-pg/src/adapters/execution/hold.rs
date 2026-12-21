@@ -81,8 +81,8 @@ impl FinancialOperation<TenantTx> for Resolve<'_> {
                 false,
             )?);
         }
-        let rows: Vec<(String,String,String)> = sqlx::query_as("SELECT evidence_ref,material,payload FROM
-            (SELECT DISTINCT ON (root_ref) root_ref,evidence_ref,material,payload FROM billium_execution_callback_material
+        let rows: Vec<(String,String)> = sqlx::query_as("SELECT evidence_ref,material FROM
+            (SELECT DISTINCT ON (root_ref) root_ref,evidence_ref,material FROM billium_execution_callback_material
             WHERE namespace=$1 ORDER BY root_ref,provider_revision DESC,evidence_ref DESC) frontier ORDER BY evidence_ref")
             .bind(namespace).fetch_all(tx.conn()).await.map_err(unavailable)?;
         let mut supplied: Vec<&str> = request.material_refs.iter().map(|id| id.as_str()).collect();
@@ -90,8 +90,7 @@ impl FinancialOperation<TenantTx> for Resolve<'_> {
         if supplied != rows.iter().map(|row| row.0.as_str()).collect::<Vec<_>>() {
             return Err(ProblemCode::ObservationConflict.into());
         }
-        let mut exceptional = false;
-        for (_, material, payload) in &rows {
+        for (_, material) in &rows {
             let effect: VerifiedCharge = JsonObject::parse(material.as_bytes())?.decode()?;
             if matches!(
                 effect.material()?.state,
@@ -100,34 +99,42 @@ impl FinancialOperation<TenantTx> for Resolve<'_> {
             ) {
                 return Err(ProblemCode::RecoveryRequired.into());
             }
-            let payload: serde_json::Value = JsonObject::parse(payload.as_bytes())?.decode()?;
-            exceptional |= payload.get("discrepancy").is_some();
         }
+        // A late child can prove a discrepancy without advancing its root's
+        // provider revision. Its evidence is outside the root frontier above.
+        let exceptional: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM billium_execution_callback_material
+             WHERE namespace=$1 AND payload::jsonb ? 'discrepancy')",
+        )
+        .bind(namespace)
+        .fetch_one(tx.conn())
+        .await
+        .map_err(unavailable)?;
         if exceptional && !request.acknowledge_exceptional {
             return Err(ProblemCode::RecoveryRequired.into());
         }
-        let held: i64 = sqlx::query_scalar("SELECT coalesce(sum(greatest(captured,greatest(0,authorized-voided))),0)::bigint FROM (
+        // Validate the numeric total against the ceiling before narrowing.
+        // Exceptional captures across several roots may exceed even i64::MAX.
+        let held: i64 = sqlx::query_scalar("WITH rebuilt AS (
+            SELECT coalesce(sum(greatest(captured,greatest(0,authorized-voided))),0) AS total FROM (
             SELECT r.id,
-            coalesce(max(CASE WHEN a.action IN ('execute','authorize') THEN
+            coalesce(max(CASE WHEN a.action='cancel' AND a.outcome='confirmed' THEN 0
+                WHEN a.action IN ('execute','authorize') THEN
                 CASE WHEN a.outcome='declined' THEN 0 ELSE coalesce(a.actual_minor,a.requested_minor) END END),
                 (r.body::jsonb->'intent'->'money'->>'minor')::bigint) authorized,
             coalesce(sum(coalesce(a.actual_minor,a.requested_minor)) FILTER (WHERE a.action IN ('execute','capture') AND a.outcome='confirmed'),0) captured,
             coalesce(sum(coalesce(a.actual_minor,a.requested_minor)) FILTER (WHERE a.action='void' AND a.outcome='confirmed'),0) voided
             FROM billium_execution_reservation r LEFT JOIN billium_execution_attempt a ON a.reservation_ref=r.id
-            WHERE r.namespace=$1 GROUP BY r.id) roots").bind(namespace).fetch_one(tx.conn()).await.map_err(unavailable)?;
-        let updated = sqlx::query(
-            "UPDATE billium_execution_capacity SET financial_hold=false,held_minor=$2
-            WHERE namespace=$1 AND financial_hold AND ceiling_minor >= $2",
+            WHERE r.namespace=$1 GROUP BY r.id) roots)
+            UPDATE billium_execution_capacity SET financial_hold=false,held_minor=rebuilt.total::bigint
+            FROM rebuilt WHERE namespace=$1 AND financial_hold AND ceiling_minor >= rebuilt.total
+            RETURNING held_minor",
         )
         .bind(namespace)
-        .bind(held)
-        .execute(tx.conn())
+        .fetch_optional(tx.conn())
         .await
         .map_err(unavailable)?
-        .rows_affected();
-        if updated != 1 {
-            return Err(ProblemCode::RecoveryRequired.into());
-        }
+        .ok_or(ProblemCode::RecoveryRequired)?;
         let payload = JsonObject::encode(
             &json!({"resolution":request,"heldMinor":held.to_string(),"exceptionalAcknowledged":exceptional}),
         )?;

@@ -116,44 +116,42 @@ pub(super) async fn next(
          ORDER BY provider_revision DESC LIMIT 1",
     ).bind(&ctx.namespace).bind(&root.intent.operation_ref)
         .fetch_optional(tx.conn()).await.map_err(unavailable)?;
-    let mut late_child = false;
+    let mut totals = material.totals();
     if let Some(frontier) = frontier {
         let prior: VerifiedCharge = JsonObject::parse(frontier.as_bytes())?.decode()?;
         let prior = prior.material()?;
-        late_child = effect.operation_ref != root.intent.operation_ref
+        let late_child = effect.operation_ref != root.intent.operation_ref
             && matches!(
                 material.state,
                 CallbackState::Succeeded | CallbackState::Failed
             )
             && material.provider_revision.get() < prior.provider_revision.get()
             && prior.covers(material);
-        if !late_child
-            && (!material.covers(&prior)
-                || (material.provider_revision.get() <= prior.provider_revision.get()
-                    && !prior.covers(material)))
+        if late_child {
+            // The late child adds to confirmed cash, but its own cumulative
+            // snapshot may predate other accepted effects. Compare to the frontier.
+            totals = prior.totals();
+        } else if !material.covers(&prior)
+            || (material.provider_revision.get() <= prior.provider_revision.get()
+                && !prior.covers(material))
         {
             return Err(ProblemCode::ObservationConflict);
         }
     }
-    let mut contradictory = false;
-    if !late_child {
-        let confirmed: (i64, i64, i64, i64) = sqlx::query_as(
-            "SELECT coalesce(sum(amount) FILTER (WHERE action='authorize'),0)::bigint,
-             coalesce(sum(amount) FILTER (WHERE action IN ('capture','execute')),0)::bigint,
-             coalesce(sum(amount) FILTER (WHERE action='refund'),0)::bigint,
-             coalesce(sum(amount) FILTER (WHERE action='void'),0)::bigint
+    // Keep SUM(bigint) as numeric. Multiple exceptional confirmations can
+    // exceed i64 even though every individual effect is representable.
+    let contradictory: bool = sqlx::query_scalar(
+            "SELECT coalesce(sum(amount) FILTER (WHERE action='authorize'),0) > $5::bigint
+             OR coalesce(sum(amount) FILTER (WHERE action IN ('capture','execute')),0) > $6::bigint
+             OR coalesce(sum(amount) FILTER (WHERE action='refund'),0) > $7::bigint
+             OR coalesce(sum(amount) FILTER (WHERE action='void'),0) > $8::bigint
              FROM (SELECT action,CASE WHEN operation_ref=$3 THEN $4 ELSE coalesce(actual_minor,requested_minor) END amount
              FROM billium_execution_attempt WHERE namespace=$1 AND reservation_ref=$2
              AND (outcome='confirmed' OR operation_ref=$3)) accepted",
         ).bind(&ctx.namespace).bind(root.reservation_ref.as_str()).bind(&effect.operation_ref)
             .bind(if material.state == CallbackState::Succeeded { effect.money.minor } else { 0 })
+            .bind(totals[0].minor).bind(totals[1].minor).bind(totals[2].minor).bind(totals[3].minor)
             .fetch_one(tx.conn()).await.map_err(unavailable)?;
-        contradictory = material
-            .totals()
-            .iter()
-            .zip([confirmed.0, confirmed.1, confirmed.2, confirmed.3])
-            .any(|(total, confirmed)| total.minor < confirmed);
-    }
     let (sequence, revision): (i64, i64) = sqlx::query_as(
         "SELECT coalesce(max(source_sequence) FILTER (WHERE source_lineage=$3),0)+1,
          coalesce(max(operation_revision) FILTER (WHERE operation_ref=$4),0)+1

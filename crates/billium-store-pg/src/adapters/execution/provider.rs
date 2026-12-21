@@ -41,19 +41,6 @@ pub(super) async fn check_hold(tx: &mut TenantTx, namespace: &str) -> Result<(),
     Ok(())
 }
 
-pub(super) async fn check_egress(
-    store: &crate::PgStore,
-    ctx: &ExecutionContext,
-) -> Result<(), billium_core::ProblemDetails> {
-    let mut tx = store
-        .begin_read(&ctx.financial.scope)
-        .await
-        .map_err(problem)?;
-    check_hold(&mut tx, &ctx.namespace).await?;
-    tx.commit().await.map_err(problem)?;
-    Ok(())
-}
-
 /// Read the frozen root by its scoped reservation identity.
 async fn root(
     tx: &mut TenantTx,
@@ -113,10 +100,7 @@ impl FinancialOperation<TenantTx> for Start<'_> {
         let op: ProviderOperation = cmd.input().decode()?;
         let root = self.reservation.as_ref().map_err(|p| *p)?;
         let namespace = &self.ctx.namespace;
-        let now: String = sqlx::query_scalar(
-            "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
-             FROM billium_execution_capacity WHERE namespace=$1 FOR UPDATE",
-        ).bind(namespace).fetch_one(tx.conn()).await.map_err(unavailable)?;
+        lock_capacity(tx, namespace).await?;
         let action = serde_json::to_value(op.action).map_err(|_| ProblemCode::ValidationInvalid)?;
         let action = action.as_str().ok_or(ProblemCode::ValidationInvalid)?;
         let existing: Option<(String, String, String, i64)> = sqlx::query_as(
@@ -139,7 +123,12 @@ impl FinancialOperation<TenantTx> for Start<'_> {
             }
             PrefixedUlid::parse(&id).map_err(|_| ProblemCode::LookupUnavailable)?
         } else {
-            check_hold(tx, namespace).await?;
+            // Read the clock after the lock wait, before accepting a writer lease.
+            let now: String = sqlx::query_scalar(
+                "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+                 FROM billium_execution_capacity WHERE namespace=$1 AND NOT financial_hold",
+            ).bind(namespace).fetch_optional(tx.conn()).await.map_err(unavailable)?
+                .ok_or(ProblemCode::RecoveryRequired)?;
             let session = self
                 .ctx
                 .financial
@@ -184,10 +173,16 @@ impl FinancialOperation<TenantTx> for Start<'_> {
                 },
             )?;
             let id = with_prefix(cmd.id(), "att")?;
-            sqlx::query("INSERT INTO billium_execution_attempt (id,namespace,reservation_ref,operation_ref,action,requested_minor,started_at,request_deadline)
-                VALUES ($1,$2,$3,$4,$5,$6,$7::text::timestamptz,$8::text::timestamptz)")
+            // A child cannot claim the operation of another reserved, unsent root.
+            let inserted = sqlx::query("INSERT INTO billium_execution_attempt (id,namespace,reservation_ref,operation_ref,action,requested_minor,started_at,request_deadline)
+                SELECT $1,$2,$3,$4,$5,$6,$7::text::timestamptz,$8::text::timestamptz
+                WHERE NOT EXISTS (SELECT FROM billium_execution_reservation
+                  WHERE namespace=$2 AND operation_ref=$4 AND id<>$3)")
                 .bind(id.as_str()).bind(namespace).bind(op.reservation_ref.as_str()).bind(&op.operation_ref)
-                .bind(action).bind(op.money.minor).bind(&now).bind(lease.expires_at.to_string()).execute(tx.conn()).await.map_err(unavailable)?;
+                .bind(action).bind(op.money.minor).bind(&now).bind(lease.expires_at.to_string()).execute(tx.conn()).await.map_err(unavailable)?.rows_affected();
+            if inserted != 1 {
+                return Err(ProblemCode::IdempotencyConflict.into());
+            }
             id
         };
         let attempt = PaymentAttempt {
@@ -377,7 +372,14 @@ impl CommandBus<DispatchPayment> for PgExecution {
                     expires_at,
                 )
                 .await?;
-                check_egress(&self.store, ctx).await?;
+                super::reconciliation::check_egress(
+                    &self.store,
+                    ctx,
+                    &attempt.attempt_ref,
+                    attempt.operation.action,
+                    None,
+                )
+                .await?;
                 self.driver
                     .as_ref()
                     .ok_or(ProblemCode::RecoveryRequired)?
