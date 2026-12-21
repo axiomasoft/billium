@@ -2,7 +2,7 @@ name: Set up the Billium Rust workspace
 description: >-
   Installs the toolchain pinned in rust-toolchain.toml, or an explicit one for the MSRV
   check (which then runs `cargo +TOOLCHAIN`, because rust-toolchain.toml wins over
-  `rustup default`), and restores the Cargo cache. Ported from AiFina's setup-rust action.
+  `rustup default`), and restores the Cargo cache.
   Jobs run Cargo from the repository root so .cargo/config.toml (CLIPPY_CONF_DIR) applies.
 
 inputs:

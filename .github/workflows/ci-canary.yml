@@ -1,0 +1,35 @@
+name: CI canary
+on:
+  pull_request:
+    branches: [main]
+    paths: [".github/**"]
+  schedule:
+    - cron: "43 0 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  database:
+    name: Deliberately skipped producer
+    if: github.event_name == 'release'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    steps:
+      - run: exit 1
+
+  check:
+    name: Require CI gate to reject the skip
+    needs: database
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          PRODUCER: ${{ needs.database.result }}
+        run: python3 -B .github/scripts/plan.py canary

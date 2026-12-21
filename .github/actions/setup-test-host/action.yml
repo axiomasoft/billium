@@ -1,0 +1,21 @@
+name: Install the test host
+description: Prepare the signed Laravel client, the clean Composer host and psql on this runner.
+runs:
+  using: composite
+  steps:
+    - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+      with:
+        php-version: "8.4"
+        extensions: sodium
+        tools: composer:v2
+        coverage: none
+    - shell: bash
+      run: |
+        set -euo pipefail
+        composer install --no-interaction --no-progress --prefer-dist --working-dir=bridges/billium-laravel
+        composer install --no-interaction --no-progress --prefer-dist --working-dir=conformance/clients/laravel
+        if ! command -v psql >/dev/null; then
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends postgresql-client
+        fi
+        psql --version
