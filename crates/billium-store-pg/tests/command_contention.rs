@@ -148,13 +148,22 @@ async fn verify(ledger: &Ledger, capacity: i64, posted: i64) -> TestResult {
     let linked: i64 = sqlx::query_scalar(
         "SELECT count(DISTINCT a.id) FROM billium_allocation a
          JOIN billium_idempotency_receipt r ON r.id=a.receipt_id
-         JOIN billium_ledger_origin b ON b.id=r.id AND b.receipt_ref=a.entry_ref
-         JOIN billium_outbox_event e ON e.receipt_id=r.id AND e.type='allocation.applied.v1'
-         JOIN billium_outbox_delivery d ON d.message_id=e.id AND d.destination_ref='delivery'
          WHERE a.entry_ref='allocation:'||r.command_key AND r.command_kind='ledger.allocation'
-           AND r.result::jsonb->'body'=e.payload::jsonb
-           AND e.payload::jsonb->>'allocation_id'=a.id AND e.payload::jsonb->>'amount_minor'='1'
-           AND a.placed_minor=1 AND a.reversed_minor=0 AND a.currency='RUB'",
+           AND a.placed_minor=1 AND a.reversed_minor=0 AND a.currency='RUB'
+           AND EXISTS (SELECT 1 FROM billium_ledger_origin b
+                        WHERE b.id=r.id AND b.receipt_ref=a.entry_ref)
+           AND EXISTS (SELECT 1 FROM billium_outbox_event e
+                        WHERE e.receipt_id=r.id AND e.type='allocation.applied.v1'
+                          AND r.result::jsonb->'body'=e.payload::jsonb
+                          AND e.payload::jsonb->>'allocation_id'=a.id
+                          AND e.payload::jsonb->>'amount_minor'='1'
+                          AND EXISTS (SELECT 1 FROM billium_outbox_delivery d
+                                       WHERE d.tenant_id=e.tenant_id
+                                         AND d.installation_ref=e.installation_ref
+                                         AND d.seller_ref=e.seller_ref
+                                         AND d.environment=e.environment
+                                         AND d.message_id=e.id
+                                         AND d.destination_ref='delivery'))",
     )
     .fetch_one(tx.conn())
     .await?;
@@ -236,6 +245,16 @@ async fn exercise(pg: &TestPg19, load: Load) -> TestResult<Value> {
     verify(&clients[0], capacity, 0).await?;
 
     let report = metrics::measure(clients, load).await?;
+    // Fresh disposable tables may not yet have been analyzed by autovacuum;
+    // update statistics before running multi-table verification queries.
+    let mut admin = PgConnection::connect(&pg.admin_url()).await?;
+    sqlx::query(
+        "ANALYZE billing_test.billium_allocation, billing_test.billium_idempotency_receipt,
+                 billing_test.billium_ledger_origin, billing_test.billium_outbox_event,
+                 billing_test.billium_outbox_delivery",
+    )
+    .execute(&mut admin)
+    .await?;
     for seller in sellers {
         verify(&seller, capacity, capacity).await?;
     }

@@ -183,8 +183,8 @@ async fn capture(
                   ORDER BY e.source_ref, e.evidence_seq),
             ARRAY(SELECT DISTINCT ON (f.source,f.fact_id) f.body FROM billium_usage_fact f
                   WHERE f.metric_ref=$2 AND f.metric_version=$3
-                    AND (f.body::jsonb->>'eventAt')::timestamptz < $6::text::timestamptz
-                    AND ($7 OR (f.body::jsonb->>'eventAt')::timestamptz >= $8::text::timestamptz)
+                    AND f.event_at < $6::text::timestamptz
+                    AND ($7 OR f.event_at >= $8::text::timestamptz)
                   ORDER BY f.source,f.fact_id,f.revision DESC)",
     )
     .bind(&contract.required_sources)

@@ -26,7 +26,7 @@ pub struct LeasedTask {
 // The admin relay may bypass RLS, so the update must enforce the full scope itself.
 const PARK_STALE: &str = "UPDATE billium_host_tasks SET state='parked_stale_epoch',updated_at=now()
     WHERE tenant_id=$1 AND installation_ref=$2 AND environment=$3 AND seller_ref=$4
-      AND state IN ('queued','leased') AND authority_epoch <> $5";
+      AND state IN ('queued','leased') AND (authority_epoch < $5 OR authority_epoch > $5)";
 
 pub(crate) async fn park_stale(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -197,5 +197,5 @@ fn stale_task_parking_requires_full_seller_scope_even_without_rls() {
         assert!(predicates.contains(&format!("{column}=${}", index + 1).as_str()));
     }
     assert!(predicates.contains(&"state IN ('queued','leased')"));
-    assert!(predicates.contains(&"authority_epoch <> $5"));
+    assert!(predicates.contains(&"(authority_epoch < $5 OR authority_epoch > $5)"));
 }
