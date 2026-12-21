@@ -16,7 +16,7 @@ use std::{error::Error, fmt::Write as _, fs, path::Path};
 
 const TENANT: &str = "ten_01J00000000000000000000000";
 const PACKAGE_NAME: &str = "axiomasoft/billium-rust";
-const EXPECTED_COUNT: usize = 45;
+const EXPECTED_COUNT: usize = 46;
 const PARTIAL_LEGACY_COUNT: usize = 6;
 
 type HistoryRow = (String, String, String, String, String, String);

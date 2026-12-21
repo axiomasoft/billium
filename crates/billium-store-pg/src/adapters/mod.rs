@@ -21,6 +21,8 @@ mod feed;
 pub use feed::PgFeed;
 mod financial_runner;
 mod inbox;
+mod metrics;
+pub use metrics::StoreMetricsSnapshot;
 mod migration;
 mod operations;
 mod paritone_migration;

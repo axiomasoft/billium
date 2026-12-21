@@ -115,6 +115,9 @@ async fn isolation(app: &PgPool) -> Result {
             sqlx::query("RESET ALL").execute(app).await?;
         }
     }
+    sqlx::query("SET plan_cache_mode = force_generic_plan")
+        .execute(app)
+        .await?;
     for seller in SELLERS {
         for target in SELLERS {
             let mut tx = app.begin().await?;

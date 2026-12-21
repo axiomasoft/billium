@@ -293,7 +293,7 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
     lifecycle::serve(
         listener,
         lifecycle::routes(app.merge(export), readiness),
-        pool,
+        [pool],
         drain,
         workers,
     )
@@ -417,16 +417,18 @@ async fn run_dynamic(
         "BILLIUM_RELAY_DATABASE_URL",
         "BILLIUM_RELAY_DATABASE_URL_FILE",
     )?)?;
+    let registry = Registry::new(relay.clone());
     let routes = LedgerHost::dynamic_router(
         (config.tenant, config.installation, config.environment),
         (Ed25519Verifier::new(hosts), Ed25519Verifier::new(admins)),
         Ed25519Signer::new(config.server_kid, seed),
-        Registry::new(relay),
-        Store::new(app),
+        registry.clone(),
+        Store::new(app.clone()),
         config.capabilities,
         max_rps,
     );
-    axum::serve(tokio::net::TcpListener::bind(config.listen).await?, routes).await?;
+    let listener = tokio::net::TcpListener::bind(config.listen).await?;
+    lifecycle::serve_dynamic(listener, routes, app, relay, registry).await?;
     Ok(())
 }
 

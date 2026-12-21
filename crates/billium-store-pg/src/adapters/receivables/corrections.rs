@@ -44,7 +44,7 @@ impl LockedInvoice {
         .bind(reference)
         .fetch_optional(tx.conn())
         .await
-        .map_err(unavailable)?
+        .map_err(|e| tx.unavailable(e))?
         .ok_or(ProblemCode::ReferenceUnknown)?;
         // Read after the lock so an issue that just committed has visible evidence.
         let issue_receipt = sqlx::query_scalar("SELECT src.receipt_id FROM billium_ledger_origin b
@@ -148,7 +148,7 @@ impl Mutation for AdjustObligation {
         let (id, currency, open, basis, gross): (String,String,i64,String,i64) = sqlx::query_as(
             "SELECT id,currency,open_minor,basis_ref,amount_due_minor+adjusted_minor FROM billium_obligation
              WHERE billing_account_ref=$1 AND obligation_ref=$2 FOR UPDATE")
-            .bind(&self.billing_account_ref).bind(&self.obligation_ref).fetch_optional(tx.conn()).await.map_err(unavailable)?
+            .bind(&self.billing_account_ref).bind(&self.obligation_ref).fetch_optional(tx.conn()).await.map_err(|e| tx.unavailable(e))?
             .ok_or(ProblemCode::ReferenceUnknown)?;
         if self.money.currency.as_str() != currency {
             return Err(ProblemCode::MoneyCurrencyMismatch);
@@ -156,7 +156,7 @@ impl Mutation for AdjustObligation {
         // Probe membership after acquiring the obligation lock, as in issue_invoice.
         let invoice: Option<(String,String,i64,i64)> = sqlx::query_as("SELECT i.id,i.status,i.total_minor,l.tax_minor
             FROM billium_invoice_line l JOIN billium_invoice i ON i.id=l.invoice_id WHERE l.obligation_id=$1 FOR UPDATE OF i")
-            .bind(&id).fetch_optional(tx.conn()).await.map_err(unavailable)?;
+            .bind(&id).fetch_optional(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
         if invoice
             .as_ref()
             .is_some_and(|(_, status, _, _)| status != "draft")

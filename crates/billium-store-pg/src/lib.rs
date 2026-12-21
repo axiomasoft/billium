@@ -15,7 +15,7 @@ pub use adapters::{
 };
 pub use adapters::{
     BalanceDelta, CheckServerAdmission, LegacyReallocation, OperationalMetrics,
-    ReadOperationalMetrics, ReadReallocationReceipt,
+    ReadOperationalMetrics, ReadReallocationReceipt, StoreMetricsSnapshot,
 };
 pub use application::CommandLeaseEpoch;
 pub use domain::{AdoptedSession, FinancialContext, TenantScope};
@@ -85,7 +85,7 @@ mod seller_policy_tests {
                     .unwrap()
                     .1;
                 for column in ["tenant_id", "installation_ref", "environment", "seller_ref"] {
-                    let check = format!("{column} = billium_guc('app.{column}')");
+                    let check = format!("{column} = (SELECT billium_guc('app.{column}'))");
                     assert_eq!(
                         isolation
                             .split_whitespace()

@@ -57,6 +57,7 @@ async fn usage_admission_preserves_original_replays_and_conflicts() -> Result<()
     let fixture = support::Fixture::install(TestPg19::shared()?).await?;
     let (_, store) = fixture.connect().await?;
     let scope = TenantScope::new(support::TENANT, "usage-installation", "seller-1", "test")?;
+    check_range_bounds(&store, &scope).await?;
     let mut setup = store.begin_write(&scope).await?;
     sqlx::query(
         "INSERT INTO billium_module_state (id,tenant_id,installation_ref,module_id,state,config_revision,schema_version,generation)
@@ -364,5 +365,54 @@ async fn usage_admission_preserves_original_replays_and_conflicts() -> Result<()
     );
     TestPg19::shared()?.restart()?;
     aggregate_replay::revisions(&fixture, &usage, &ctx, &replayed, &host).await?;
+    Ok(())
+}
+
+async fn check_range_bounds(
+    store: &billium_store_pg::PgStore,
+    scope: &TenantScope,
+) -> Result<(), Box<dyn Error>> {
+    let mut tx = store.begin_write(scope).await?;
+    sqlx::query(
+        "INSERT INTO billium_usage_source_head (id,source_ref)
+        VALUES ('ush_01J00000000000000000000000','bounds')",
+    )
+    .execute(tx.conn())
+    .await?;
+    for (seq, body, expected) in [
+        (
+            1_i64,
+            r#"{"rangeStartMicros":-9223372036854775808,"rangeEndMicros":"9223372036854775807"}"#,
+            (Some(i64::MIN), Some(i64::MAX)),
+        ),
+        (
+            2,
+            r#"{"rangeStartMicros":"-42","rangeEndMicros":0}"#,
+            (Some(-42), Some(0)),
+        ),
+        (
+            3,
+            r#"{"rangeStartMicros":-9223372036854775809,"rangeEndMicros":"9999999999999999999"}"#,
+            (None, None),
+        ),
+        (
+            4,
+            r#"{"rangeStartMicros":null,"rangeEndMicros":1.5}"#,
+            (None, None),
+        ),
+        (5, r#"{"rangeEndMicros":"invalid"}"#, (None, None)),
+    ] {
+        let bounds: (Option<i64>, Option<i64>) = sqlx::query_as(
+            "INSERT INTO billium_usage_source_completeness (id,source_ref,evidence_seq,body)
+             VALUES ($1,'bounds',$2,$3) RETURNING range_start_micros,range_end_micros",
+        )
+        .bind(PrefixedUlid::from_parts("usc", 0, 0, u64::try_from(seq)?)?.as_str())
+        .bind(seq)
+        .bind(body)
+        .fetch_one(tx.conn())
+        .await?;
+        assert_eq!(bounds, expected);
+    }
+    tx.rollback().await?;
     Ok(())
 }

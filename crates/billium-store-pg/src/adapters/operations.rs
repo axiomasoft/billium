@@ -2,9 +2,7 @@ use billium_core::ProblemCode;
 use billium_platform::OperationClass;
 use billium_ports::{PortFuture, SemanticQuery};
 
-use super::{
-    ObservationContext, PgStore, financial_runner::admit, query::problem, receipt::unavailable,
-};
+use super::{ObservationContext, PgStore, financial_runner::admit, query::problem};
 use crate::FinancialContext;
 
 /// Check a writable runtime connection and the selected module and session barriers.
@@ -35,7 +33,7 @@ impl SemanticQuery<CheckServerAdmission> for PgStore {
             .bind(&self.schema.0)
             .fetch_one(tx.conn())
             .await
-            .map_err(unavailable)?;
+            .map_err(|e| tx.unavailable(e))?;
             if !writable {
                 return Err(ProblemCode::AuthDenied.into());
             }
@@ -111,7 +109,7 @@ impl SemanticQuery<ReadOperationalMetrics> for PgStore {
             )
             .fetch_one(tx.conn())
             .await
-            .map_err(unavailable)?;
+            .map_err(|e| tx.unavailable(e))?;
             let (unknown, expired_attempts) = if query.execution {
                 let (unknown, expired): (i64, i64) = sqlx::query_as(
                     "SELECT count(*) FILTER (WHERE request_deadline IS NULL OR request_deadline <= transaction_timestamp()),
@@ -120,7 +118,7 @@ impl SemanticQuery<ReadOperationalMetrics> for PgStore {
                 )
                 .fetch_one(tx.conn())
                 .await
-                .map_err(unavailable)?;
+                .map_err(|e| tx.unavailable(e))?;
                 (Some(unknown), Some(expired))
             } else {
                 (None, None)
@@ -140,7 +138,7 @@ impl SemanticQuery<ReadOperationalMetrics> for PgStore {
                 )
                 .fetch_all(tx.conn())
                 .await
-                .map_err(unavailable)?
+                .map_err(|e| tx.unavailable(e))?
                 .into_iter()
                 .map(|(currency, receivables, cash, exposure)| BalanceDelta {
                     currency,

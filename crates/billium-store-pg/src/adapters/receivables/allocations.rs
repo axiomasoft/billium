@@ -64,9 +64,9 @@ impl Posting {
             credit_id,placed_minor,reversed_minor,reverses_id,cause,occurred_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::text::timestamptz)")
             .bind(id.as_str()).bind(part).bind(entry).bind(cmd.id().as_str()).bind(&self.account).bind(&self.currency)
             .bind(&self.obligation).bind(&self.payment).bind(&self.credit).bind(self.placed).bind(self.reversed)
-            .bind(&self.original_id).bind(cause).bind(at.to_string()).execute(tx.conn()).await.map_err(posting_error)?;
+            .bind(&self.original_id).bind(cause).bind(at.to_string()).execute(tx.conn()).await.inspect_err(|e| tx.observe_error(e)).map_err(posting_error)?;
         let invoice: Option<(String,String)>=sqlx::query_as("SELECT i.invoice_ref,i.status FROM billium_invoice_line l JOIN billium_invoice i ON i.id=l.invoice_id WHERE l.obligation_id=$1")
-            .bind(&self.obligation).fetch_optional(tx.conn()).await.map_err(unavailable)?;
+            .bind(&self.obligation).fetch_optional(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
         let (invoice_ref, invoice_status) = invoice.unzip();
         let mut body = json!({"receipt_ref":entry,"billing_account_ref":self.account,"obligation_ref":self.obligation_ref,
             "allocation_id":id.as_str(),"obligation_id":self.obligation,"payment_id":self.payment,"customer_credit_id":self.credit,
@@ -115,7 +115,7 @@ impl Mutation for Allocate {
         at: UtcTimestamp,
     ) -> Result<AppliedCommand, ProblemCode> {
         let (debt,currency):(String,String)=sqlx::query_as("SELECT id,currency FROM billium_obligation WHERE billing_account_ref=$1 AND obligation_ref=$2")
-            .bind(&self.billing_account_ref).bind(&self.obligation_ref).fetch_optional(tx.conn()).await.map_err(unavailable)?.ok_or(ProblemCode::ReferenceUnknown)?;
+            .bind(&self.billing_account_ref).bind(&self.obligation_ref).fetch_optional(tx.conn()).await.map_err(|e| tx.unavailable(e))?.ok_or(ProblemCode::ReferenceUnknown)?;
         if self.money.currency.as_str() != currency {
             return Err(ProblemCode::MoneyCurrencyMismatch);
         }
@@ -125,12 +125,12 @@ impl Mutation for Allocate {
                 operation_ref,
             } => {
                 let id:String= sqlx::query_scalar("SELECT id FROM billium_observed_payment WHERE source_authority=$1 AND operation_ref=$2 AND parent_id IS NULL")
-                    .bind(source_authority).bind(operation_ref).fetch_optional(tx.conn()).await.map_err(unavailable)?.ok_or(ProblemCode::ReferenceUnknown)?;
+                    .bind(source_authority).bind(operation_ref).fetch_optional(tx.conn()).await.map_err(|e| tx.unavailable(e))?.ok_or(ProblemCode::ReferenceUnknown)?;
                 (Some(id), None, operation_ref)
             }
             AllocationSource::CustomerCredit { credit_ref } => {
                 let id:String= sqlx::query_scalar("SELECT id FROM billium_customer_credit WHERE billing_account_ref=$1 AND credit_ref=$2")
-                    .bind(&self.billing_account_ref).bind(credit_ref).fetch_optional(tx.conn()).await.map_err(unavailable)?.ok_or(ProblemCode::ReferenceUnknown)?;
+                    .bind(&self.billing_account_ref).bind(credit_ref).fetch_optional(tx.conn()).await.map_err(|e| tx.unavailable(e))?.ok_or(ProblemCode::ReferenceUnknown)?;
                 (None, Some(id), credit_ref)
             }
         };
@@ -190,7 +190,7 @@ impl Mutation for ReverseAllocation {
         .bind(&self.original_entry_ref)
         .fetch_optional(tx.conn())
         .await
-        .map_err(unavailable)?
+        .map_err(|e| tx.unavailable(e))?
         .ok_or(ProblemCode::ReferenceUnknown)?;
         let currency: &str = row.try_get("currency").map_err(unavailable)?;
         if self

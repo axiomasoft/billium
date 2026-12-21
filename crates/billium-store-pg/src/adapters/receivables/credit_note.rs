@@ -10,7 +10,7 @@ use super::{
     corrections::{LockedInvoice, Original},
     event, part_id,
     reallocations::{Release, ReleaseScope},
-    unavailable, write_error,
+    write_error,
 };
 use crate::TenantTx;
 
@@ -59,7 +59,7 @@ pub(super) async fn write_part(
              WHERE o.billing_account_ref=$1 AND i.invoice_ref=$2 AND o.obligation_ref=ANY($3)
              ORDER BY o.id FOR UPDATE OF o")
             .bind(&note.billing_account_ref).bind(&note.invoice_ref).bind(&refs)
-            .fetch_all(tx.conn()).await.map_err(unavailable)?;
+            .fetch_all(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
     if rows.len() != refs.len() {
         return Err(ProblemCode::ReferenceUnknown);
     }

@@ -209,7 +209,7 @@ impl FinancialOperation<TenantTx> for Reduce<'_> {
              ON r.id=a.reservation_ref WHERE a.namespace=$1 AND a.operation_ref=$2
              FOR UPDATE OF a")
             .bind(&self.ctx.namespace).bind(&charge.operation_ref).fetch_optional(tx.conn()).await
-            .map_err(unavailable)?.ok_or(ProblemCode::ReferenceUnknown)?;
+            .map_err(|e| tx.unavailable(e))?.ok_or(ProblemCode::ReferenceUnknown)?;
         let root: Reservation = JsonObject::parse(root.as_bytes())?.decode()?;
         let action: PaymentAction =
             serde_json::from_value(action.into()).map_err(|_| ProblemCode::LookupUnavailable)?;

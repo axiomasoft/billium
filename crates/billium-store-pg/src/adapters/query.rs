@@ -26,7 +26,10 @@ impl SemanticQuery<CommandLeaseEpoch> for PgStore {
             let epoch = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
                 .fetch_optional(tx.conn())
                 .await
-                .map_err(StoreError::from)
+                .map_err(|error| {
+                    tx.observe_error(&error);
+                    StoreError::from(error)
+                })
                 .map_err(problem)?;
             tx.commit().await.map_err(problem)?;
             Ok(epoch)

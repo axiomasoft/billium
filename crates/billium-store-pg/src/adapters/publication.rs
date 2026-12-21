@@ -1,7 +1,6 @@
 use billium_core::{PrefixedUlid, ProblemCode};
 use billium_platform::{OutboxCommand, valid_reference};
 
-use super::receipt::unavailable;
 use crate::TenantTx;
 
 impl TenantTx {
@@ -26,7 +25,7 @@ impl TenantTx {
         .bind(&envelope)
         .execute(self.conn())
         .await
-        .map_err(unavailable)?
+        .map_err(|e| self.unavailable(e))?
         .rows_affected();
         if inserted == 1 {
             return enqueue(self, &command.id, &destinations).await;
@@ -43,7 +42,7 @@ impl TenantTx {
         .bind(&destinations)
         .fetch_one(self.conn())
         .await
-        .map_err(unavailable)?;
+        .map_err(|e| self.unavailable(e))?;
         if !same {
             return Err(ProblemCode::IdempotencyConflict);
         }
@@ -74,7 +73,7 @@ pub(super) async fn enqueue(
         .bind(destinations)
         .execute(tx.conn())
         .await
-        .map_err(unavailable)?;
+        .map_err(|e| tx.unavailable(e))?;
     }
     Ok(())
 }

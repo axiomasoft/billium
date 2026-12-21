@@ -362,6 +362,6 @@ pub(super) async fn module_barrier(tx: &mut TenantTx, exclusive: bool) -> Result
         "SELECT CASE WHEN $1 THEN pg_advisory_xact_lock(lock_id) ELSE pg_advisory_xact_lock_shared(lock_id) END
          FROM (SELECT hashtextextended(json_build_array('billium.module',
             current_setting('billium.tenant_id'),current_setting('billium.installation_ref'))::text,0) AS lock_id) AS scope")
-         .bind(exclusive).execute(tx.conn()).await.map_err(unavailable)?;
+         .bind(exclusive).execute(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
     Ok(())
 }

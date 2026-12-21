@@ -4,7 +4,7 @@ use sqlx_core::migrate::{Migration, MigrationType, Migrator};
 
 const PLATFORM: &str = include_str!("../../../../migrations/platform/0001_installation_state.sql");
 
-pub(super) fn legacy_scripts() -> [(i64, &'static str, &'static str); 45] {
+pub(super) fn legacy_scripts() -> [(i64, &'static str, &'static str); 46] {
     [
         (1, "installation state", PLATFORM),
         (
@@ -226,6 +226,11 @@ pub(super) fn legacy_scripts() -> [(i64, &'static str, &'static str); 45] {
             45,
             "usage fact event_at index",
             include_str!("../../../../migrations/usage/0045_usage_fact_event_at.sql"),
+        ),
+        (
+            46,
+            "usage completeness range index",
+            include_str!("../../../../migrations/usage/0046_usage_completeness_range.sql"),
         ),
     ]
 }

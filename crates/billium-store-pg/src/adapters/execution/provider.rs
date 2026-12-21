@@ -1,4 +1,4 @@
-use super::{ExecutionContext, PgExecution, applied, prepare, problem, unavailable, with_prefix};
+use super::{ExecutionContext, PgExecution, applied, prepare, problem, with_prefix};
 use crate::{
     PgFinancialRunner, TenantTx,
     adapters::collection::{self, egress},
@@ -22,7 +22,7 @@ pub(super) async fn lock_capacity(tx: &mut TenantTx, namespace: &str) -> Result<
         .bind(namespace)
         .fetch_optional(tx.conn())
         .await
-        .map_err(unavailable)?
+        .map_err(|e| tx.unavailable(e))?
         .ok_or(ProblemCode::ReferenceUnknown)?;
     Ok(())
 }
@@ -34,7 +34,7 @@ pub(super) async fn check_hold(tx: &mut TenantTx, namespace: &str) -> Result<(),
     .bind(namespace)
     .fetch_one(tx.conn())
     .await
-    .map_err(unavailable)?;
+    .map_err(|e| tx.unavailable(e))?;
     if held {
         return Err(ProblemCode::RecoveryRequired);
     }
@@ -54,7 +54,7 @@ async fn root(
     .bind(id.as_str())
     .fetch_optional(tx.conn())
     .await
-    .map_err(unavailable)?
+    .map_err(|e| tx.unavailable(e))?
     .ok_or(ProblemCode::ReferenceUnknown)?;
     JsonObject::parse(row.as_bytes())?.decode()
 }
@@ -111,7 +111,7 @@ impl FinancialOperation<TenantTx> for Start<'_> {
         .bind(&op.operation_ref)
         .fetch_optional(tx.conn())
         .await
-        .map_err(unavailable)?;
+        .map_err(|e| tx.unavailable(e))?;
         let created = existing.is_none();
         let attempt_ref = if let Some((id, reservation, stored_action, minor)) = existing {
             if reservation != op.reservation_ref.as_str()
@@ -127,7 +127,7 @@ impl FinancialOperation<TenantTx> for Start<'_> {
             let now: String = sqlx::query_scalar(
                 "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
                  FROM billium_execution_capacity WHERE namespace=$1 AND NOT financial_hold",
-            ).bind(namespace).fetch_optional(tx.conn()).await.map_err(unavailable)?
+            ).bind(namespace).fetch_optional(tx.conn()).await.map_err(|e| tx.unavailable(e))?
                 .ok_or(ProblemCode::RecoveryRequired)?;
             let session = self
                 .ctx
@@ -164,7 +164,7 @@ impl FinancialOperation<TenantTx> for Start<'_> {
                  coalesce(sum(CASE WHEN action IN ('execute','capture') AND outcome='confirmed' THEN coalesce(actual_minor,requested_minor)
                     WHEN action='refund' THEN -coalesce(actual_minor,requested_minor) ELSE 0 END),0)::bigint
                  FROM billium_execution_attempt WHERE reservation_ref=$1 AND outcome IS DISTINCT FROM 'declined'",
-            ).bind(op.reservation_ref.as_str()).fetch_one(tx.conn()).await.map_err(unavailable)?;
+            ).bind(op.reservation_ref.as_str()).fetch_one(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
             op.validate(
                 root,
                 ProviderCapacity {
@@ -179,7 +179,7 @@ impl FinancialOperation<TenantTx> for Start<'_> {
                 WHERE NOT EXISTS (SELECT FROM billium_execution_reservation
                   WHERE namespace=$2 AND operation_ref=$4 AND id<>$3)")
                 .bind(id.as_str()).bind(namespace).bind(op.reservation_ref.as_str()).bind(&op.operation_ref)
-                .bind(action).bind(op.money.minor).bind(&now).bind(lease.expires_at.to_string()).execute(tx.conn()).await.map_err(unavailable)?.rows_affected();
+                .bind(action).bind(op.money.minor).bind(&now).bind(lease.expires_at.to_string()).execute(tx.conn()).await.map_err(|e| tx.unavailable(e))?.rows_affected();
             if inserted != 1 {
                 return Err(ProblemCode::IdempotencyConflict.into());
             }
@@ -257,7 +257,7 @@ impl FinancialOperation<TenantTx> for Finish<'_> {
         .bind(attempt.attempt_ref.as_str())
         .execute(tx.conn())
         .await
-        .map_err(unavailable)?
+        .map_err(|e| tx.unavailable(e))?
         .rows_affected();
         if changed != 1 {
             let stored: Option<String> =
@@ -265,7 +265,7 @@ impl FinancialOperation<TenantTx> for Finish<'_> {
                     .bind(attempt.attempt_ref.as_str())
                     .fetch_one(tx.conn())
                     .await
-                    .map_err(unavailable)?;
+                    .map_err(|e| tx.unavailable(e))?;
             if stored.as_deref() != Some(outcome) {
                 return Err(ProblemCode::RecoveryRequired.into());
             }
@@ -289,7 +289,7 @@ impl FinancialOperation<TenantTx> for Finish<'_> {
             .bind(attempt.attempt_ref.as_str())
             .execute(tx.conn())
             .await
-            .map_err(unavailable)?;
+            .map_err(|e| tx.unavailable(e))?;
         }
         let result = OutcomeReceipt {
             attempt_ref: &attempt.attempt_ref,
@@ -398,7 +398,7 @@ impl CommandBus<DispatchPayment> for PgExecution {
                 .bind(&ctx.namespace)
                 .fetch_one(tx.conn())
                 .await
-                .map_err(unavailable)?;
+                .map_err(|e| tx.unavailable(e))?;
                 tx.commit().await.map_err(problem)?;
                 match stored.as_deref() {
                     Some("confirmed") => ProviderOutcome::Confirmed,

@@ -50,7 +50,7 @@ async fn read(
         .bind(id.as_str())
         .fetch_optional(tx.conn())
         .await
-        .map_err(unavailable)?
+        .map_err(|e| tx.unavailable(e))?
         .map(view)
         .transpose()
 }

@@ -154,7 +154,7 @@ impl CommandBus<ReleaseUnsent> for PgRelay {
             .bind(unsent.attempts)
             .execute(tx.conn())
             .await
-            .map_err(unavailable)?;
+            .map_err(|e| tx.unavailable(e))?;
             tx.commit().await.map_err(problem)
         })
     }
@@ -190,7 +190,7 @@ impl CommandBus<DeliveryCommand> for PgRelay {
                         .bind(token.as_str())
                         .fetch_all(conn)
                         .await
-                        .map_err(unavailable)?;
+                        .map_err(|e| tx.unavailable(e))?;
                     let claims = rows
                         .into_iter()
                         .map(|row| {
@@ -230,7 +230,7 @@ impl CommandBus<DeliveryCommand> for PgRelay {
                         .bind(self.backoff_seconds)
                         .execute(conn)
                         .await
-                        .map_err(unavailable)?;
+                        .map_err(|e| tx.unavailable(e))?;
                     DeliveryResult::Changed(rows.rows_affected() == 1)
                 }
                 DeliveryCommand::Requeue { id, now } => {
@@ -239,7 +239,7 @@ impl CommandBus<DeliveryCommand> for PgRelay {
                             consecutive_failures = 0, last_error_class = NULL
                          WHERE destination_ref = $1 AND message_id = $2 AND status = 'parked'",
                     ).bind(&self.destination).bind(id.as_str()).bind(now.to_string())
-                        .execute(conn).await.map_err(unavailable)?;
+                        .execute(conn).await.map_err(|e| tx.unavailable(e))?;
                     DeliveryResult::Changed(rows.rows_affected() == 1)
                 }
             };

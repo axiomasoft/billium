@@ -91,19 +91,47 @@ async fn run_client(
     Ok(samples)
 }
 
-pub(super) async fn measure(clients: Vec<Ledger>, load: Load) -> TestResult<Value> {
+pub(super) async fn measure(
+    clients: Vec<Ledger>,
+    stores: Vec<billium_store_pg::PgStore>,
+    load: Load,
+) -> TestResult<(Value, billium_store_pg::StoreMetricsSnapshot)> {
+    for store in &stores {
+        assert_eq!(
+            store.metrics(),
+            billium_store_pg::StoreMetricsSnapshot::default()
+        );
+    }
     let start = Arc::new(Barrier::new(load.width + 1));
     let mut tasks = JoinSet::new();
-    for (index, ledger) in clients.into_iter().enumerate() {
+    for (index, mut ledger) in clients.into_iter().enumerate() {
+        ledger.store = stores[if load.scenario == Scenario::Tenants {
+            0
+        } else {
+            index
+        }]
+        .clone();
         tasks.spawn(run_client(ledger, index, load, start.clone()));
     }
-    let before = Instant::now();
+    let started = Instant::now();
     start.wait().await;
     let mut results = Vec::new();
     while let Some(result) = tasks.join_next().await {
         results.push(result?.map_err(|err| err.to_string())?);
     }
-    let elapsed = before.elapsed().as_micros();
+    let elapsed = started.elapsed().as_micros();
+    let mut delta = billium_store_pg::StoreMetricsSnapshot::default();
+    for store in stores {
+        let now = store.metrics();
+        delta.pool_acquire_count += now.pool_acquire_count;
+        delta.pool_acquire_wait_us += now.pool_acquire_wait_us;
+        delta.pool_acquire_max_us = delta.pool_acquire_max_us.max(now.pool_acquire_max_us);
+        delta.pool_acquire_timeouts += now.pool_acquire_timeouts;
+        delta.lock_timeouts += now.lock_timeouts;
+        delta.deadlocks += now.deadlocks;
+        delta.statement_timeouts += now.statement_timeouts;
+        delta.serialization_failures += now.serialization_failures;
+    }
     let mut totals = Samples::default();
     let mut receipts = HashMap::new();
     for samples in results {
@@ -140,7 +168,7 @@ pub(super) async fn measure(clients: Vec<Ledger>, load: Load) -> TestResult<Valu
         "replays": percentiles(&mut totals.replays),
         "conflicts": percentiles(&mut totals.conflicts),
     });
-    Ok(report)
+    Ok((report, delta))
 }
 
 // Nearest rank over all completed calls, including time acquiring a connection.
