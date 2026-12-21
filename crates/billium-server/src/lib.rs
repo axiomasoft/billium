@@ -293,7 +293,7 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
     lifecycle::serve(
         listener,
         lifecycle::routes(app.merge(export), readiness),
-        pool,
+        [pool],
         drain,
         workers,
     )
@@ -427,14 +427,8 @@ async fn run_dynamic(
         config.capabilities,
         max_rps,
     );
-    adapters::lifecycle::serve_dynamic(
-        tokio::net::TcpListener::bind(config.listen).await?,
-        routes,
-        app,
-        relay,
-        registry,
-    )
-    .await?;
+    let listener = tokio::net::TcpListener::bind(config.listen).await?;
+    lifecycle::serve_dynamic(listener, routes, app, relay, registry).await?;
     Ok(())
 }
 

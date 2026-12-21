@@ -21,7 +21,8 @@ const EVENT: CommandIdentity<'static> = CommandIdentity {
     digest: "capture-request",
     opaque_digest: "capture-receipt",
 };
-const NOW: i64 = 1_798_761_600;
+// Keep synthetic reservations independent of the test runner's date.
+const NOW: i64 = 253_402_300_000;
 
 async fn installation() -> Result<(PgConnection, Registry, Store)> {
     // All database addresses come exclusively from the ephemeral PG19 fixture.
@@ -152,6 +153,7 @@ async fn catalog(owner: &mut PgConnection) -> Result {
     assert_eq!(guarded, total);
     let grants: bool = sqlx::query_scalar(
         "SELECT NOT has_table_privilege('billium_app','billium_request_nonces','SELECT,INSERT,DELETE')
+          AND NOT has_any_column_privilege('billium_relay','billium_request_nonces','UPDATE')
           AND NOT has_any_column_privilege('billium_app','billium_hash_profiles','INSERT,UPDATE')
           AND NOT has_column_privilege('billium_app','billium_seller_registry','authority_epoch','UPDATE')
           AND NOT has_any_column_privilege('billium_relay','billium_command_journal','SELECT,UPDATE')
@@ -309,9 +311,44 @@ async fn upgrade_preserves_seller_history_and_pending_work() -> Result {
         registry.reserve_nonce("sweep", "active-1", NOW).await,
         Err(Error::Replay)
     ));
+    for (cutoff, limit) in [
+        (NOW, -1),
+        (NOW, 0),
+        (NOW, 10_001),
+        (i64::MIN, 1),
+        (i64::MAX, 1),
+    ] {
+        assert!(matches!(
+            registry.prune_expired_nonces(cutoff, limit).await,
+            Err(Error::Invalid)
+        ));
+    }
     assert!(matches!(
-        registry.prune_expired_nonces(NOW, 0).await,
-        Err(Error::Invalid)
+        registry.reserve_nonce("sweep", "stale", 0).await,
+        Err(Error::Replay)
     ));
+    assert_eq!(registry.prune_due_nonces(10_000).await.map_err(storage)?, 0);
+    assert_eq!(
+        registry
+            .prune_expired_nonces(-1, 1)
+            .await
+            .map_err(storage)?,
+        0
+    );
+    assert_eq!(
+        registry
+            .prune_expired_nonces(NOW + 60, 10_000)
+            .await
+            .map_err(storage)?,
+        0
+    );
+    // Four registration/admission nonces and the active sweep nonce expire together.
+    assert_eq!(
+        registry
+            .prune_expired_nonces(NOW + 61, 10_000)
+            .await
+            .map_err(storage)?,
+        5
+    );
     Ok(())
 }

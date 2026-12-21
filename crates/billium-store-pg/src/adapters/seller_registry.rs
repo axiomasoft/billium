@@ -170,17 +170,19 @@ impl Registry {
         ts: i64,
     ) -> Result<ReservedRequest<'_>, Error> {
         let mut tx = begin_runtime(&self.0, "billium_relay", None, true).await?;
-        let inserted = sqlx::query(
+        // A body read or unique-index wait may outlive the signed window.
+        // Check the database clock after insertion, before granting admission.
+        let fresh: Option<bool> = sqlx::query_scalar(
             "INSERT INTO billium_request_nonces(kid, nonce, expires_at)
              VALUES ($1,$2, TIMESTAMPTZ 'epoch' + ($3::bigint + 61) * interval '1 second')
-             ON CONFLICT DO NOTHING",
+             ON CONFLICT DO NOTHING RETURNING expires_at > clock_timestamp()",
         )
         .bind(kid)
         .bind(nonce)
         .bind(ts)
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?;
-        if inserted.rows_affected() != 1 {
+        if fresh != Some(true) {
             return Err(Error::Replay);
         }
         tx.commit().await?;
@@ -194,6 +196,19 @@ impl Registry {
     /// Delete up to `limit` expired request nonces using the expiry index
     /// without requiring UPDATE privilege on `billium_relay`.
     pub async fn prune_expired_nonces(&self, now_ts: i64, limit: i64) -> Result<u64, Error> {
+        // Whole Unix seconds for UTC years 0001..9999, including pre-epoch dates.
+        if !(-62_135_596_800..=253_402_300_799).contains(&now_ts) {
+            return Err(Error::Invalid);
+        }
+        self.prune(Some(now_ts), limit).await
+    }
+
+    /// Use the same database clock for expiry across all dynamic server replicas.
+    pub async fn prune_due_nonces(&self, limit: i64) -> Result<u64, Error> {
+        self.prune(None, limit).await
+    }
+
+    async fn prune(&self, now_ts: Option<i64>, limit: i64) -> Result<u64, Error> {
         if !(1..=10_000).contains(&limit) {
             return Err(Error::Invalid);
         }
@@ -202,7 +217,8 @@ impl Registry {
             "DELETE FROM billium_request_nonces
              WHERE ctid = ANY(ARRAY(
                  SELECT ctid FROM billium_request_nonces
-                 WHERE expires_at <= TIMESTAMPTZ 'epoch' + $1::bigint * interval '1 second'
+                 WHERE expires_at <= coalesce(TIMESTAMPTZ 'epoch' + $1::bigint * interval '1 second',
+                                              statement_timestamp())
                  ORDER BY expires_at
                  LIMIT $2
              ))",
