@@ -180,9 +180,18 @@ impl Mutation for ReverseAllocation {
         reference: &str,
         at: UtcTimestamp,
     ) -> Result<AppliedCommand, ProblemCode> {
-        let row=sqlx::query("SELECT a.*,o.obligation_ref FROM billium_allocation a JOIN billium_obligation o ON o.id=a.obligation_id
-            WHERE a.billing_account_ref=$1 AND (a.entry_ref=$2 OR a.id=$2)")
-            .bind(&self.billing_account_ref).bind(&self.original_entry_ref).fetch_optional(tx.conn()).await.map_err(unavailable)?.ok_or(ProblemCode::ReferenceUnknown)?;
+        let row = sqlx::query(
+            "SELECT a.id,a.entry_ref,a.billing_account_ref,a.obligation_id,
+                a.currency,a.payment_id,a.credit_id,a.placed_minor,o.obligation_ref
+            FROM billium_allocation a JOIN billium_obligation o ON o.id=a.obligation_id
+            WHERE a.billing_account_ref=$1 AND (a.entry_ref=$2 OR a.id=$2)",
+        )
+        .bind(&self.billing_account_ref)
+        .bind(&self.original_entry_ref)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(unavailable)?
+        .ok_or(ProblemCode::ReferenceUnknown)?;
         let currency: &str = row.try_get("currency").map_err(unavailable)?;
         if self
             .remainder

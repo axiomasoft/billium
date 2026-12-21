@@ -26,7 +26,7 @@ pub struct LeasedTask {
 // The admin relay may bypass RLS, so the update must enforce the full scope itself.
 const PARK_STALE: &str = "UPDATE billium_host_tasks SET state='parked_stale_epoch',updated_at=now()
     WHERE tenant_id=$1 AND installation_ref=$2 AND environment=$3 AND seller_ref=$4
-      AND state IN ('queued','leased') AND authority_epoch <> $5";
+      AND state IN ('queued','leased') AND (authority_epoch < $5 OR authority_epoch > $5)";
 
 pub(crate) async fn park_stale(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -96,16 +96,18 @@ impl ScopedTx<'_> {
         )
         .await?;
         let rows = sqlx::query_as(
-            "WITH candidates AS (
+            "WITH candidates AS MATERIALIZED (
                 SELECT task_id FROM billium_host_tasks
                 WHERE authority_epoch=$1 AND kind=ANY($2)
                   AND (state='queued' OR (state='leased' AND lease_expires_at <= clock_timestamp()))
                 ORDER BY journal_seq, task_id LIMIT $3 FOR UPDATE SKIP LOCKED
+             ), claims AS MATERIALIZED (
+                SELECT task_id, clock_timestamp() AS claimed_at FROM candidates
              )
              UPDATE billium_host_tasks t SET state='leased', lease_token=gen_random_uuid(),
-               updated_at=statement_timestamp(), journal_seq=$5,
-               lease_expires_at=statement_timestamp()+$4::integer*interval '1 second'
-             FROM candidates c WHERE t.task_id=c.task_id AND t.authority_epoch=$1
+               updated_at=c.claimed_at, journal_seq=$5,
+               lease_expires_at=c.claimed_at+$4::integer*interval '1 second'
+             FROM claims c WHERE t.task_id=c.task_id AND t.authority_epoch=$1
              RETURNING t.task_id,t.kind,t.payload_json::text,t.lease_token::text,
                        t.causation_ref,t.idempotency_key,t.authority_epoch,t.journal_seq",
         )
@@ -150,20 +152,37 @@ impl ScopedTx<'_> {
         result: Option<&str>,
         seq: i64,
     ) -> Result<String, Error> {
-        sqlx::query_scalar("UPDATE billium_host_tasks SET
+        // UPDATE can evaluate its predicate before waiting for a row lock.
+        // Sample the clock only after owning the task, once for both the
+        // expiry check and renewal, preserving the original lease duration.
+        sqlx::query_scalar(
+            "WITH owned AS MATERIALIZED (
+                SELECT task_id FROM billium_host_tasks
+                WHERE task_id=$1 AND lease_token::text=$2 AND state='leased'
+                  AND authority_epoch=$3 FOR UPDATE
+            ), checked AS MATERIALIZED (
+                SELECT task_id, clock_timestamp() AS checked_at FROM owned
+            )
+            UPDATE billium_host_tasks t SET
             state=CASE WHEN $4::text IS NULL THEN 'leased' ELSE 'completed' END,
             result_json=$4::text::jsonb, journal_seq=$5,
             lease_token=CASE WHEN $4 IS NULL THEN lease_token END,
-            lease_expires_at=CASE WHEN $4 IS NULL THEN statement_timestamp()+(lease_expires_at-updated_at) END,
-            updated_at=statement_timestamp()
-            WHERE task_id=$1 AND lease_token::text=$2 AND state='leased'
-              AND authority_epoch=$3 AND lease_expires_at > clock_timestamp()
+            lease_expires_at=CASE WHEN $4 IS NULL THEN checked_at+(lease_expires_at-updated_at) END,
+            updated_at=checked_at
+            FROM checked c WHERE t.task_id=c.task_id AND t.lease_expires_at > c.checked_at
               AND (kind <> 'dispatch_payment' OR $4 IS NULL OR
                   (payload_json->>'provider' = ($4::text::jsonb)->>'provider'
                    AND payload_json->>'execution_id' = ($4::text::jsonb)->>'execution_id'))
-            RETURNING kind")
-            .bind(id).bind(token).bind(self.session.authority_epoch()).bind(result).bind(seq)
-            .fetch_optional(&mut *self.tx).await?.ok_or(Error::Conflict)
+            RETURNING kind",
+        )
+        .bind(id)
+        .bind(token)
+        .bind(self.session.authority_epoch())
+        .bind(result)
+        .bind(seq)
+        .fetch_optional(&mut *self.tx)
+        .await?
+        .ok_or(Error::Conflict)
     }
 }
 
@@ -178,5 +197,5 @@ fn stale_task_parking_requires_full_seller_scope_even_without_rls() {
         assert!(predicates.contains(&format!("{column}=${}", index + 1).as_str()));
     }
     assert!(predicates.contains(&"state IN ('queued','leased')"));
-    assert!(predicates.contains(&"authority_epoch <> $5"));
+    assert!(predicates.contains(&"(authority_epoch < $5 OR authority_epoch > $5)"));
 }

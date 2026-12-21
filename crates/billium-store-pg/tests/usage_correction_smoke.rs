@@ -1,6 +1,8 @@
 //! PHP a3910f4 CorrectionIntegrationSmokeTest::test_late_usage_reprices_full_original_period.
 #[path = "support/active_session.rs"]
 mod active_session;
+#[path = "support/correction_fixture.rs"]
+mod correction_fixture;
 #[path = "support/correction_period.rs"]
 mod correction_period;
 #[path = "support/isolation.rs"]
@@ -53,40 +55,16 @@ const NOW: &str = "2026-11-15T00:00:00Z";
 
 #[path = "support/usage_host.rs"]
 mod usage_host;
-use correction_period::submission;
+use correction_fixture::{command, submission};
 use usage_host::Host;
-
-fn command<C>(n: u64, input: C) -> Result<ScheduleCommand<C>, Box<dyn Error>> {
-    Ok(ScheduleCommand {
-        id: ledger::id(n)?,
-        received_at: NOW.parse()?,
-        input,
-    })
-}
 
 #[tokio::test]
 async fn late_usage_books_original_period_delta_once() -> Result<(), Box<dyn Error>> {
     let pg = TestPg19::shared()?;
     let started = Instant::now();
     let fixture = support::Fixture::install(pg).await?;
-    let (_, store) = fixture.connect().await?;
-    let scope = TenantScope::new(
-        support::TENANT,
-        "correction-installation",
-        "seller-1",
-        "test",
-    )?;
-    active_session::install_active_session(pg, &store, &scope).await?;
+    let (store, scope) = correction_fixture::install(pg, &fixture).await?;
     let ctx = ledger::context(&scope)?;
-    let mut setup = store.begin_write(&scope).await?;
-    sqlx::query(
-        "INSERT INTO billium_module_state (id,tenant_id,installation_ref,module_id,state,config_revision,schema_version,generation)
-         VALUES ('mod_01J00000000000000000000002',current_setting('billium.tenant_id'),current_setting('billium.installation_ref'),'rating','accepting',1,2,1),
-                ('mod_01J00000000000000000000003',current_setting('billium.tenant_id'),current_setting('billium.installation_ref'),'schedule','accepting',1,3,1),
-                ('mod_01J00000000000000000000004',current_setting('billium.tenant_id'),current_setting('billium.installation_ref'),'usage','accepting',1,1,1)",
-    ).execute(setup.conn()).await?;
-    setup.commit().await?;
-
     let FactDocument::V2(fact) = serde_json::from_slice(FACT)? else {
         return Err("missing usage fact fixture".into());
     };
@@ -168,23 +146,8 @@ async fn late_usage_books_original_period_delta_once() -> Result<(), Box<dyn Err
             },
         })
     };
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct SnapshotPin {
-        snapshot_ref: PrefixedUlid,
-        snapshot_digest: String,
-    }
-    let pin = |receipt: &billium_platform::CommandReceipt| -> Result<_, Box<dyn Error>> {
-        let SnapshotPin {
-            snapshot_ref,
-            snapshot_digest,
-        } = ledger::accepted(receipt)?.decode()?;
-        Ok(UsageRevision {
-            snapshot_ref,
-            snapshot_digest,
-            group: window.group.clone(),
-        })
-    };
+    let pin =
+        |receipt: &billium_platform::CommandReceipt| correction_fixture::pin(receipt, &window);
     let initial = usage
         .dispatch(&usage_ctx, "freeze-original", freeze(4, None)?)
         .await
@@ -494,5 +457,13 @@ async fn late_usage_books_original_period_delta_once() -> Result<(), Box<dyn Err
         pin(&restored)?,
     )
     .await?;
-    Ok(())
+    correction_fixture::reject_mixed_customers(
+        &finance,
+        &schedule,
+        &usage,
+        &usage_ctx,
+        freeze(909, Some(pin(&restored)?.snapshot_digest))?,
+        occurrence.occurrence_ref,
+    )
+    .await
 }

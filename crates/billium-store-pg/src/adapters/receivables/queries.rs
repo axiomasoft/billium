@@ -33,15 +33,30 @@ fn obligation(row: PgRow) -> Result<Obligation, ProblemCode> {
     })
 }
 
-const DUE_FIRST_PAGE: &str = "SELECT * FROM billium_obligation_view WHERE billing_account_ref=$1
-    AND open_minor>0 AND due_at <= $2::text::timestamptz
-    AND (collection_eligible_at IS NULL OR collection_eligible_at <= $2::text::timestamptz)
-    ORDER BY due_at,id LIMIT $3";
+// A pool may serve several installation schemas. Project only portable
+// types: each schema has a different OID for the tenant_id domain.
+macro_rules! obligation_query {
+    ($filter:literal) => {
+        concat!(
+            "SELECT id, obligation_ref, basis_ref, customer_ref, component_ref,
+                    terms_digest, status, open_minor, currency, invoice_ref, revision, due_policy
+             FROM billium_obligation_view WHERE billing_account_ref=$1 AND ",
+            $filter
+        )
+    };
+}
 
-const DUE_AFTER_CURSOR: &str = "SELECT * FROM billium_obligation_view WHERE billing_account_ref=$1
-    AND open_minor>0 AND due_at <= $2::text::timestamptz
+const DUE_FIRST_PAGE: &str = obligation_query!(
+    "open_minor>0 AND due_at <= $2::text::timestamptz
     AND (collection_eligible_at IS NULL OR collection_eligible_at <= $2::text::timestamptz)
-    AND (due_at,id) > ($3::text::timestamptz,$4) ORDER BY due_at,id LIMIT $5";
+    ORDER BY due_at,id LIMIT $3"
+);
+
+const DUE_AFTER_CURSOR: &str = obligation_query!(
+    "open_minor>0 AND due_at <= $2::text::timestamptz
+    AND (collection_eligible_at IS NULL OR collection_eligible_at <= $2::text::timestamptz)
+    AND (due_at,id) > ($3::text::timestamptz,$4) ORDER BY due_at,id LIMIT $5"
+);
 
 impl SemanticQuery<ReadObligation> for PgStore {
     type Context = TenantScope;
@@ -53,8 +68,13 @@ impl SemanticQuery<ReadObligation> for PgStore {
     ) -> PortFuture<'a, Obligation> {
         Box::pin(async move {
             let mut tx = self.begin_read(ctx).await.map_err(problem)?;
-            let row = sqlx::query("SELECT * FROM billium_obligation_view WHERE billing_account_ref=$1 AND obligation_ref=$2")
-                .bind(query.account).bind(query.reference).fetch_optional(tx.conn()).await.map_err(unavailable)?.ok_or(ProblemCode::ReferenceUnknown)?;
+            let row = sqlx::query(obligation_query!("obligation_ref=$2"))
+                .bind(query.account)
+                .bind(query.reference)
+                .fetch_optional(tx.conn())
+                .await
+                .map_err(unavailable)?
+                .ok_or(ProblemCode::ReferenceUnknown)?;
             let result = obligation(row)?;
             tx.commit().await.map_err(problem)?;
             Ok(result)
@@ -227,16 +247,16 @@ impl SemanticQuery<ReadInvoiceCorrections> for PgStore {
             .await
             .map_err(unavailable)?
             .ok_or(ProblemCode::ReferenceUnknown)?;
-            // Each OR arm is driven by its own index (invoice_id, obligation_id); a plain
-            // `invoice_id=$2 OR obligation_id IN (...)` fell back to a sequential scan.
+            // A single correction receipt can span invoices. Match the complete journal
+            // key and use both indexes so pre-invoice adjustments are included once.
             let rows = sqlx::query("SELECT receipt_id,issue_receipt_id,kind,evidence,
                 to_char(occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS at
-                FROM billium_receivable_correction c WHERE billing_account_ref=$1 AND receipt_id IN (
-                    SELECT receipt_id FROM billium_receivable_correction WHERE invoice_id=$2
+                FROM billium_receivable_correction c WHERE billing_account_ref=$1 AND (receipt_id,part) IN (
+                    SELECT receipt_id,part FROM billium_receivable_correction WHERE invoice_id=$2
                     UNION ALL
-                    SELECT c2.receipt_id FROM billium_invoice_line l
+                    SELECT c2.receipt_id,c2.part FROM billium_invoice_line l
                       JOIN billium_receivable_correction c2 ON c2.obligation_id=l.obligation_id WHERE l.invoice_id=$2)
-                ORDER BY occurred_at,receipt_id")
+                ORDER BY occurred_at,receipt_id,part")
                 .bind(query.account).bind(id).fetch_all(tx.conn()).await.map_err(unavailable)?;
             let entries = rows
                 .into_iter()

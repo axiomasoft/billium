@@ -7,6 +7,8 @@ pub(super) struct ExportConfig {
     pub subscriber: String,
     pub kid: String,
     pub public_key: String,
+    #[serde(default)]
+    pub seller_routes_only: bool,
     pub wakeup_url: Option<String>,
     pub wakeup_ca_pem: Option<PathBuf>,
 }

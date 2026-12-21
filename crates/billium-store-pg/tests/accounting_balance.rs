@@ -1,12 +1,12 @@
-//! AiFina 2ca8d48, SEAM-BIL-ACC62-RECON-002: partial settlement at cursor 10450.
-use billium_core::Money;
-use billium_finbridge::ReadBalance;
+//! SEAM-BIL-ACC62-RECON-002: partial settlement at cursor 10450.
+use billium_core::{DecimalId, Money, ProblemCode};
+use billium_finbridge::{AckFacts, ReadBalance};
 use billium_ledger::{
     Allocate, AllocationSource, CreateInvoice, InvoiceLineInput, IssueInvoice,
     RecordCustomerCredit, RecordObligation,
 };
 use billium_platform::JsonObject;
-use billium_ports::SemanticQuery;
+use billium_ports::{CommandBus, SemanticQuery};
 use billium_store_pg::TenantScope;
 use billium_testkit::TestPg19;
 use serde_json::{Value, json};
@@ -64,6 +64,23 @@ async fn checkpoint_matches_journal_and_consumer_registers() -> Result<(), Box<d
     historical["money"] = serde_json::to_value(billium_core::MoneyWire(capture))?;
     historical["money"]["amount"] = json!("100000.0");
     historical_fact::seed(&ledger.store, &scope, historical).await?;
+    // The imported stream begins at 10448. A missing position must never be
+    // accepted, even when a previous ack is already further along.
+    for through in [10447, 10448, 10447] {
+        let ack = AckFacts {
+            subscriber: "books".into(),
+            through: DecimalId::new(through)?,
+        };
+        let result = ledger
+            .store
+            .dispatch(&scope, &through.to_string(), ack)
+            .await;
+        if through == 10448 {
+            assert_eq!(result.map_err(|p| p.title)?.get(), through);
+        } else {
+            assert_eq!(result.unwrap_err().code(), ProblemCode::ValidationInvalid);
+        }
+    }
     accepted(
         &ledger
             .dispatch(

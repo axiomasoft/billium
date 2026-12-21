@@ -99,13 +99,14 @@ impl SemanticQuery<ReadOperationalMetrics> for PgStore {
                 .map_err(problem)?;
             let (lag_seconds, parked, expired_claims) = sqlx::query_as(
                 "SELECT coalesce(greatest(0, floor(extract(epoch FROM
-                    transaction_timestamp() - min(coalesce(e.occurred_at, d.available_at))))), 0)::bigint,
+                    transaction_timestamp() - min(coalesce(
+                        (SELECT e.occurred_at FROM billium_outbox_event e WHERE e.id = d.event_id),
+                        d.available_at))))), 0)::bigint,
                  count(*) FILTER (WHERE d.status = 'parked') +
                     (SELECT count(*) FROM billium_inbox_message
                         WHERE status IN ('parked_gap', 'parked_dependency')),
                  count(*) FILTER (WHERE d.status = 'in_flight' AND d.claim_until <= transaction_timestamp())
                  FROM billium_outbox_delivery d
-                 LEFT JOIN billium_outbox_event e ON e.id = d.event_id
                  WHERE d.status <> 'delivered'",
             )
             .fetch_one(tx.conn())

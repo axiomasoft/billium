@@ -5,7 +5,7 @@ use billium_platform::{CommandReceipt, JsonObject, OperationClass};
 use billium_ports::{CommandBus, PortFuture, SemanticQuery};
 use billium_rating::{
     BookRating, BookRatingInput, FrozenBasis, FrozenComponent, FrozenUsage, PriceVersion,
-    RatingEngine, RatingPeriod, RatingRun, ReplayRating, UsageRevision,
+    RatingEngine, RatingOccurrence, RatingRun, ReplayRating, UsageRevision,
 };
 use billium_usage::{AggregateSnapshot, digest};
 
@@ -62,6 +62,7 @@ impl CommandBus<BookRating> for PgPricing {
                     run_ref: with_prefix(claimant.id(), "rat")?,
                 },
                 claimant.digest(),
+                None,
             )
             .await?;
             tx.event_destinations.clone_from(&self.event_destinations);
@@ -121,6 +122,7 @@ pub(super) async fn correction_usage(
     scope: &TenantScope,
     previous: &RatingRun,
     pin: &UsageRevision,
+    customer_ref: &str,
 ) -> Result<FrozenUsage, ProblemCode> {
     let [component] = previous.basis.components.as_slice() else {
         return Err(ProblemCode::ValidationInvalid);
@@ -139,7 +141,8 @@ pub(super) async fn correction_usage(
         tx,
         scope,
         &component.price,
-        previous.basis.occurrence.period,
+        &previous.basis.occurrence,
+        (&component.input.component_ref, Some(customer_ref)),
         pin,
         &sources,
     )
@@ -169,6 +172,7 @@ pub(super) async fn book_in_tx(
     input: BookRatingInput,
     booking: BookingIdentity<'_>,
     digest: &str,
+    customer_ref: Option<&str>,
 ) -> Result<(RatingRun, bool), ProblemCode> {
     RatingEngine::validate_input(&input)?;
     let occurrence_ref = &input.occurrence.occurrence_ref;
@@ -180,9 +184,17 @@ pub(super) async fn book_in_tx(
         .await
         .map_err(unavailable)?;
     if let Some(run) = existing(tx, occurrence_ref, digest).await? {
+        // A direct BookRating can have frozen the basis before a schedule
+        // creates its obligation. That command carries no customer identity.
+        if customer_ref.is_some()
+            && input.components.iter().any(|line| line.usage.is_some())
+            && freeze(tx, scope, input, customer_ref).await? != run.basis
+        {
+            return Err(ProblemCode::UsageConflict);
+        }
         return Ok((run, false));
     }
-    let basis = freeze(tx, scope, input).await?;
+    let basis = freeze(tx, scope, input, customer_ref).await?;
     let run = RatingEngine::run(booking.run_ref, basis)?;
     insert(tx, &run, (booking.receipt_id, booking.part), digest).await?;
     Ok((run, true))
@@ -234,12 +246,12 @@ async fn freeze(
     tx: &mut TenantTx,
     scope: &TenantScope,
     input: BookRatingInput,
+    customer_ref: Option<&str>,
 ) -> Result<FrozenBasis, ProblemCode> {
     let fraction = input
         .occurrence
         .proration
         .resolve(input.occurrence.period)?;
-    let period = input.occurrence.period;
     let ids: Vec<_> = input
         .components
         .iter()
@@ -252,7 +264,18 @@ async fn freeze(
             .await?
             .ok_or(ProblemCode::ReferenceUnknown)?;
         let usage = match &line.usage {
-            Some(pin) => Some(load_usage(tx, scope, &price, period, pin, &sources).await?),
+            Some(pin) => Some(
+                load_usage(
+                    tx,
+                    scope,
+                    &price,
+                    &input.occurrence,
+                    (&line.component_ref, customer_ref),
+                    pin,
+                    &sources,
+                )
+                .await?,
+            ),
             None => None,
         };
         components.push(FrozenComponent {
@@ -296,24 +319,46 @@ async fn load_usage(
     tx: &mut TenantTx,
     scope: &TenantScope,
     price: &PriceVersion,
-    period: RatingPeriod,
+    occurrence: &RatingOccurrence,
+    (component_ref, customer_ref): (&str, Option<&str>),
     pin: &UsageRevision,
     sources: &BTreeMap<String, String>,
 ) -> Result<FrozenUsage, ProblemCode> {
     let series = sources
         .get(pin.snapshot_ref.as_str())
         .ok_or(ProblemCode::ReferenceUnknown)?;
-    let body: String = sqlx::query_scalar(
-        "SELECT body FROM billium_usage_aggregate WHERE series_digest=$1
+    // A group can span several accounts within one seller. Check every
+    // admitted revision against its immutable attribution before charging.
+    // An empty window has no members and may still produce a zero charge.
+    let (body, attributed): (String, bool) = sqlx::query_as(
+        "SELECT a.body, NOT EXISTS (
+            SELECT FROM jsonb_to_recordset(a.body::jsonb#>'{content,members}')
+                AS m(source text, \"factId\" text, revision bigint, \"factDigest\" text)
+            LEFT JOIN billium_usage_fact f
+                ON f.source=m.source AND f.fact_id=m.\"factId\" AND f.revision=m.revision
+            WHERE (f.body::jsonb->>'digest'=m.\"factDigest\"
+                AND f.attribution_snapshot::jsonb#>>'{attribution,billingAccountRef}'=$2
+                AND f.attribution_snapshot::jsonb#>>'{attribution,agreementRef}'=$3
+                AND f.attribution_snapshot::jsonb#>>'{attribution,componentRef}'=$4
+                AND ($5::text IS NULL OR f.attribution_snapshot::jsonb#>>'{attribution,customerRef}'=$5)
+            ) IS NOT TRUE
+         )
+         FROM billium_usage_aggregate a WHERE series_digest=$1
          ORDER BY snapshot_revision DESC LIMIT 1",
     )
     .bind(series)
+    .bind(&occurrence.billing_account_ref)
+    .bind(&occurrence.agreement_ref)
+    .bind(component_ref)
+    .bind(customer_ref)
     .fetch_one(tx.conn())
     .await
     .map_err(unavailable)?;
     let snapshot: AggregateSnapshot = decode(&body)?;
     let content = snapshot.content;
-    if snapshot.snapshot_ref != pin.snapshot_ref || snapshot.snapshot_digest != pin.snapshot_digest
+    if !attributed
+        || snapshot.snapshot_ref != pin.snapshot_ref
+        || snapshot.snapshot_digest != pin.snapshot_digest
     {
         return Err(ProblemCode::UsageConflict);
     }
@@ -327,8 +372,8 @@ async fn load_usage(
         || content.environment != scope.environment
         || content.policy.unit != price.unit
         || content.window.group != pin.group
-        || content.window.interval.start.inner() != period.start.inner()
-        || content.window.interval.end.inner() != period.end.inner()
+        || content.window.interval.start.inner() != occurrence.period.start.inner()
+        || content.window.interval.end.inner() != occurrence.period.end.inner()
     {
         return Err(ProblemCode::ValidationInvalid);
     }

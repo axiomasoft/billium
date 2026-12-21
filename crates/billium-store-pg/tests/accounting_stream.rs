@@ -211,8 +211,18 @@ async fn reverse_commit_then_restart_and_backfill() -> Result<()> {
     let _lost_response = ack(&reader, &a, 2).await?;
     pg.restart()?;
     let restarted = writer(&fixture, &a).await?;
-    assert_eq!(ack(&restarted, &a, 1).await?, 2);
-    assert_eq!(ack(&restarted, &a, 2).await?, 2);
+    // Stale and duplicate retries should not queue behind a subscriber writer.
+    let mut held = reader.begin_write(&a).await?;
+    sqlx::query(
+        "SELECT through_seq FROM billium_accounting_ack WHERE subscriber='books' FOR UPDATE",
+    )
+    .fetch_one(held.conn())
+    .await?;
+    for cursor in [1, 2] {
+        let result = tokio::time::timeout(Duration::from_secs(3), ack(&restarted, &a, cursor));
+        assert_eq!(result.await??, 2);
+    }
+    held.rollback().await?;
     assert_eq!(ack(&other, &b, 1).await?, 1);
     check_balances(&restarted, &a, &[2, 1]).await?;
     assert_eq!(page(&restarted, &a, 0).await?, (head, facts));

@@ -86,8 +86,19 @@ pub(super) async fn apply(
     {
         return Err(ProblemCode::ValidationInvalid);
     }
-    let slot_component = sponsored_slot::validate_correction(tx, &original, &input.usage).await?;
-    let usage = correction_usage(tx, scope, &previous, &input.usage).await?;
+    let component = match sponsored_slot::validate_correction(tx, &original, &input.usage).await? {
+        Some(component) => component,
+        None => {
+            revision::load(tx, &original.schedule_ref, Some(original.schedule_revision))
+                .await?
+                .ok_or(ProblemCode::LookupUnavailable)?
+                .1
+                .terms
+                .component
+        }
+    };
+    let usage =
+        correction_usage(tx, scope, &previous, &input.usage, &component.customer_ref).await?;
     let (corrected, delta) =
         rerate_usage_with_tax(&previous, with_prefix(cmd.id(), "rat")?, usage, input.tax)?;
 
@@ -118,17 +129,6 @@ pub(super) async fn apply(
     if delta.gross.minor != 0 {
         admit_modules(tx, &["ledger"], OperationClass::NewIntent).await?;
         if delta.gross.minor > 0 {
-            let component = match slot_component {
-                Some(component) => component,
-                None => {
-                    revision::load(tx, &original.schedule_ref, Some(original.schedule_revision))
-                        .await?
-                        .ok_or(ProblemCode::LookupUnavailable)?
-                        .1
-                        .terms
-                        .component
-                }
-            };
             let obligation_ref = with_prefix(cmd.id(), "obl")?;
             let obligation = RecordObligation {
                 obligation_ref: obligation_ref.to_string(),

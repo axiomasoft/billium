@@ -2,7 +2,7 @@
 //! |---|---|---|
 //! | Billium a3910f4, InvoiceCommandsTest::test_draft_attaches_obligations_numbers_nothing_and_replays_by_business_identity | o1 and o2, in that order | 700 + 300 gross, 100 included tax, 900 subtotal, same business receipt under another key |
 //! | Billium a3910f4, ledger migration 200003, billium_issue_invoice | Issue the unallocated draft and replay | issued revision 2, one publication, no legal number |
-//! | Billium `a3910f4`, ReceivableFactMapper; AiFina `2ca8d48`, accounting.fact.v1 | Publish invoice through PgFinancialRunner | 1000 minor, one immutable projection, three pinned hashes, isolated seller |
+//! | Billium `a3910f4`, ReceivableFactMapper; FinBridge accounting.fact.v1 | Publish invoice through PgFinancialRunner | 1000 minor, one immutable projection, three pinned hashes, isolated seller |
 use std::error::Error;
 
 use billium_core::{Money, ProblemCode, UtcTimestamp};

@@ -298,7 +298,15 @@ async fn book(
         }],
     };
     let digest = digest(&booking, "digest")?;
-    book_in_tx(tx, scope, booking, identity, &digest).await
+    book_in_tx(
+        tx,
+        scope,
+        booking,
+        identity,
+        &digest,
+        Some(&component.customer_ref),
+    )
+    .await
 }
 
 async fn insert(

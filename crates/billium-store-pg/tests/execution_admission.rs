@@ -186,6 +186,6 @@ async fn qualified_intent_reserves_once_and_missing_host_fails_closed() -> Resul
             .collect::<Vec<_>>(),
         [ProblemCode::AuthorizationCapacityExceeded]
     );
-    provider::partial_capture(open, &fixture, &writer, result).await?;
+    provider::partial_capture(open, &fixture, &scope, &writer, result).await?;
     Ok(())
 }

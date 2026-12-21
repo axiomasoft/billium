@@ -25,6 +25,8 @@ mod active_session;
 mod crash;
 #[path = "support/dependency_retry.rs"]
 mod dependency_retry;
+#[path = "delivery_custody/lease.rs"]
+mod lease;
 #[path = "support/relay_backlog.rs"]
 mod relay_backlog;
 mod support;
@@ -352,7 +354,6 @@ async fn relay_and_inbox_preserve_custody_after_lost_ack() -> Result<(), Box<dyn
         "smoke ran in {:?}",
         started.elapsed()
     );
-    relay_backlog::verify(&fixture, &store, &scope, &mut owner).await?;
     context
         .grant
         .origin
@@ -360,5 +361,42 @@ async fn relay_and_inbox_preserve_custody_after_lost_ack() -> Result<(), Box<dyn
         .expect("qualified origin")
         .owner = "owner-1".into();
     dependency_retry::verify(&store, &mut context).await?;
+    // Sequences 1..=3 have been accounted for. A gap and a colliding
+    // publication must not advance custody or hide the valid tail.
+    for (sequence, seed, expected) in [(6, 60, 3), (5, 50, 3), (5, 51, 3), (4, 40, 6)] {
+        let event = format!("gap-{seed}");
+        let raw = InboxCommand::Receive {
+            partition_id: id("prt", seed)?,
+            bytes: observation_bytes("gap", &event, "L1", sequence)?,
+            application_id: None,
+        };
+        let result = inbox
+            .dispatch(&context, id("ibx", seed)?.as_str(), raw)
+            .await
+            .map_err(|p| p.title)?;
+        assert_eq!(
+            result.status.as_deref(),
+            Some(if seed == 51 {
+                "quarantined"
+            } else {
+                "parked_gap"
+            })
+        );
+        let positions: (i64, i64) = sqlx::query_as(
+            "SELECT custody_sequence, accounted_sequence FROM billing_test.billium_feed_partition",
+        )
+        .fetch_one(&mut owner)
+        .await?;
+        assert_eq!(positions, (expected, 3));
+    }
+    assert_eq!(
+        inbox
+            .execute(&context, InboxQuery::Next)
+            .await
+            .map_err(|p| p.title)?,
+        Some(id("ibx", 40)?.to_string())
+    );
+    relay_backlog::verify(&fixture, &store, &scope, &mut owner).await?;
+    lease::verify(&fixture, &store, &scope).await?;
     Ok(())
 }

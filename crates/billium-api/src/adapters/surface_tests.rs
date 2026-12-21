@@ -55,7 +55,7 @@ fn php_route_matrix() {
         "collection.authorize.v1",
     ]);
     for profile in [
-        HttpProfile::EmbeddedCommerz,
+        HttpProfile::EMBEDDED,
         HttpProfile::LedgerOnly,
         HttpProfile::StandaloneBillium,
         HttpProfile::RemoteBillium,

@@ -18,7 +18,7 @@ pub(super) async fn record(
     effect: FiscalActualEffect,
     evidence: ProjectFiscal,
 ) -> Result<(JsonObject, bool), ProblemCode> {
-    if effect.execution_profile != "embedded-commerz"
+    if effect.execution_profile != billium_platform::EMBEDDED_PROFILE
         || effect.money != evidence.money
         || !valid_reference(&evidence.evidence_ref)
         || (evidence.status == ExternalFiscalStatus::Registered
@@ -35,7 +35,7 @@ pub(super) async fn record(
     };
     let projection = Projection {
         effect,
-        source_authority: "embedded-commerz".into(),
+        source_authority: billium_platform::EMBEDDED_PROFILE.into(),
         outcome: evidence,
     };
     let body = JsonObject::encode(&projection)?;

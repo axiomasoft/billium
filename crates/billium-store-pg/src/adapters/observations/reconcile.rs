@@ -40,15 +40,26 @@ impl FinancialOperation<TenantTx> for RefundReconciler {
         {
             return Err(ProblemCode::ValidationInvalid.into());
         }
-        let (pay,revision,expected,currency): (String,i64,i64,String) = sqlx::query_as(
-            "SELECT p.id,r.revision,r.refunded_minor,p.currency FROM billium_observed_payment p JOIN billium_payment_revision r
-             ON r.payment_id=p.id AND r.revision=p.applied_revision WHERE p.source_authority=$1 AND p.operation_ref=$2
-             AND p.parent_id IS NULL FOR UPDATE OF p")
-            .bind(&q.source_authority).bind(&q.payment_ref).fetch_optional(tx.conn()).await.map_err(unavailable)?
-            .ok_or(ProblemCode::ReferenceUnknown)?;
-        let waiting: bool = sqlx::query_scalar("SELECT EXISTS (SELECT FROM billium_payment_revision r
-            JOIN billium_observed_payment p ON p.id=r.payment_id WHERE (p.id=$1 OR p.parent_id=$1) AND r.received_at>$2::text::timestamptz)")
-            .bind(&pay).bind(q.received_through.to_string()).fetch_one(tx.conn()).await.map_err(unavailable)?;
+        // A concurrent observation can advance applied_revision while FOR UPDATE
+        // waits. Its new revision row is visible only in the next READ COMMITTED
+        // statement. The parent lock also serializes all refund detail writers.
+        let (pay, revision, currency): (String, i64, String) = sqlx::query_as(
+            "SELECT id,applied_revision,currency FROM billium_observed_payment
+             WHERE source_authority=$1 AND operation_ref=$2
+             AND parent_id IS NULL AND applied_revision IS NOT NULL FOR UPDATE",
+        )
+        .bind(&q.source_authority)
+        .bind(&q.payment_ref)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(unavailable)?
+        .ok_or(ProblemCode::ReferenceUnknown)?;
+        let (expected, waiting): (i64, bool) = sqlx::query_as("SELECT refunded_minor,
+            EXISTS (SELECT FROM billium_payment_revision r JOIN billium_observed_payment p ON p.id=r.payment_id
+                WHERE (p.id=$1 OR p.parent_id=$1) AND r.received_at>$2::text::timestamptz)
+            FROM billium_payment_revision WHERE payment_id=$1 AND revision=$3")
+            .bind(&pay).bind(q.received_through.to_string()).bind(revision)
+            .fetch_one(tx.conn()).await.map_err(unavailable)?;
         if waiting {
             return Ok(AppliedCommand {
                 class: Self::KIND.into(),

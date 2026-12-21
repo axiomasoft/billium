@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-// Ported from aifina-testkit. Static fixtures never run Drop. EOF on the
+// Static fixtures never run Drop. EOF on the
 // attached stdin also stops postgres when its owning test process exits.
 const WHILE_ATTACHED: &str = r#"
 exec 3<&0

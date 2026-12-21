@@ -3,7 +3,8 @@ use billium_platform::{CommandReceipt, JsonObject};
 use billium_ports::{CommandBus, PortFuture, SemanticQuery};
 use billium_usage::{
     AggregateSnapshot, CompletenessFrontier, FactDocument, FactV2, FreezeAggregate,
-    FreezeAggregateInput, ReadAggregate, UsageAttribution, aggregate_content, digest,
+    FreezeAggregateInput, ReadAggregate, SourceFinalityContract, UsageAttribution,
+    aggregate_content, digest,
 };
 
 use super::super::{
@@ -30,7 +31,21 @@ impl<A: UsageAttribution<TenantScope>> CommandBus<FreezeAggregate> for PgUsage<A
         Box::pin(async move {
             let scope = &ctx.scope;
             let (claimant, key) = prepare(command.id, &[&scope.installation], key, &command.input)?;
-            let (mut tx, replay) = self.claim(scope, KIND, &key, &claimant).await?;
+            // Authorize every attempt, including receipt replay. The finality
+            // contract is immutable, unlike the caller's current source grant.
+            let mut tx = self.store.begin_write(scope).await.map_err(problem)?;
+            let policy = &command.input.policy;
+            let contract = super::source::load_contract(
+                &mut tx,
+                &policy.contract_ref,
+                policy.contract_version,
+            )
+            .await?
+            .ok_or(ProblemCode::PolicyUnknown)?;
+            for source in &contract.required_sources {
+                ctx.authorize(&scope.seller, source)?;
+            }
+            let replay = self.claim_in_tx(&mut tx, KIND, &key, &claimant).await?;
             if let Some(receipt) = replay {
                 tx.commit().await.map_err(problem)?;
                 return Ok(receipt);
@@ -51,10 +66,8 @@ impl<A: UsageAttribution<TenantScope>> CommandBus<FreezeAggregate> for PgUsage<A
             )?;
             lock_series(&mut tx, &series).await?;
             let previous = head(&mut tx, &series).await?;
-            let (frontier, members) = capture(&mut tx, &command.input, start, end).await?;
-            for source in &frontier.contract.required_sources {
-                ctx.authorize(&scope.seller, source)?;
-            }
+            let (frontier, members) =
+                capture(&mut tx, &command.input, contract, start, end).await?;
             let input = command.input;
             let content = aggregate_content(
                 &self.reducers,
@@ -156,36 +169,41 @@ async fn head(tx: &mut TenantTx, series: &str) -> Result<Option<AggregateSnapsho
 async fn capture(
     tx: &mut TenantTx,
     input: &FreezeAggregateInput,
+    contract: SourceFinalityContract,
     start: i64,
     end: i64,
 ) -> Result<(CompletenessFrontier, Vec<FactV2>), ProblemCode> {
     // All candidate facts and source evidence come from one MVCC statement snapshot.
-    let (contract, evidence, facts): (String, Vec<String>, Vec<String>) = sqlx::query_as(
-        "SELECT c.body,
+    let (evidence, facts): (Vec<String>, Vec<String>) = sqlx::query_as(
+        "SELECT
             ARRAY(SELECT e.body FROM billium_usage_source_completeness e
-                  WHERE e.source_ref IN (SELECT jsonb_array_elements_text(c.body::jsonb->'requiredSources'))
-                    AND (e.body::jsonb->>'rangeStartMicros')::bigint < $5
-                    AND (e.body::jsonb->>'rangeEndMicros')::bigint > $6
+                  WHERE e.source_ref=ANY($1)
+                    AND (e.body::jsonb->>'rangeStartMicros')::bigint < $4
+                    AND (e.body::jsonb->>'rangeEndMicros')::bigint > $5
                   ORDER BY e.source_ref, e.evidence_seq),
             ARRAY(SELECT DISTINCT ON (f.source,f.fact_id) f.body FROM billium_usage_fact f
-                  WHERE f.metric_ref=$3 AND f.metric_version=$4
-                    AND (f.body::jsonb->>'eventAt')::timestamptz < $7::text::timestamptz
-                    AND ($8 OR (f.body::jsonb->>'eventAt')::timestamptz >= $9::text::timestamptz)
-                  ORDER BY f.source,f.fact_id,f.revision DESC)
-         FROM billium_usage_source_finality_contract c WHERE c.contract_ref=$1 AND c.version=$2",
+                  WHERE f.metric_ref=$2 AND f.metric_version=$3
+                    AND f.event_at < $6::text::timestamptz
+                    AND ($7 OR f.event_at >= $8::text::timestamptz)
+                  ORDER BY f.source,f.fact_id,f.revision DESC)",
     )
-    .bind(&input.policy.contract_ref).bind(i64::from(input.policy.contract_version))
-    .bind(&input.window.metric_ref).bind(&input.window.metric_version).bind(end).bind(start)
+    .bind(&contract.required_sources)
+    .bind(&input.window.metric_ref)
+    .bind(&input.window.metric_version)
+    .bind(end)
+    .bind(start)
     .bind(input.window.interval.end.to_string())
     .bind(input.policy.gauge.is_some())
     .bind(input.window.interval.start.to_string())
-    .fetch_optional(tx.conn()).await.map_err(unavailable)?.ok_or(ProblemCode::PolicyUnknown)?;
+    .fetch_one(tx.conn())
+    .await
+    .map_err(unavailable)?;
     let evidence = evidence
         .iter()
         .map(|s| decode(s))
         .collect::<Result<Vec<_>, _>>()?;
     let frontier = CompletenessFrontier {
-        contract: decode(&contract)?,
+        contract,
         digest: digest(&evidence, "digest")?,
         evidence,
     };

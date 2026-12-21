@@ -4,7 +4,9 @@ mod adapters;
 mod application;
 
 /// Production entry point shared by the standalone server and embedded hosts.
-pub use adapters::{AccountingSubscriber, accounting_router, history_router};
+pub use adapters::{
+    AccountingSubscriber, accounting_router, history_router, seller_accounting_router,
+};
 pub use adapters::{
     HostOperations, HostSpi, HttpProfile, LEGACY_OPENAPI, LegacyBindings, LegacyRequest,
     LegacyResponse, ledger_bindings, module_lifecycle_routes, router, router_with_documents,

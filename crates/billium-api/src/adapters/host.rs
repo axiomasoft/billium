@@ -253,8 +253,12 @@ pub(super) async fn append_event(
     seq: i64,
     mut event: Value,
 ) -> DynamicResult<()> {
-    let existing = rows(tx, scope, "events").await?;
-    event["journal_seq"] = (existing.len() + 1).to_string().into();
+    let tail = events_pull::watermark(tx, scope, &stream_key(scope, "events")?).await?;
+    event["journal_seq"] = tail
+        .checked_add(1)
+        .ok_or(ProblemCode::LookupUnavailable)?
+        .to_string()
+        .into();
     append(tx, scope, "events", seq, event).await?;
     Ok(())
 }
@@ -280,7 +284,7 @@ pub(super) async fn rows(
 }
 
 use crate::application::legacy_hash_profile as profile;
-use billium_import::edufy_39cf0ef4::LookupRow;
+use billium_import::legacy_39cf0ef4::LookupRow;
 use billium_ports::CommandBus;
 use billium_store_pg::multiseller::{AdoptedSession, Store};
 

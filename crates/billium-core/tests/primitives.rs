@@ -1,5 +1,5 @@
 //! Parity | Billium a3910f4 Int64::fromString (BC-MW-09) | full signed billing range.
-//! AiFina e7a9319 rfc8785_440_vectors_test::domain_primitives_ulid_money_rates_qty_dates_problems_and_ring_buffer
+//! Wire compatibility for identifiers, exact money, rates, dates and errors.
 //! checks that its Money::new rejects 1000000000000000. Both use the same minor-string wire.
 //! Billium 0.1.0–0.3.0 share the currencies.json blob a6394469. The 0.3.0
 //! timestamp schema permits nine fractional digits. The Rust L0 limit is six.

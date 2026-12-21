@@ -138,8 +138,7 @@ impl SellerBus<'_> {
             (Some("find-command"), _) => lookup(&mut tx, scope, &body).await?,
             (Some("pull"), Some("pullDomainEvents")) => {
                 let page = events_pull::page(&body)?;
-                let rows = host::rows(&mut tx, scope, "events").await?;
-                events_pull::pull(scope, rows, page)?
+                events_pull::read(&mut tx, scope, page).await?
             }
             (Some("legal-document-queries"), Some("listLegalDocuments"))
                 if session.caps().documents =>

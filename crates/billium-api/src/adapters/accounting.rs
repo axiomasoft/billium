@@ -1,6 +1,6 @@
 use super::{BODY_LIMIT, sign_outcome, signature};
 use axum::{
-    Router,
+    Extension, Router,
     body::to_bytes,
     extract::{Path, Query, Request, State},
     http::{HeaderMap, HeaderValue, header},
@@ -133,23 +133,27 @@ fn canonical_body(body: &Value) -> Result<Vec<u8>, ProblemCode> {
         .map_err(|_| ProblemCode::LookupUnavailable)
 }
 
-/// Producer endpoints. Every alias dispatches to the same subscriber and handlers.
-pub fn accounting_router(service: Arc<AccountingSubscriber>) -> Router {
+#[derive(Clone, Copy)]
+pub(super) enum View {
+    Facts,
+    Archive,
+    Balance,
+}
+
+/// Signed, seller-scoped accounting endpoints for independent hosts.
+pub fn seller_accounting_router(service: Arc<AccountingSubscriber>) -> Router {
     Router::new()
-        .route("/api/v1/aifina/facts", get(read))
-        .route("/api/v1/aifina/reconciliation/account-62", get(read))
         .route(
             "/billium/v1/sellers/{sellerRef}/accounting/reconciliation/subledger-balance",
-            get(read),
+            get(read).layer(Extension(View::Balance)),
         )
-        .route("/api/v1/aifina/cursors/ack", post(ack))
         .route(
             "/billium/v1/sellers/{sellerRef}/accounting/facts",
-            get(read),
+            get(read).layer(Extension(View::Facts)),
         )
         .route(
             "/billium/v1/sellers/{sellerRef}/accounting/facts.jcs.ndjson",
-            get(read),
+            get(read).layer(Extension(View::Archive)),
         )
         .route(
             "/billium/v1/sellers/{sellerRef}/accounting/cursors/ack",
@@ -170,12 +174,13 @@ fn check_seller(service: &AccountingSubscriber, seller: &Seller) -> Result<(), P
     Ok(())
 }
 
-async fn read(
+pub(super) async fn read(
+    Extension(view): Extension<View>,
     State(service): State<Arc<AccountingSubscriber>>,
     seller: Seller,
     req: Request,
 ) -> Response {
-    let outcome = read_page(&service, &seller, req).await;
+    let outcome = read_page(&service, &seller, view, req).await;
     let mut response = outcome.unwrap_or_else(|p| sign_outcome(&service.signer, Err(p)));
     response.headers_mut().insert(
         header::CACHE_CONTROL,
@@ -187,6 +192,7 @@ async fn read(
 async fn read_page(
     service: &AccountingSubscriber,
     seller: &Seller,
+    view: View,
     req: Request,
 ) -> Result<Response, ProblemDetails> {
     let uri = req.uri();
@@ -200,7 +206,7 @@ async fn read_page(
     )
     .map_err(|_| ProblemCode::AuthUnauthenticated)?;
     check_seller(service, seller)?;
-    if uri.path().ends_with("/subledger-balance") || uri.path().ends_with("/account-62") {
+    if matches!(view, View::Balance) {
         let Query(query) =
             Query::<ReadBalance>::try_from_uri(uri).map_err(|_| ProblemCode::ValidationInvalid)?;
         let snapshot = service.store.execute(&service.scope, query).await?;
@@ -214,7 +220,7 @@ async fn read_page(
     response["throughCursor"] = json!(page.through.to_string());
     response["limit"] = json!(query.limit);
     response["count"] = json!(page.envelopes.len());
-    if uri.path().ends_with(".jcs.ndjson") {
+    if matches!(view, View::Archive) {
         return Ok(service.archive(response, page)?);
     }
     let facts: Result<Vec<Value>, _> = page
@@ -238,7 +244,7 @@ struct Ack {
     acked_cursor_seq: DecimalId,
 }
 
-async fn ack(
+pub(super) async fn ack(
     State(service): State<Arc<AccountingSubscriber>>,
     seller: Seller,
     req: Request,

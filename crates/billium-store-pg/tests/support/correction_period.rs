@@ -1,22 +1,5 @@
 use super::*;
 
-pub(super) fn submission(
-    n: u64,
-    fact_id: &str,
-    quantity: &str,
-) -> Result<SubmitUsage, Box<dyn Error>> {
-    let mut fact: serde_json::Value = serde_json::from_slice(FACT)?;
-    fact["factId"] = fact_id.into();
-    fact["value"]["quantity"] = quantity.into();
-    fact["receivedAt"] = NOW.into();
-    fact["digest"] = digest(&fact, "digest")?.into();
-    Ok(SubmitUsage {
-        id: ledger::id(n)?,
-        received_at: NOW.parse()?,
-        original: serde_json::to_vec(&fact)?,
-    })
-}
-
 pub(super) async fn book(
     pricing: &PgPricing,
     schedule: &PgSchedule,
@@ -74,35 +57,10 @@ pub(super) async fn book(
             cutoff_seconds: 0,
         },
     };
-    let quote = schedule
-        .execute(
-            &ctx.scope,
-            QuotePeriod {
-                terms: terms.clone(),
-                ordinal: 0,
-            },
-        )
-        .await
-        .map_err(|p| format!("{}: {p:?}", line!()))?;
-    let schedule_ref = PrefixedUlid::from_parts("sch", 0, 0, 6)?;
-    let registered = schedule
-        .dispatch(
-            ctx,
-            "register",
-            command(
-                6,
-                ApplyScheduleRevision {
-                    schedule_ref: schedule_ref.clone(),
-                    expected_revision: None,
-                    terms,
-                    quote_ordinal: 0,
-                    quote_digest: quote.digest,
-                },
-            )?,
-        )
-        .await
-        .map_err(|p| format!("{}: {p:?}", line!()))?;
-    ledger::accepted(&registered)?;
+    let mut other = terms.clone();
+    other.component.customer_ref = "another-customer".into();
+    let wrong = correction_fixture::register(schedule, ctx, other, "foreign-schedule", 906).await?;
+    let schedule_ref = correction_fixture::register(schedule, ctx, terms, "register", 6).await?;
 
     let mut tax = rating::tax()?;
     tax.mode = TaxMode::NoneDeclared;
@@ -112,25 +70,27 @@ pub(super) async fn book(
     struct Ensured {
         occurrence: Occurrence,
     }
+    let mut input = EnsureOccurrence {
+        schedule_ref: wrong,
+        schedule_revision: DecimalId::new(1)?,
+        ordinal: 0,
+        tax,
+        rounding_stage: RoundingStage::AfterTax,
+        usage: Some(original_pin),
+        commitment_basis: None,
+        due_policy: None,
+        no_charge: None,
+    };
+    assert_eq!(
+        schedule
+            .dispatch(ctx, "foreign-book", command(907, input.clone())?)
+            .await
+            .err(),
+        Some(ProblemCode::UsageConflict.into())
+    );
+    input.schedule_ref = schedule_ref;
     let booked = schedule
-        .dispatch(
-            ctx,
-            "book",
-            command(
-                7,
-                EnsureOccurrence {
-                    schedule_ref,
-                    schedule_revision: DecimalId::new(1)?,
-                    ordinal: 0,
-                    tax,
-                    rounding_stage: RoundingStage::AfterTax,
-                    usage: Some(original_pin),
-                    commitment_basis: None,
-                    due_policy: None,
-                    no_charge: None,
-                },
-            )?,
-        )
+        .dispatch(ctx, "book", command(7, input)?)
         .await
         .map_err(|p| format!("{}: {p:?}", line!()))?;
     let Ensured { occurrence } = ledger::accepted(&booked)?.decode()?;
@@ -334,7 +294,26 @@ pub(super) async fn check_split(
         let released: i64 = sqlx::query_scalar("SELECT sum(reversed_minor-placed_minor)::bigint FROM billium_allocation WHERE receipt_id=$1")
             .bind(ledger::id(n)?.as_str()).fetch_one(read.conn()).await?;
         assert_eq!(released, 4000);
+        correction_fixture::check_credit_facts(&mut read, &applied.id).await?;
         read.commit().await?;
+        for (reference, part) in ["original", "supplemental"].into_iter().zip(parts) {
+            let entries = finance
+                .store
+                .execute(
+                    &finance.ctx.scope,
+                    billium_ledger::ReadInvoiceCorrections {
+                        account: "original-account".into(),
+                        invoice_ref: reference.into(),
+                    },
+                )
+                .await
+                .map_err(|p| p.title)?;
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].receipt_id, applied.id);
+            let evidence: serde_json::Value = entries[0].evidence.decode()?;
+            assert_eq!(evidence["invoice_ref"], reference);
+            assert_eq!(evidence["credit_note_ref"], part.as_str());
+        }
         let history = schedule
             .execute(
                 &finance.ctx.scope,
@@ -465,12 +444,5 @@ pub(super) async fn check_tax_replacement(
         original.basis.components[0].input.tax.mode,
         TaxMode::NoneDeclared
     );
-    let mut read = finance.store.begin_read(&finance.ctx.scope).await?;
-    let total: (i64, i64) =
-        sqlx::query_as("SELECT sum(open_minor)::bigint,count(*) FROM billium_obligation")
-            .fetch_one(read.conn())
-            .await?;
-    assert_eq!(total, (13000, 6));
-    read.commit().await?;
-    Ok(())
+    correction_fixture::check_obligation_totals(finance).await
 }

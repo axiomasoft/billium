@@ -100,7 +100,7 @@ impl ReadBalance {
 #[cfg(test)]
 mod tests {
     use super::*;
-    // AiFina SEAM-BIL-ACC62-RECON-002, committed producer facts through 10450.
+    // SEAM-BIL-ACC62-RECON-002, committed producer facts through 10450.
     #[test]
     fn partial_allocation_matches_subledger_oracle() -> Result<(), Box<dyn std::error::Error>> {
         let mut total = BalanceAmounts::default();

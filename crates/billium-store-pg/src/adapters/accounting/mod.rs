@@ -146,14 +146,26 @@ impl AccountingExport {
         if inserted {
             balance::record(tx, cursor, fact.fact_type(), source.money).await?;
         } else {
-            let economic: String = sqlx::query_scalar(
-                "SELECT economic_sha256 FROM billium_accounting_fact WHERE source_fact_ref=$1",
+            // Legacy cash identities include the account and effect but omit
+            // the driver and namespace. Two distinct execution sources can
+            // therefore agree on both hashes. Preserve the wire identity and
+            // reject that collision, including during recovery backfill.
+            let (economic, different_source): (String, bool) = sqlx::query_as(
+                "SELECT f.economic_sha256, EXISTS (
+                    SELECT FROM billium_execution_cash_effect prior
+                    JOIN billium_execution_cash_effect incoming ON incoming.id=$2
+                    WHERE prior.id='fct_' || substr(f.receipt_id,5)
+                      AND f.fact_type IN ('payment.captured','refund.succeeded')
+                      AND (prior.namespace,prior.driver_ref) <>
+                          (incoming.namespace,incoming.driver_ref)
+                 ) FROM billium_accounting_fact f WHERE f.source_fact_ref=$1",
             )
             .bind(fact.source_fact_ref())
+            .bind(super::control_receipt::with_prefix(receipt, "fct")?.as_str())
             .fetch_one(tx.conn())
             .await
             .map_err(unavailable)?;
-            if economic != fact.economic_content_sha256() {
+            if different_source || economic != fact.economic_content_sha256() {
                 return Err(ProblemCode::IdempotencyConflict);
             }
         }

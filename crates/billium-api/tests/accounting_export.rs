@@ -5,7 +5,7 @@ use axum::{
     http::Request,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use billium_api::{AccountingSubscriber, accounting_router};
+use billium_api::{AccountingSubscriber, accounting_router, seller_accounting_router};
 use billium_core::PrefixedUlid;
 use billium_core::scan_json_strict;
 use billium_finbridge::FactProjector;
@@ -107,6 +107,7 @@ async fn missed_wakeup_pull_ack_and_archive() -> Result<(), Box<dyn Error>> {
         golden["idempotencyKey"]
     );
     let app = accounting_router(service.clone());
+    let scoped = seller_accounting_router(service.clone());
     let context = |schema: &str| json!({"schema":schema,"tenantRef":support::TENANT,"installationRef":"inst_axioma_cloud_ru1","sellerRef":"seller_axioma_ooo","subscriberRef":"books","environment":"test"});
     let request = |path: &str| {
         let mut value = context("billium.accounting.request.v1");
@@ -122,6 +123,26 @@ async fn missed_wakeup_pull_ack_and_archive() -> Result<(), Box<dyn Error>> {
     let ack_neutral = format!("{root}/cursors/ack");
     let mut ack = context("billium.accounting.ack.v1");
     ack["ackedCursorSeq"] = json!("10450");
+    for (path, body, post) in [
+        (alias.as_str(), request(&alias), false),
+        (ack_alias, ack.clone(), true),
+        (
+            "/api/v1/aifina/reconciliation/account-62",
+            Value::Null,
+            false,
+        ),
+    ] {
+        assert_eq!(
+            call(&scoped, path, &body, &client, post).await?.status(),
+            404
+        );
+    }
+    assert_eq!(
+        call(&scoped, &neutral, &request(&neutral), &client, false)
+            .await?
+            .status(),
+        200
+    );
     let mut pages = Vec::new();
     for (path, ack_path) in [(&alias, ack_alias), (&neutral, ack_neutral.as_str())] {
         let response = call(&app, path, &request(path), &client, false).await?;

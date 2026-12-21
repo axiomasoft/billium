@@ -92,7 +92,9 @@ impl CustodyHandler<TenantTx> for PaymentProjection<'_> {
             .bind(with_prefix(cmd,"pay")?.as_str()).bind(&o.source_authority).bind(&o.operation_ref).bind(&parent_id)
             .bind(self.owner).bind(&o.provider_account_ref).bind(&o.business_intent_ref).bind(o.currency.as_str())
             .execute(tx.conn()).await.map_err(unavailable)?;
-        let payment = sqlx::query("SELECT * FROM billium_observed_payment WHERE source_authority=$1 AND operation_ref=$2 FOR UPDATE")
+        let payment = sqlx::query("SELECT id,owner_namespace,parent_id,provider_account_ref,
+                business_intent_ref,currency,applied_revision,held
+            FROM billium_observed_payment WHERE source_authority=$1 AND operation_ref=$2 FOR UPDATE")
             .bind(&o.source_authority).bind(&o.operation_ref).fetch_one(tx.conn()).await.map_err(unavailable)?;
         if payment
             .try_get::<Option<&str>, _>("owner_namespace")

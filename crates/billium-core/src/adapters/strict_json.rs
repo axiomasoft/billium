@@ -1,4 +1,4 @@
-//! Pre-deserialization checks adapted from aifina-core/src/jcs.rs (e7a9319).
+//! Validate the wire representation before deserialization can erase lexical differences.
 use std::collections::BTreeSet;
 
 use serde::Deserialize;

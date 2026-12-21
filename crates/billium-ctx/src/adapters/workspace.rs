@@ -44,7 +44,7 @@ impl SourceTree {
         Ok((relative, text))
     }
 
-    // AiFina's sourceTreeSha256 framing includes the path even for identical file contents.
+    // The sourceTreeSha256 framing includes the path even for identical file contents.
     fn revision(self) -> String {
         let mut tree = Sha256::new();
         for (path, hash) in self.0 {

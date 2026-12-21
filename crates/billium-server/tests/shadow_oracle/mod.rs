@@ -5,7 +5,7 @@ pub(crate) mod overage;
 use super::live::{Host, Result};
 use billium_api::LedgerHost;
 use billium_core::scan_json_strict;
-use billium_import::edufy_39cf0ef4::{LookupRow, PROFILE, SCHEMA_HASH};
+use billium_import::legacy_39cf0ef4::{LookupRow, PROFILE, SCHEMA_HASH};
 use billium_ports::CommandBus;
 use billium_store_pg::multiseller::Store;
 use serde::Deserialize;

@@ -110,7 +110,7 @@ impl PgStore {
     ) -> Result<TenantTx, StoreError> {
         // First statement after BEGIN. Every setting is transaction-local, including
         // the search path. Put pg_temp last so temp relations cannot shadow our schema.
-        let settings = sqlx::query(
+        let settings = sqlx::query(concat!(
             "SELECT pg_catalog.current_setting('server_version_num')::integer / 10000,
                     rolname::text = $8 AND NOT rolsuper AND NOT rolbypassrls,
                     EXISTS (SELECT FROM pg_catalog.pg_namespace
@@ -122,9 +122,11 @@ impl PgStore {
                     pg_catalog.set_config('billium.environment', $4, true),
                     pg_catalog.set_config('billium.observation_scope', $6, true),
                     pg_catalog.set_config('billium.intent_owner_namespace', $7, true),
-                    pg_catalog.set_config('search_path', 'pg_catalog,' || pg_catalog.quote_ident($5) || ',pg_temp', true)
+                    pg_catalog.set_config('search_path', 'pg_catalog,' || pg_catalog.quote_ident($5) || ',pg_temp', true), ",
+            include_str!("transaction_limits.sql"),
+            "
                FROM pg_catalog.pg_roles WHERE rolname = current_user",
-        )
+        ))
         .bind(scope.tenant.as_str())
         .bind(&scope.installation)
         .bind(&scope.seller)

@@ -1,7 +1,9 @@
 mod history;
 pub use history::history_router;
 mod accounting;
-pub use accounting::{AccountingSubscriber, accounting_router};
+pub use accounting::{AccountingSubscriber, seller_accounting_router};
+mod integrations;
+pub use integrations::{HttpProfile, accounting_router};
 mod documents;
 mod fiscal;
 mod host;
@@ -9,7 +11,7 @@ pub use host::{HostOperations, HostSpi, module_lifecycle_routes};
 mod reallocations;
 mod surface;
 pub use surface::{
-    HttpProfile, LEGACY_OPENAPI, LegacyBindings, LegacyRequest, LegacyResponse, router,
+    LEGACY_OPENAPI, LegacyBindings, LegacyRequest, LegacyResponse, router,
     router_with_host_operations, router_with_host_spi, router_with_legacy,
     router_with_remote_operations,
 };

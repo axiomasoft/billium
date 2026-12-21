@@ -15,16 +15,39 @@ pub(super) async fn sources(
     if event.topic == "allocation.applied.v1"
         || (event.topic == "credit_note.issued.v1" && body["lines"].is_array())
     {
-        // Includes partial reversals embedded in a multi-line credit or refund release.
+        // A usage correction can issue several notes under one receipt. Only
+        // the releases listed on this note belong to its event (also on backfill).
+        let releases = if event.topic == "credit_note.issued.v1" {
+            let mut ids = Vec::new();
+            for line in body["lines"]
+                .as_array()
+                .ok_or(ProblemCode::ValidationInvalid)?
+            {
+                for release in line["released"]
+                    .as_array()
+                    .ok_or(ProblemCode::ValidationInvalid)?
+                {
+                    ids.push(field(release, "allocation_id")?);
+                }
+            }
+            Some(ids)
+        } else {
+            None
+        };
         let rows = sqlx::query(
             "SELECT a.id,a.reverses_id,a.placed_minor,a.reversed_minor,a.currency,o.customer_ref
             FROM billium_allocation a JOIN billium_obligation o ON o.id=a.obligation_id
-            WHERE a.receipt_id=$1 ORDER BY a.part",
+            WHERE a.receipt_id=$1 AND ($2::text[] IS NULL OR (a.reverses_id IS NOT NULL AND a.id=ANY($2)))
+            ORDER BY a.part",
         )
         .bind(receipt.as_str())
+        .bind(releases.as_deref())
         .fetch_all(tx.conn())
         .await
         .map_err(unavailable)?;
+        if releases.is_some_and(|ids| ids.len() != rows.len()) {
+            return Err(ProblemCode::RecoveryRequired);
+        }
         for row in rows {
             let reversed: Option<String> = row.try_get("reverses_id").map_err(unavailable)?;
             let placed: i64 = row.try_get("placed_minor").map_err(unavailable)?;
@@ -118,7 +141,7 @@ async fn receivable(
     amount: i64,
 ) -> Result<Source, ProblemCode> {
     let (id, buyer, snapshot): (String, String, String) = sqlx::query_as(
-        "SELECT id,customer_ref,snapshot FROM billium_invoice
+        "SELECT id,customer_ref,snapshot::text FROM billium_invoice
         WHERE billing_account_ref=$1 AND invoice_ref=$2",
     )
     .bind(field(body, "billing_account_ref")?)

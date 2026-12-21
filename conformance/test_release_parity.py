@@ -4,7 +4,33 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from release_parity import input_digests, report_path, source_identity, verify_input_digests
+from release_parity import (
+    FINBRIDGE_VECTORS,
+    finbridge_vector,
+    input_digests,
+    report_path,
+    sha256,
+    source_identity,
+    verify_input_digests,
+)
+
+
+class FinBridgeReferenceTest(unittest.TestCase):
+    def test_reference_has_both_expected_digests(self):
+        vector = finbridge_vector(FINBRIDGE_VECTORS)
+        self.assertEqual(vector["expectedSourceFactRef"], vector["envelopeWithoutRootDigest"]["sourceFactRef"])
+        self.assertEqual(vector["envelopeWithoutRootDigest"]["specRevision"], "2026-12")
+        self.assertEqual(json.loads(vector["expectedEnvelopeJcs"]), vector["envelopeWithoutRootDigest"])
+        self.assertEqual(json.loads(vector["expectedSourceFactTupleJcs"]), vector["sourceFactKeyTuple"])
+        self.assertEqual(sha256(vector["expectedSourceFactTupleJcs"].encode()), vector["expectedSourceFactRef"])
+        self.assertEqual(sha256(vector["expectedEnvelopeJcs"].encode()), vector["expectedEnvelopeDigest"])
+
+    def test_changed_reference_is_rejected(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "changed.json"
+            path.write_bytes(FINBRIDGE_VECTORS.read_bytes() + b"\n")
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                finbridge_vector(path)
 
 
 class SourceIdentityTest(unittest.TestCase):

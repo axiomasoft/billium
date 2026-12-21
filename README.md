@@ -5,7 +5,7 @@
 - [План разработки, оценки и выбор состава установки](plan/README.md)
 - [Устройство ядра и точки расширения](plan/specs/09-clean-hexagonal-and-shared-primitives.md)
 - [Миграция действующего Laravel-приложения](plan/migration-from-php.md)
-- [Подключение AiFina](plan/aifina-integration.md)
+- [Обмен с системой учёта через FinBridge](plan/accounting-integration.md)
 - [Статус реализации](PROGRESS.md)
 - [Сборка, конфигурация и эксплуатация сервера](docs/operations/server.md)
 - [Паритет и приёмка выпуска](docs/release/parity.md)
@@ -14,10 +14,6 @@
 
 ## CI
 
-`.github/workflows/ci.yml` запускается на push и pull request в `main` и вручную. Порядок задач: фильтр изменённых
-путей, затем быстрые проверки (workflow, rustfmt, clippy и rustdoc, cargo-deny и machete, `billium-ci lint`, свежесть
-`ast-facts.json`, PHPStan и PHPUnit моста на PHP 8.4–8.6), затем параллельно тесты по шардам на закреплённых образах
-PostgreSQL 19 и 17, проверка zero-skip, сочетания features через `cargo hack`, MSRV 1.99.1 и release-сборка сервера.
-Обязательная проверка одна: `CI gate`. Шарды перечислены в `.github/scripts/rust-test-shard.sh`. Шарды `server`
-устанавливают PHP и Composer-хост и запускают `#[ignore]`-тесты, поэтому zero-skip требует 0 пропущенных тестов.
-Кэш Cargo сохраняется только из `main`.
+[Основной workflow](.github/workflows/ci.yml) строит план проверок для PR, очереди слияния, основной ветки и выпуска. Вручную можно выбрать `routine` или `deep`. Ночной запуск выполняет `deep`. Итоговая проверка `CI gate` требует успешного результата каждой задачи из плана. [Контрольный workflow](.github/workflows/ci-canary.yml) проверяет реакцию на пропуск обязательного задания.
+
+[Сценарии надёжности PostgreSQL и команды локального запуска](docs/operations/pg-reliability.md) охватывают изоляцию арендаторов, обновления, конкуренцию за деньги, сбои доставки и восстановление. [План переноса совместимости в приложения](backlog/host-integrations.md) описывает границу ответственности внешних систем.

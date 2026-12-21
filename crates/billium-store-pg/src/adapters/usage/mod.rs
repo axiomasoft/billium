@@ -73,13 +73,24 @@ impl<A: UsageAttribution<TenantScope>> PgUsage<A> {
         command: &FinancialCommand,
     ) -> Result<(TenantTx, Option<CommandReceipt>), ProblemDetails> {
         let mut tx = self.store.begin_write(scope).await.map_err(problem)?;
-        let replay = claim(&mut tx, kind, key, command).await?;
+        let replay = self.claim_in_tx(&mut tx, kind, key, command).await?;
+        Ok((tx, replay))
+    }
+
+    async fn claim_in_tx(
+        &self,
+        tx: &mut TenantTx,
+        kind: &str,
+        key: &str,
+        command: &FinancialCommand,
+    ) -> Result<Option<CommandReceipt>, ProblemDetails> {
+        let replay = claim(tx, kind, key, command).await?;
         if replay.is_none() {
-            module_barrier(&mut tx, false).await?;
-            admit_modules(&mut tx, &["platform", "usage"], OperationClass::NewIntent).await?;
+            module_barrier(tx, false).await?;
+            admit_modules(tx, &["platform", "usage"], OperationClass::NewIntent).await?;
             tx.event_destinations.clone_from(&self.event_destinations);
         }
-        Ok((tx, replay))
+        Ok(replay)
     }
 }
 

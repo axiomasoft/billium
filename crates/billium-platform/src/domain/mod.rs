@@ -1,3 +1,5 @@
+mod integrations;
+pub use integrations::EMBEDDED_PROFILE;
 mod feed;
 
 pub use feed::*;

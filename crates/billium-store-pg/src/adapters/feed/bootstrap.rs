@@ -157,7 +157,7 @@ impl CommandBus<AcknowledgeBootstrap> for PgFeed {
                 sqlx::query_as(
                     "SELECT snapshot_digest, base_tx_id::text, base_ordinal,
                         acknowledged_at IS NOT NULL, expires_at > clock_timestamp()
-                     FROM billium_feed_bootstrap_lease WHERE id = $1 AND subscription_id = $2",
+                     FROM billium_feed_bootstrap_lease WHERE id = $1 AND subscription_id = $2 FOR UPDATE",
                 )
                 .bind(command.lease_ref.as_str())
                 .bind(command.reference.subscription_ref.as_str())
@@ -172,8 +172,19 @@ impl CommandBus<AcknowledgeBootstrap> for PgFeed {
                 return Err(ProblemCode::ValidationInvalid.into());
             }
             if !acknowledged {
-                sqlx::query("UPDATE billium_feed_bootstrap_lease SET acknowledged_at = statement_timestamp() WHERE id = $1")
-                    .bind(command.lease_ref.as_str()).execute(tx.conn()).await.map_err(unavailable)?;
+                // The lease may have expired while waiting for the row lock.
+                // Check against the same instant that will be persisted.
+                let ack = sqlx::query(
+                    "UPDATE billium_feed_bootstrap_lease SET acknowledged_at = statement_timestamp()
+                     WHERE id = $1 AND acknowledged_at IS NULL AND expires_at > statement_timestamp()",
+                )
+                .bind(command.lease_ref.as_str())
+                .execute(tx.conn())
+                .await
+                .map_err(unavailable)?;
+                if ack.rows_affected() != 1 {
+                    return Err(ProblemCode::RecoveryRequired.into());
+                }
             }
             tx.commit().await.map_err(problem)?;
             Ok(())

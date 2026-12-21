@@ -26,7 +26,7 @@ pub struct RelayReport {
     pub delivered: usize,
     /// Number of failed sends whose outcome was persisted.
     pub failed: usize,
-    /// Number whose lease changed before the outcome was saved.
+    /// Number skipped after lease expiry or fenced by a competing relay.
     pub stale: usize,
 }
 
@@ -63,13 +63,14 @@ impl PgRelay {
         clock: impl Fn() -> UtcTimestamp,
         publisher: &impl EventPublisher,
     ) -> Result<RelayReport, Box<billium_core::ProblemDetails>> {
+        let claimed_at = clock();
         let DeliveryResult::Claimed(claims) = self
             .dispatch(
                 scope,
                 token.as_str(),
                 DeliveryCommand::Claim {
                     lane,
-                    now: clock(),
+                    now: claimed_at,
                     limit,
                 },
             )
@@ -81,7 +82,23 @@ impl PgRelay {
             claimed: claims.len(),
             ..RelayReport::default()
         };
-        for claim in claims {
+        // All rows in the batch share one deadline. A slow publish can outlive
+        // it, allowing another worker to claim the tail before we even send it.
+        // Keep the generation CAS for acknowledgements already in flight.
+        let deadline =
+            claimed_at.inner().as_microsecond() + i64::from(self.lease_seconds) * 1_000_000;
+        let mut claims = claims.into_iter();
+        while let Some(claim) = claims.next() {
+            if clock().inner().as_microsecond() >= deadline {
+                let (ids, attempts): (Vec<_>, Vec<_>) = std::iter::once(claim)
+                    .chain(claims)
+                    .map(|row| (row.id.to_string(), row.attempt))
+                    .unzip();
+                report.stale += ids.len();
+                self.dispatch(scope, token.as_str(), ReleaseUnsent { ids, attempts })
+                    .await?;
+                break;
+            }
             let delivered = publisher.publish(&self.destination, &claim).await.is_ok();
             let result = self
                 .dispatch(
@@ -102,6 +119,44 @@ impl PgRelay {
             }
         }
         Ok(report)
+    }
+}
+
+// Never charge a known unsent tail against the destination's failure budget.
+// Only the pass that claimed a row may release that exact generation.
+struct ReleaseUnsent {
+    ids: Vec<String>,
+    attempts: Vec<i64>,
+}
+
+impl CommandBus<ReleaseUnsent> for PgRelay {
+    type Context = TenantScope;
+    type Receipt = ();
+
+    fn dispatch<'a>(
+        &'a self,
+        scope: &'a TenantScope,
+        token: &'a str,
+        unsent: ReleaseUnsent,
+    ) -> PortFuture<'a, ()> {
+        Box::pin(async move {
+            let mut tx = self.store.begin_write(scope).await.map_err(problem)?;
+            sqlx::query(
+                "UPDATE billium_outbox_delivery d
+                    SET status='pending', claim_token=NULL, claim_until=NULL
+                   FROM unnest($3::text[], $4::bigint[]) AS u(id, generation)
+                  WHERE d.destination_ref=$1 AND d.claim_token=$2 AND d.status='in_flight'
+                    AND d.message_id=u.id AND d.attempts=u.generation",
+            )
+            .bind(&self.destination)
+            .bind(token)
+            .bind(unsent.ids)
+            .bind(unsent.attempts)
+            .execute(tx.conn())
+            .await
+            .map_err(unavailable)?;
+            tx.commit().await.map_err(problem)
+        })
     }
 }
 

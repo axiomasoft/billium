@@ -31,6 +31,50 @@ mod lifecycle;
 mod support;
 use lifecycle::{Provider, start};
 
+struct ConfirmCancellation;
+
+impl PaymentDriver<FinancialContext> for ConfirmCancellation {
+    fn perform<'a>(
+        &'a self,
+        _: &'a FinancialContext,
+        _: &'a str,
+        attempt: &'a PaymentAttempt,
+    ) -> PortFuture<'a, ProviderOutcome> {
+        assert_eq!(attempt.operation.action, PaymentAction::Cancel);
+        Box::pin(async { Ok(ProviderOutcome::Confirmed) })
+    }
+
+    fn find<'a>(
+        &'a self,
+        ctx: &'a FinancialContext,
+        namespace: &'a str,
+        attempt: &'a PaymentAttempt,
+    ) -> PortFuture<'a, ProviderOutcome> {
+        self.perform(ctx, namespace, attempt)
+    }
+}
+
+fn payment(
+    root: &Reservation,
+    number: u64,
+    operation: &str,
+    action: PaymentAction,
+    minor: i64,
+) -> DispatchPayment {
+    DispatchPayment {
+        command: command(
+            number,
+            ProviderOperation {
+                reservation_ref: root.reservation_ref.clone(),
+                operation_ref: operation.into(),
+                action,
+                money: Money::new(minor, root.intent.money.currency),
+            },
+        ),
+        outcome_id: fixture::id(number + 1).unwrap(),
+    }
+}
+
 struct Snapshot<'a> {
     operation: &'a str,
     action: &'a str,
@@ -92,15 +136,25 @@ async fn resolve(
         evidence_ref,root_ref FROM billium_execution_callback_material ORDER BY root_ref,provider_revision DESC,evidence_ref DESC) frontier ORDER BY evidence_ref")
         .fetch_all(tx.conn()).await?;
     tx.commit().await?;
-    let request = ResolveExecutionHold {
+    let mut request = ResolveExecutionHold {
         resolution_ref: format!("resolution-{number}"),
         evidence_ref: format!("investigation-{number}"),
         material_refs: evidence
             .iter()
             .map(|reference| billium_core::PrefixedUlid::parse(reference))
             .collect::<Result<_, _>>()?,
-        acknowledge_exceptional: true,
+        acknowledge_exceptional: false,
     };
+    let refused = service
+        .dispatch(
+            operator,
+            &format!("unacknowledged-{number}"),
+            command(number + 500, request.clone()),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), ProblemCode::RecoveryRequired);
+    request.acknowledge_exceptional = true;
     fixture::accepted(
         &service
             .dispatch(
@@ -141,6 +195,26 @@ async fn exceptional_void_preserves_capture_floor_and_child_cash_survives_bad_to
             .await
             .map_err(|problem| problem.title)?,
     )?;
+    // A confirmed cancellation releases the full reservation, including
+    // when an unrelated discrepancy later forces a namespace-wide rebuild.
+    let mut cancelled = intent.clone();
+    cancelled.intent_ref = "cancelled".into();
+    cancelled.operation_ref = "unsent".into();
+    let claim = service
+        .dispatch(&writer, "cancel-me", command(5, cancelled))
+        .await
+        .map_err(|problem| problem.title)?;
+    let unsent: Reservation = fixture::accepted(&claim)?.decode()?;
+    let cancelled = PgExecution::new(store.clone(), Some(host.clone()))
+        .with_driver(Arc::new(ConfirmCancellation))
+        .dispatch(
+            &writer,
+            "cancel",
+            payment(&unsent, 6, "unsent", PaymentAction::Cancel, 100),
+        )
+        .await
+        .map_err(|problem| problem.title)?;
+    fixture::accepted(&cancelled)?;
     let reserved = service
         .dispatch(&writer, "reserve-a", command(2, intent.clone()))
         .await
@@ -209,16 +283,32 @@ async fn exceptional_void_preserves_capture_floor_and_child_cash_survives_bad_to
     )
     .await?;
     intent.intent_ref = "intent-b".into();
+    intent.operation_ref = "capture-a".into();
+    let occupied = service
+        .dispatch(&writer, "occupied-root", command(8, intent.clone()))
+        .await
+        .unwrap_err();
+    assert_eq!(occupied.code(), ProblemCode::IdempotencyConflict);
     intent.operation_ref = "root-b".into();
     let reserved = service
         .dispatch(&writer, "reserve-b", command(4, intent.clone()))
         .await
         .map_err(|problem| problem.title)?;
     let second: Reservation = fixture::accepted(&reserved)?.decode()?;
+    let occupied = service
+        .dispatch(
+            &writer,
+            "occupied-refund",
+            payment(&first, 32, "root-b", PaymentAction::Refund, 1),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(occupied.code(), ProblemCode::IdempotencyConflict);
     for (number, operation, action, minor, revision, refunded) in [
         (40, "root-b", PaymentAction::Execute, 100, 1, 0),
-        (50, "refund-first", PaymentAction::Refund, 40, 2, 40),
-        (60, "refund-second", PaymentAction::Refund, 60, 3, 60),
+        (50, "refund-first", PaymentAction::Refund, 40, 3, 70),
+        (54, "refund-late", PaymentAction::Refund, 40, 2, 40),
+        (60, "refund-second", PaymentAction::Refund, 20, 4, 80),
     ] {
         start(&service, &writer, &second, number, operation, action, minor).await?;
         let action: Value = serde_json::to_value(action)?;
@@ -238,11 +328,18 @@ async fn exceptional_void_preserves_capture_floor_and_child_cash_survives_bad_to
             },
         )
         .await?;
-        if operation == "refund-second" {
+        if matches!(operation, "refund-late" | "refund-second") {
             assert_eq!(
                 outcome["discrepancy"]["kind"],
                 "known_child_effects_exceed_cumulative"
             );
+        } else {
+            assert!(outcome.get("discrepancy").is_none());
+        }
+        if operation == "refund-late" {
+            // Revision 2 arrived after revision 3. Known refunds are 80, but
+            // the newest cumulative amount is 70 and its payload has no alert.
+            resolve(&service, &store, &scope, &operator, 58).await?;
         }
     }
     let mut tx = store.begin_read(&scope).await?;
@@ -255,18 +352,7 @@ async fn exceptional_void_preserves_capture_floor_and_child_cash_survives_bad_to
         .dispatch(
             &writer,
             "blocked",
-            DispatchPayment {
-                command: command(
-                    70,
-                    ProviderOperation {
-                        reservation_ref: second.reservation_ref,
-                        operation_ref: "blocked".into(),
-                        action: PaymentAction::Refund,
-                        money: Money::new(1, intent.money.currency),
-                    },
-                ),
-                outcome_id: fixture::id(71)?,
-            },
+            payment(&second, 70, "blocked", PaymentAction::Refund, 1),
         )
         .await
         .unwrap_err();

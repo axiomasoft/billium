@@ -145,15 +145,16 @@ impl Mutation for AdjustObligation {
         reference: &str,
         at: UtcTimestamp,
     ) -> Result<AppliedCommand, ProblemCode> {
-        let (id, currency, open, basis): (String,String,i64,String) = sqlx::query_as(
-            "SELECT id,currency,open_minor,basis_ref FROM billium_obligation WHERE billing_account_ref=$1 AND obligation_ref=$2 FOR UPDATE")
+        let (id, currency, open, basis, gross): (String,String,i64,String,i64) = sqlx::query_as(
+            "SELECT id,currency,open_minor,basis_ref,amount_due_minor+adjusted_minor FROM billium_obligation
+             WHERE billing_account_ref=$1 AND obligation_ref=$2 FOR UPDATE")
             .bind(&self.billing_account_ref).bind(&self.obligation_ref).fetch_optional(tx.conn()).await.map_err(unavailable)?
             .ok_or(ProblemCode::ReferenceUnknown)?;
         if self.money.currency.as_str() != currency {
             return Err(ProblemCode::MoneyCurrencyMismatch);
         }
         // Probe membership after acquiring the obligation lock, as in issue_invoice.
-        let invoice: Option<(String,String,i64,i64)> = sqlx::query_as("SELECT i.id,i.status,i.total_minor,i.tax_minor
+        let invoice: Option<(String,String,i64,i64)> = sqlx::query_as("SELECT i.id,i.status,i.total_minor,l.tax_minor
             FROM billium_invoice_line l JOIN billium_invoice i ON i.id=l.invoice_id WHERE l.obligation_id=$1 FOR UPDATE OF i")
             .bind(&id).fetch_optional(tx.conn()).await.map_err(unavailable)?;
         if invoice
@@ -163,17 +164,27 @@ impl Mutation for AdjustObligation {
             return Err(ProblemCode::InvoiceFrozen);
         }
         adjusted_balance(money(open, &currency)?, self.money)?;
+        let new_gross = adjusted_balance(money(gross, &currency)?, self.money)?;
         if let Some((invoice_id, _, total, tax)) = &invoice {
             let new_total = adjusted_balance(money(*total, &currency)?, self.money)?;
-            if new_total.minor < *tax {
+            // Tax belongs to this line. Checking only the header would let another
+            // line mask a negative subtotal until the draft is issued.
+            if new_gross.minor < *tax {
                 return Err(ProblemCode::ValidationInvalid);
             }
             sqlx::query(
-                "UPDATE billium_invoice SET total_minor=$2,revision=revision+1 WHERE id=$1",
+                "WITH changed AS (
+                    UPDATE billium_invoice_line SET amount_minor=$4
+                    WHERE invoice_id=$1 AND obligation_id=$3 RETURNING invoice_id
+                 )
+                 UPDATE billium_invoice SET total_minor=$2,revision=revision+1
+                 FROM changed WHERE id=changed.invoice_id RETURNING id",
             )
             .bind(invoice_id)
             .bind(new_total.minor)
-            .execute(tx.conn())
+            .bind(&id)
+            .bind(new_gross.minor)
+            .fetch_one(tx.conn())
             .await
             .map_err(write_error)?;
         }

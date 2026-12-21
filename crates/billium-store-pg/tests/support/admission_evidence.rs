@@ -35,7 +35,7 @@ impl UsageAttribution<TenantScope> for &HostEvidence {
             metric_ref: fact.key.metric_ref,
             metric_version,
             unit: fact.key.unit,
-            sources: vec!["tariffler".into()],
+            sources: vec![fact.key.source],
             metric_digest: fact.metric_digest,
             model: MetricModel::AdditiveSum,
             dimensions: vec!["region".into()],

@@ -46,6 +46,7 @@ impl PaymentDriver<FinancialContext> for Driver {
 pub(super) async fn partial_capture(
     service: PgExecution,
     fixture: &super::support::Fixture,
+    scope: &billium_store_pg::TenantScope,
     ctx: &ExecutionContext,
     root: Reservation,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -63,6 +64,43 @@ pub(super) async fn partial_capture(
             outcome_id: fixture::id(n + 100).unwrap(),
         }
     };
+    // Keep an independent writer ahead of this attempt until its short
+    // lease expires. Neither a provider call nor a durable claim may survive.
+    let (_, gate) = fixture.connect().await?;
+    let mut locked = gate.begin_write(scope).await?;
+    let deadline: String = sqlx::query_scalar(
+        "SELECT to_char((clock_timestamp()+interval '300 milliseconds') AT TIME ZONE 'UTC',
+             'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+         FROM billium_execution_capacity WHERE namespace='checkout' FOR UPDATE",
+    )
+    .fetch_one(locked.conn())
+    .await?;
+    let mut lease = root.admission.clone();
+    lease.expires_at = deadline.parse()?;
+    let short = PgExecution::new(
+        fixture.connect().await?.1,
+        Some(Arc::new(super::QualifiedHost(lease))),
+    )
+    .with_driver(driver.clone());
+    let request = send(30, PaymentAction::Authorize, "root-a", 100);
+    let (attempt, release) = tokio::join!(short.dispatch(ctx, "expiring", request), async {
+        sqlx::query("SELECT pg_sleep_until($1::text::timestamptz)")
+            .bind(deadline)
+            .execute(locked.conn())
+            .await?;
+        locked.commit().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    });
+    release?;
+    assert_eq!(attempt.unwrap_err().code(), ProblemCode::RecoveryRequired);
+    assert!(driver.0.lock().unwrap().is_empty());
+    let mut read = gate.begin_read(scope).await?;
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM billium_execution_attempt")
+        .fetch_one(read.conn())
+        .await?;
+    read.commit().await?;
+    assert_eq!(count, 0);
+
     let run = |key, request| service.dispatch(ctx, key, request);
     let auth = run("auth", send(10, PaymentAction::Authorize, "root-a", 100))
         .await

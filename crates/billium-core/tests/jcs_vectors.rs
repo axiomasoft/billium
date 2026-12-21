@@ -1,4 +1,4 @@
-//! AiFina e7a9319, rfc8785_440_vectors_test, through Billium's wire ingress.
+//! RFC 8785 reference corpus through Billium's wire ingress.
 use billium_core::{JcsError, scan_json_strict};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};

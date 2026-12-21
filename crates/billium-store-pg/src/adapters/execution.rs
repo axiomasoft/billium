@@ -383,8 +383,12 @@ impl FinancialOperation<TenantTx> for Reserve<'_> {
             admission: lease.clone(),
         };
         let body = JsonObject::encode(&reservation)?;
+        // The capacity lock serializes both tables. A child already dispatched
+        // under this operation reference would make the new root unusable.
         let rows = sqlx::query("INSERT INTO billium_execution_reservation (id,namespace,revision_ref,source_context,intent_ref,operation_ref,body)
-            VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING")
+            SELECT $1,$2,$3,$4,$5,$6,$7 WHERE NOT EXISTS (
+              SELECT FROM billium_execution_attempt WHERE namespace=$2 AND operation_ref=$6
+            ) ON CONFLICT DO NOTHING")
             .bind(reservation.reservation_ref.as_str()).bind(namespace).bind(&merchant.revision_ref)
             .bind(&reservation.intent.source_context).bind(&reservation.intent.intent_ref).bind(&reservation.intent.operation_ref)
             .bind(body.canonical()?).execute(tx.conn()).await.map_err(unavailable)?.rows_affected();
