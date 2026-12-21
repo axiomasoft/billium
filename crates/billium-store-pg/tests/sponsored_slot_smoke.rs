@@ -1,4 +1,4 @@
-//! AiFina's sponsored base plus PHP Billium's 300-token overage vector.
+//! Partner-sponsored base plus PHP Billium's 300-token overage vector.
 #[path = "support/active_session.rs"]
 mod active_session;
 #[path = "support/receivables.rs"]

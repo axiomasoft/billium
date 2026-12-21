@@ -72,9 +72,13 @@ async fn usage_admission_preserves_original_replays_and_conflicts() -> Result<()
         lookups: AtomicUsize::new(0),
     };
     let usage = PgUsage::new(store.clone(), &host);
+    let FactDocument::V2(reference) = serde_json::from_slice(ENRICHED)? else {
+        return Err("expected a v2 usage fixture".into());
+    };
+    let source = reference.key.source;
     let ctx = UsageContext {
         scope: scope.clone(),
-        sources: vec!["tariffler".into()],
+        sources: vec![source.clone()],
     };
     let (_, other_store) = fixture.connect().await?;
     let peer = PgUsage::new(other_store, &host);
@@ -102,7 +106,7 @@ async fn usage_admission_preserves_original_replays_and_conflicts() -> Result<()
     );
 
     let read = || ReadUsageFact {
-        source: "tariffler".into(),
+        source: source.clone(),
         fact_id: "fact-1".into(),
     };
     let stored = usage
@@ -175,7 +179,7 @@ async fn usage_admission_preserves_original_replays_and_conflicts() -> Result<()
         end: "2026-10-17T11:00:00Z".parse::<UtcTimestamp>()?,
     };
     let mut evidence = SourceCompleteness {
-        source_ref: "tariffler".into(),
+        source_ref: source.clone(),
         evidence_seq: 1,
         status: CompletenessStatus::Complete,
         range_start_micros: window.start.inner().as_microsecond(),
@@ -266,6 +270,16 @@ async fn usage_admission_preserves_original_replays_and_conflicts() -> Result<()
         .dispatch(&ctx, "freeze-window", freeze(9)?)
         .await
         .map_err(|p| p.title)?;
+    let restricted = UsageContext {
+        scope: scope.clone(),
+        sources: vec!["another-source".into()],
+    };
+    for key in ["freeze-window", "new-freeze"] {
+        assert_eq!(
+            usage.dispatch(&restricted, key, freeze(90)?).await.err(),
+            Some(ProblemCode::AuthDenied.into())
+        );
+    }
     let repeated = usage
         .dispatch(&ctx, "freeze-window", freeze(10)?)
         .await
@@ -304,7 +318,7 @@ async fn usage_admission_preserves_original_replays_and_conflicts() -> Result<()
             member.fact_id.as_str(),
             member.revision
         ),
-        ("tariffler", "fact-1", 1)
+        (source.as_str(), "fact-1", 1)
     );
     assert_eq!(member.fact_digest, stored.normalized.digest);
     assert_eq!(replayed.snapshot_digest, frozen.snapshot_digest);

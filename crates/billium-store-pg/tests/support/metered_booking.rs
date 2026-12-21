@@ -30,13 +30,13 @@ pub(super) async fn metered_rating_smoke(
         .await
         .map_err(|p| p.title)?;
     let period = &snapshot.content.window.interval;
-    let input = BookRatingInput {
+    let mut input = BookRatingInput {
         occurrence: rating::occurrence(RatingPeriod {
             start: period.start,
             end: period.end,
         })?,
         components: vec![RatingComponent {
-            component_ref: "metered-component".into(),
+            component_ref: "component-1".into(),
             price: price.key,
             usage: Some(UsageRevision {
                 snapshot_ref: snapshot.snapshot_ref.clone(),
@@ -55,6 +55,23 @@ pub(super) async fn metered_rating_smoke(
             input,
         })
     };
+    input.occurrence.billing_account_ref = "original-account".into();
+    for field in ["account", "agreement", "component"] {
+        let mut foreign = input.clone();
+        match field {
+            "account" => foreign.occurrence.billing_account_ref = "another-account".into(),
+            "agreement" => foreign.occurrence.agreement_ref = "another-agreement".into(),
+            _ => foreign.components[0].component_ref = "another-component".into(),
+        }
+        assert_eq!(
+            pricing
+                .dispatch(scope, "metered-book", book(13, foreign)?)
+                .await
+                .err(),
+            Some(ProblemCode::UsageConflict.into()),
+            "{field}"
+        );
+    }
     let mut wrong = input.clone();
     if let Some(usage) = &mut wrong.components[0].usage {
         usage.snapshot_digest = "sha256:wrong".into();

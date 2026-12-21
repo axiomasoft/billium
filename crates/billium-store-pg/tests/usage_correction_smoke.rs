@@ -146,23 +146,8 @@ async fn late_usage_books_original_period_delta_once() -> Result<(), Box<dyn Err
             },
         })
     };
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct SnapshotPin {
-        snapshot_ref: PrefixedUlid,
-        snapshot_digest: String,
-    }
-    let pin = |receipt: &billium_platform::CommandReceipt| -> Result<_, Box<dyn Error>> {
-        let SnapshotPin {
-            snapshot_ref,
-            snapshot_digest,
-        } = ledger::accepted(receipt)?.decode()?;
-        Ok(UsageRevision {
-            snapshot_ref,
-            snapshot_digest,
-            group: window.group.clone(),
-        })
-    };
+    let pin =
+        |receipt: &billium_platform::CommandReceipt| correction_fixture::pin(receipt, &window);
     let initial = usage
         .dispatch(&usage_ctx, "freeze-original", freeze(4, None)?)
         .await
@@ -472,5 +457,13 @@ async fn late_usage_books_original_period_delta_once() -> Result<(), Box<dyn Err
         pin(&restored)?,
     )
     .await?;
-    Ok(())
+    correction_fixture::reject_mixed_customers(
+        &finance,
+        &schedule,
+        &usage,
+        &usage_ctx,
+        freeze(909, Some(pin(&restored)?.snapshot_digest))?,
+        occurrence.occurrence_ref,
+    )
+    .await
 }

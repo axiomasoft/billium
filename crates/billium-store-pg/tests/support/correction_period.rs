@@ -57,35 +57,10 @@ pub(super) async fn book(
             cutoff_seconds: 0,
         },
     };
-    let quote = schedule
-        .execute(
-            &ctx.scope,
-            QuotePeriod {
-                terms: terms.clone(),
-                ordinal: 0,
-            },
-        )
-        .await
-        .map_err(|p| format!("{}: {p:?}", line!()))?;
-    let schedule_ref = PrefixedUlid::from_parts("sch", 0, 0, 6)?;
-    let registered = schedule
-        .dispatch(
-            ctx,
-            "register",
-            command(
-                6,
-                ApplyScheduleRevision {
-                    schedule_ref: schedule_ref.clone(),
-                    expected_revision: None,
-                    terms,
-                    quote_ordinal: 0,
-                    quote_digest: quote.digest,
-                },
-            )?,
-        )
-        .await
-        .map_err(|p| format!("{}: {p:?}", line!()))?;
-    ledger::accepted(&registered)?;
+    let mut other = terms.clone();
+    other.component.customer_ref = "another-customer".into();
+    let wrong = correction_fixture::register(schedule, ctx, other, "foreign-schedule", 906).await?;
+    let schedule_ref = correction_fixture::register(schedule, ctx, terms, "register", 6).await?;
 
     let mut tax = rating::tax()?;
     tax.mode = TaxMode::NoneDeclared;
@@ -95,25 +70,27 @@ pub(super) async fn book(
     struct Ensured {
         occurrence: Occurrence,
     }
+    let mut input = EnsureOccurrence {
+        schedule_ref: wrong,
+        schedule_revision: DecimalId::new(1)?,
+        ordinal: 0,
+        tax,
+        rounding_stage: RoundingStage::AfterTax,
+        usage: Some(original_pin),
+        commitment_basis: None,
+        due_policy: None,
+        no_charge: None,
+    };
+    assert_eq!(
+        schedule
+            .dispatch(ctx, "foreign-book", command(907, input.clone())?)
+            .await
+            .err(),
+        Some(ProblemCode::UsageConflict.into())
+    );
+    input.schedule_ref = schedule_ref;
     let booked = schedule
-        .dispatch(
-            ctx,
-            "book",
-            command(
-                7,
-                EnsureOccurrence {
-                    schedule_ref,
-                    schedule_revision: DecimalId::new(1)?,
-                    ordinal: 0,
-                    tax,
-                    rounding_stage: RoundingStage::AfterTax,
-                    usage: Some(original_pin),
-                    commitment_basis: None,
-                    due_policy: None,
-                    no_charge: None,
-                },
-            )?,
-        )
+        .dispatch(ctx, "book", command(7, input)?)
         .await
         .map_err(|p| format!("{}: {p:?}", line!()))?;
     let Ensured { occurrence } = ledger::accepted(&booked)?.decode()?;
@@ -467,12 +444,5 @@ pub(super) async fn check_tax_replacement(
         original.basis.components[0].input.tax.mode,
         TaxMode::NoneDeclared
     );
-    let mut read = finance.store.begin_read(&finance.ctx.scope).await?;
-    let total: (i64, i64) =
-        sqlx::query_as("SELECT sum(open_minor)::bigint,count(*) FROM billium_obligation")
-            .fetch_one(read.conn())
-            .await?;
-    assert_eq!(total, (13000, 6));
-    read.commit().await?;
-    Ok(())
+    correction_fixture::check_obligation_totals(finance).await
 }

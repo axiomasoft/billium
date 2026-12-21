@@ -11,7 +11,7 @@ use super::super::{
     receipt::unavailable,
 };
 use super::{PgUsage, UsageContext, decode};
-use crate::TenantScope;
+use crate::{TenantScope, TenantTx};
 
 impl<A: UsageAttribution<TenantScope>> CommandBus<RecordUsageSource> for PgUsage<A> {
     type Context = UsageContext;
@@ -117,6 +117,19 @@ impl<A: UsageAttribution<TenantScope>> CommandBus<RecordUsageSource> for PgUsage
     }
 }
 
+pub(super) async fn load_contract(
+    tx: &mut TenantTx,
+    reference: &str,
+    version: u32,
+) -> Result<Option<SourceFinalityContract>, billium_core::ProblemCode> {
+    let body: Option<String> = sqlx::query_scalar(
+        "SELECT body FROM billium_usage_source_finality_contract WHERE contract_ref=$1 AND version=$2",
+    )
+    .bind(reference).bind(i64::from(version))
+    .fetch_optional(tx.conn()).await.map_err(unavailable)?;
+    body.as_deref().map(decode).transpose()
+}
+
 impl<A: UsageAttribution<TenantScope>> SemanticQuery<ReadCompleteness> for PgUsage<A> {
     type Context = TenantScope;
     type Output = Option<CompletenessFrontier>;
@@ -128,13 +141,8 @@ impl<A: UsageAttribution<TenantScope>> SemanticQuery<ReadCompleteness> for PgUsa
     ) -> PortFuture<'a, Self::Output> {
         Box::pin(async move {
             let mut tx = self.store.begin_read(scope).await.map_err(problem)?;
-            let body: Option<String> = sqlx::query_scalar(
-                "SELECT body FROM billium_usage_source_finality_contract WHERE contract_ref=$1 AND version=$2",
-            )
-            .bind(query.contract_ref).bind(i64::from(query.version))
-            .fetch_optional(tx.conn()).await.map_err(unavailable)?;
-            let frontier = if let Some(body) = body {
-                let contract: SourceFinalityContract = decode(&body)?;
+            let contract = load_contract(&mut tx, &query.contract_ref, query.version).await?;
+            let frontier = if let Some(contract) = contract {
                 let rows: Vec<String> = sqlx::query_scalar(
                     "SELECT body FROM billium_usage_source_completeness
                      WHERE source_ref=ANY($1) ORDER BY source_ref COLLATE \"C\", evidence_seq",
