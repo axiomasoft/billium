@@ -29,6 +29,8 @@ use fixture as ledger_fixture;
 mod ledger;
 mod support;
 
+#[path = "callback_states/accounting.rs"]
+mod accounting;
 #[path = "support/callback_states.rs"]
 mod lifecycle;
 use lifecycle::{Provider, Snapshot, reduce, start};
@@ -315,7 +317,7 @@ async fn partial_effects_late_refunds_and_noncash_exposure_survive_restart()
                 command: command(
                     60,
                     ProviderOperation {
-                        reservation_ref: root.reservation_ref,
+                        reservation_ref: root.reservation_ref.clone(),
                         operation_ref: "blocked-refund".into(),
                         action: PaymentAction::Refund,
                         money: Money::new(1, intent.money.currency),
@@ -402,5 +404,5 @@ async fn partial_effects_late_refunds_and_noncash_exposure_survive_restart()
         0
     );
     tx.commit().await?;
-    Ok(())
+    accounting::rotate_driver(pg, &fixture, &ledger, &operator, &writer, root, provider).await
 }
