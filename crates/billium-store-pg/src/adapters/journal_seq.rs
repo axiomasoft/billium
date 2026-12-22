@@ -164,6 +164,29 @@ impl ScopedTx<'_> {
             .bind(key).bind(cause).fetch_all(&mut *self.tx).await?)
     }
 
+    /// Read the original seller-scoped payment sequence and corroboration flag.
+    /// Two matches suffice to reject an ambiguous reference across providers.
+    pub async fn payment_status(
+        &mut self,
+        external: &str,
+        provider: Option<&str>,
+    ) -> Result<Vec<(String, i64, bool)>, Error> {
+        let caps = self.session.caps();
+        Ok(sqlx::query_as(
+            "SELECT provider,journal_seq,corroborated_at IS NOT NULL
+             FROM billium_payment_external_facts
+             WHERE external_payment_ref=$1 AND ($2::text IS NULL OR provider=$2)
+               AND (($3 AND execution_id IS NOT NULL) OR ($4 AND observation_ref IS NOT NULL))
+             LIMIT 2",
+        )
+        .bind(external)
+        .bind(provider)
+        .bind(caps.outgoing_payments)
+        .bind(caps.incoming_observations)
+        .fetch_all(&mut *self.tx)
+        .await?)
+    }
+
     /// A matching observation only annotates the original payment fact.
     pub async fn payment_fact(
         &mut self,

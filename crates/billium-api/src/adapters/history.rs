@@ -1,7 +1,6 @@
-use super::{Outcome, request_id, sign_outcome, signature};
+use super::{Input, Outcome, authenticate, request_id, sign_outcome};
 use axum::{
     Router,
-    body::to_bytes,
     extract::{Path, Request, State},
     response::Response,
     routing::post,
@@ -13,7 +12,7 @@ use billium_import::{
 use billium_platform::{CommandReceipt, JsonObject};
 use billium_ports::{CommandBus, SemanticQuery};
 use billium_store_pg::{PgHistory, TenantScope};
-use billium_wire::{Ed25519Signer, Ed25519Verifier, verify_json};
+use billium_wire::{Ed25519Signer, Ed25519Verifier};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -95,12 +94,14 @@ async fn handle(
 }
 
 async fn dispatch(host: &RecoveryHost, seller: &str, req: Request) -> Outcome {
-    let sig = signature(&req)?.to_owned();
-    let bytes = to_bytes(req.into_body(), 16 * 1024 * 1024)
-        .await
-        .map_err(|_| ProblemCode::ValidationInvalid)?;
-    let (_, doc) =
-        verify_json(&host.operator, &sig, &bytes).map_err(|_| ProblemCode::AuthUnauthenticated)?;
+    let doc = authenticate(
+        req,
+        &host.operator,
+        &host.scope,
+        &host.importer,
+        Input::Post(16 * 1024 * 1024),
+    )
+    .await?;
     let input: Envelope = doc.decode().map_err(|_| ProblemCode::ValidationInvalid)?;
     let (_, installation, authorized, env) = host.scope.parts();
     if authorized != seller

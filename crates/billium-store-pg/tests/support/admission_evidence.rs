@@ -1,8 +1,8 @@
 use billium_core::{PrefixedUlid, ProblemCode};
 use billium_store_pg::{PgStore, TenantScope};
 use billium_usage::{
-    AdmissionEvidence, AttributionSnapshot, FactDocument, Interval, LegacyInputs, MetricModel,
-    SourceFact, SubmitUsage, UsageAttribution, UsageValue,
+    AdmissionEvidence, AttributionSnapshot, FactV2, Interval, MetricModel, SubmitUsage,
+    UsageAttribution,
 };
 use std::{
     error::Error,
@@ -44,32 +44,15 @@ impl UsageAttribution<TenantScope> for &HostEvidence {
     async fn resolve(
         &self,
         scope: &TenantScope,
-        input: SourceFact<'_>,
+        _: &FactV2,
     ) -> Result<AdmissionEvidence, ProblemCode> {
         self.lookups.fetch_add(1, Ordering::Relaxed);
-        let FactDocument::V2(fact) =
-            serde_json::from_slice(ENRICHED).map_err(|_| ProblemCode::PolicyUnknown)?
-        else {
-            return Err(ProblemCode::PolicyUnknown);
-        };
-        let (metric_version, legacy) = match input {
-            SourceFact::V1(_) => (
-                "v1".into(),
-                Some(LegacyInputs {
-                    source_digest: fact.metric_digest.clone(),
-                    value: UsageValue::Decimal {
-                        quantity: "1200".into(),
-                    },
-                    grouping: fact.grouping.clone(),
-                    correction_ref: None,
-                }),
-            ),
-            SourceFact::V2(_) => (fact.key.metric_version, None),
-        };
+        let fact: FactV2 =
+            serde_json::from_slice(ENRICHED).map_err(|_| ProblemCode::PolicyUnknown)?;
         let period = fact.interval;
         Ok(AdmissionEvidence {
             metric_ref: fact.key.metric_ref,
-            metric_version,
+            metric_version: fact.key.metric_version,
             unit: fact.key.unit,
             sources: vec![fact.key.source],
             metric_digest: fact.metric_digest,
@@ -88,7 +71,6 @@ impl UsageAttribution<TenantScope> for &HostEvidence {
                 period,
             },
             max_revision: None,
-            legacy,
         })
     }
 }

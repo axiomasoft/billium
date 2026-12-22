@@ -36,6 +36,9 @@ mod document_revisions;
 #[path = "host_spi/storage.rs"]
 mod document_storage;
 mod http_server;
+#[path = "../../billium-api/tests/support/signed_request.rs"]
+mod signed_request;
+const SCOPE: (&str, &str, &str, &str) = (support::TENANT, "inst-test", "seller-a", "test");
 #[path = "../../billium-store-pg/tests/support/mod.rs"]
 mod support;
 
@@ -162,17 +165,21 @@ impl Client {
             "schema":schema,"sellerRef":"seller-a","installationRef":"inst-test","environment":"test",
             "commandKey":key,"command":{"operation":operation,"input":input},
         }).to_string();
+        let path = format!("/billium/v1/sellers/seller-a/{lane}-commands");
         let reply = self
             .http
-            .post(format!(
-                "{}/billium/v1/sellers/seller-a/{lane}-commands",
-                self.origin
-            ))
+            .post(format!("{}{path}", self.origin))
             .header("Content-Type", "application/json")
-            .header("Idempotency-Key", key)
-            .header(
-                WIRE_SIGNATURE_HEADER,
-                sign_json(&self.signer, request.as_bytes()).unwrap(),
+            .headers(
+                signed_request::headers(
+                    &self.signer,
+                    SCOPE,
+                    "POST",
+                    &path,
+                    request.as_bytes(),
+                    Some(key),
+                )
+                .unwrap(),
             )
             .body(request)
             .send()
@@ -371,7 +378,7 @@ async fn rotation_keeps_the_frozen_payment_and_renderer_bindings() -> Result<(),
                 ),
             ])
             .env("BILLIUM_FIXTURE_PROVIDER", &url)
-            .env("BILLIUM_SPI_TENANT_REF", support::TENANT)
+            .env("BILLIUM_TENANT_ID", support::TENANT)
             .env("BILLIUM_INSTALLATION_REF", "inst-test")
             .env("BILLIUM_SELLER_REF", "seller-a")
             .env("BILLIUM_ENVIRONMENT", "test")

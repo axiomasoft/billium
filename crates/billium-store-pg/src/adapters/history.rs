@@ -3,7 +3,7 @@ use super::{
     query::problem,
     receipt::{claim, unavailable},
 };
-use crate::{PgStore, TenantScope, TenantTx};
+use crate::{PgStore, ReserveHttpNonce, TenantScope, TenantTx};
 use billium_core::{PrefixedUlid, ProblemCode};
 use billium_import::{
     ApplyHistory, ArchiveScope, ArchivedRow, HistoryKey, HistoryPreview, PreparedRow,
@@ -64,6 +64,23 @@ impl PgHistory {
             return Err(ProblemCode::AuthDenied);
         }
         verify_archive(self.keys.as_ref(), &self.grant, archive)
+    }
+}
+
+impl CommandBus<ReserveHttpNonce> for PgHistory {
+    type Context = TenantScope;
+    type Receipt = ();
+
+    fn dispatch<'a>(
+        &'a self,
+        scope: &'a TenantScope,
+        nonce: &'a str,
+        command: ReserveHttpNonce,
+    ) -> PortFuture<'a, ()> {
+        if scope != &self.target {
+            return Box::pin(async { Err(ProblemCode::AuthDenied.into()) });
+        }
+        self.store.dispatch(scope, nonce, command)
     }
 }
 

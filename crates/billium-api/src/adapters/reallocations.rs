@@ -1,15 +1,15 @@
 use billium_core::{ProblemCode, ProblemDetails, UtcTimestamp};
 use billium_platform::{FinancialCommand, JsonObject, ReceiptResult};
 use billium_ports::CommandBus;
-use billium_store_pg::{LegacyReallocation, PgFinancialRunner, PgStore};
+use billium_store_pg::{PaymentReallocation, PgFinancialRunner, PgStore};
 use serde_json::{Value, json};
 
-use super::{LegacyBindings, LegacyResponse, request_id};
+use super::{SellerBindings, SellerResponse, request_id};
 use crate::application::digest;
 
-/// Bind the optional legacy ledger mutation to PostgreSQL's financial runner.
-pub fn ledger_bindings(store: PgStore) -> Result<LegacyBindings, ProblemCode> {
-    let mut bindings = LegacyBindings::default();
+/// Bind the seller's payment reallocation command to PostgreSQL's financial runner.
+pub fn ledger_bindings(store: PgStore) -> Result<SellerBindings, ProblemCode> {
+    let mut bindings = SellerBindings::default();
     bindings.bind(
         "billium.server.ledger.reallocate",
         move |context, request| {
@@ -22,7 +22,7 @@ pub fn ledger_bindings(store: PgStore) -> Result<LegacyBindings, ProblemCode> {
                     .map_err(|_| ProblemCode::LookupUnavailable)?;
                 let runner = PgFinancialRunner::new(
                     store,
-                    LegacyReallocation::new(context.grant.source.clone(), at),
+                    PaymentReallocation::new(context.grant.source.clone(), at),
                 )
                 .with_event_destinations(vec!["feed".into()])?;
                 let mut input: serde_json::Map<String, Value> = request.body.decode()?;
@@ -46,7 +46,7 @@ pub fn ledger_bindings(store: PgStore) -> Result<LegacyBindings, ProblemCode> {
                     .as_str()
                     .ok_or(ProblemCode::LookupUnavailable)?;
                 let (_, installation, seller, environment) = context.financial.scope.parts();
-                Ok(LegacyResponse::Ok(JsonObject::encode(&digest(json!({
+                Ok(SellerResponse::Ok(JsonObject::encode(&digest(json!({
                     "schema": "ledger.allocation_receipt.v1",
                     "installationRef": installation,
                     "sellerRef": seller,

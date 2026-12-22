@@ -1,8 +1,8 @@
-use crate::adapters::{HttpProfile, ledger_routes, ledger_tests::test_host};
-use axum::{
-    body::{Body, to_bytes},
-    http::Request,
+use crate::adapters::{
+    HttpProfile, ledger_routes,
+    ledger_tests::{signed_post, test_host},
 };
+use axum::body::to_bytes;
 use billium_collection::{
     CollectionConsentGuard, CollectionNotification, CollectionNotificationPort, ConsentKey,
     HostConsentAuthority,
@@ -10,7 +10,6 @@ use billium_collection::{
 use billium_core::ProblemCode;
 use billium_ports::PortFuture;
 use billium_store_pg::{ExecutionContext, FinancialContext, PgCollection, PgDunning};
-use billium_wire::{WIRE_SIGNATURE_HEADER, sign_json};
 use serde_json::json;
 use std::{error::Error, sync::Arc};
 use tower::ServiceExt;
@@ -36,9 +35,9 @@ impl CollectionNotificationPort<FinancialContext> for Host {
 }
 
 #[tokio::test]
-async fn signed_collection_routes_enforce_scope_and_management_before_database_access()
+async fn signed_collection_routes_enforce_scope_and_management_before_dispatch()
 -> Result<(), Box<dyn Error>> {
-    let (host, signer) = test_host()?;
+    let (host, signer) = test_host().await?;
     let context = ExecutionContext::new(host.context.financial.clone(), "payments", false)?;
     let services = (
         PgCollection::new(host.store.clone(), Arc::new(Host)),
@@ -63,13 +62,8 @@ async fn signed_collection_routes_enforce_scope_and_management_before_database_a
                 .ok_or("object")?
                 .extend(payload.as_object().ok_or("object")?.clone());
             let body = body.to_string();
-            let signature = sign_json(&signer, body.as_bytes())?;
-            let request = Request::builder()
-                .method("POST")
-                .uri(format!("/billium/v1/sellers/{seller}/{route}"))
-                .header("content-type", "application/json")
-                .header(WIRE_SIGNATURE_HEADER, signature)
-                .body(Body::from(body))?;
+            let path = format!("/billium/v1/sellers/{seller}/{route}");
+            let request = signed_post(&signer, &path, &body, None)?;
             let response = app.clone().oneshot(request).await?;
             assert_eq!(response.status(), 403);
             let body: serde_json::Value =

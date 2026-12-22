@@ -25,13 +25,13 @@ This is local PASS-2 evidence for the payment/refund/reconciliation cycle and ro
 
 ## Package an approved candidate
 
-Run from the clean candidate with the release toolchain. Supply a digest-pinned Debian-compatible runtime base, an empty output directory outside the checkout and the approved Ed25519 release key. Retain the output from both independent reviewers for the same candidate SHA before publication.
+Run from the clean candidate with the release toolchain. The [Containerfile](../../deploy/Containerfile) pins the nonroot Distroless cc Debian 13 runtime by digest. CI boots it as UID 65532 with a read-only filesystem, checks PostgreSQL readiness and delivers SIGTERM. Run `bash .github/scripts/container-smoke.sh` after the release build to repeat this check on Linux. Supply an empty output directory outside the checkout and the approved Ed25519 release key. Retain the output from both independent reviewers for the same candidate SHA before publication.
 
 ```sh
 cargo build --locked --release -p billium-server --features remote
 install -m 0555 "${CARGO_TARGET_DIR:-target}/release/billium-server" "$RELEASE_OUT/billium-server"
 git rev-parse HEAD > "$RELEASE_OUT/candidate.git"
-docker buildx build --file deploy/Containerfile --build-arg "RUNTIME_BASE=$RUNTIME_BASE" \
+docker buildx build --file deploy/Containerfile \
     --output "type=oci,dest=$RELEASE_OUT/billium-server.oci.tar" "$RELEASE_OUT"
 composer --working-dir=bridges/billium-laravel archive --format=zip \
     --dir="$RELEASE_OUT" --file=billium-laravel

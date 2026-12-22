@@ -14,7 +14,6 @@ use billium_ports::{CommandBus, PortFuture, SemanticQuery};
 use billium_store_pg::{FinancialContext, PgExecution};
 use billium_wire::{Ed25519Signer, Ed25519Verifier, sign_json, verify_json};
 use execution_fixture::{QualifiedHost, command, installation};
-use sha2::{Digest, Sha256};
 use std::{error::Error, sync::Arc, time::Duration};
 
 #[path = "support/active_session.rs"]
@@ -30,7 +29,10 @@ mod smoke_timer;
 use smoke_timer::smoke;
 mod support;
 
-const RAW: &[u8] = br#"{"providerEventId":"event-a","operationRef":"root-a","stableEffectId":"cash-a","merchantAccountRef":"account-a","money":{"currency":"RUB","minor":"100"},"observedAt":"2026-11-17T00:00:00Z"}"#;
+const RAW: &[u8] = br#"{"providerEventId":"event-a","operationRef":"root-a","stableEffectId":"cash-a","merchantAccountRef":"account-a","money":{"currency":"RUB","minor":"100"},"observedAt":"2026-11-17T00:00:00Z",
+    "material":{"state":"succeeded","action":"execute","providerRevision":"1",
+    "authorizedTotal":{"currency":"RUB","minor":"100"},"capturedTotal":{"currency":"RUB","minor":"100"},
+    "refundedTotal":{"currency":"RUB","minor":"0"},"voidedTotal":{"currency":"RUB","minor":"0"}}}"#;
 
 struct Provider {
     lookup_started: tokio::sync::Notify,
@@ -130,7 +132,7 @@ impl CallbackVerifier<FinancialContext> for Provider {
             assert_eq!(namespace, "checkout");
             assert_eq!(merchant.revision_ref, "merchant-a");
             assert_eq!(frame.secure_payload_ref, "fixture-archive:1");
-            if frame.payload_digest != format!("sha256:{:x}", Sha256::digest(RAW)) {
+            if frame.payload_digest != billium_core::sha256_digest(RAW) {
                 return Err(ProblemCode::ObservationConflict.into());
             }
             let (_, verified) = verify_json(&self.verifier, &self.signature, RAW)
@@ -189,7 +191,8 @@ async fn duplicate_queue_delivery_records_one_cash_effect_and_emission()
         merchant_revision_ref: "merchant-a".into(),
         secure_payload_ref: "fixture-archive:1".into(),
         provider_event_id: "event-a".into(),
-        payload_digest: format!("sha256:{:x}", Sha256::digest(RAW)),
+        payload_digest: "sha256:5617f5ad9a09e432d1b27b4e52e90a59a6b075c1d6aa4dc0f6471694f8d1cf0f"
+            .into(),
     };
     for (n, candidate, expected) in [
         (

@@ -4,21 +4,13 @@ use serde::{Deserialize, Serialize};
 use crate::DocumentLine;
 
 /// Source of tax amounts on a credit document; tax policy remains host-owned.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DocumentCreditTaxTreatment {
     /// Conserve the original frozen tax across cumulative partial credits.
-    #[default]
     OriginalRate,
     /// Use the separately approved finalization from the host's current tax policy.
     ApprovedCurrentRate,
-}
-
-impl DocumentCreditTaxTreatment {
-    /// Omit the compatibility policy from legacy command bytes.
-    pub fn is_original_rate(&self) -> bool {
-        *self == Self::OriginalRate
-    }
 }
 
 impl DocumentLine {

@@ -278,6 +278,9 @@ jobs:
             libtest=(--include-ignored)
           fi
           cargo test --locked --no-fail-fast "${args[@]}" -- "${libtest[@]}" 2>&1 | tee "$RUNNER_TEMP/cargo-test-$SHARD.log"
+      - name: Start an empty local installation and verify the Laravel grant
+        if: matrix.shard == 'server'
+        run: tools/bin/local-stand.sh --check
       - name: Keep the test log for the zero-skip check
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -368,7 +371,7 @@ jobs:
     needs: [changes, fast-gate]
     if: contains(fromJSON(needs.changes.outputs.jobs), 'release-build')
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -386,7 +389,10 @@ jobs:
             echo "::error::billium-server started without configuration"
             exit 1
           fi
-          cat "$RUNNER_TEMP/stderr"
+          grep -Fx 'Error: "missing BILLIUM_HOST_CONFIG"' "$RUNNER_TEMP/stderr"
+      - run: bash .github/scripts/pull-postgres.sh
+      - name: Check packaged release with the runtime_smoke PostgreSQL fixture
+        run: bash .github/scripts/container-smoke.sh
 
   database:
     name: postgres (${{ matrix.case }})

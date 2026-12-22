@@ -5,7 +5,6 @@ use billium_platform::{
 };
 use billium_rating::{RatingRun, rerate_usage_with_tax};
 use billium_schedule::{CorrectOccurrenceUsage, CorrectionOutcome, OccurrenceCorrection};
-use sha2::{Digest, Sha256};
 
 use super::super::{
     control_receipt::with_prefix,
@@ -107,10 +106,7 @@ pub(super) async fn apply(
         .map_or(0, |h| h.correction_revision.get())
         .checked_add(1)
         .ok_or(ProblemCode::ValidationInvalid)?;
-    let hash = format!(
-        "{:x}",
-        Sha256::digest(format!("{}#{next}", input.occurrence_ref))
-    );
+    let hash = billium_core::sha256_hex(format!("{}#{next}", input.occurrence_ref).as_bytes());
     let mut booking = OccurrenceCorrection {
         tax_policy: input.tax_policy,
         correction_ref: format!("corr_{}", &hash[..48]),

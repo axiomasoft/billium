@@ -45,8 +45,7 @@ pub(super) async fn evaluate(
             ),
         ] {
             if let Some(delay) = delay
-                && input.as_of.inner()
-                    >= add_seconds(case.opened_at.unwrap_or(case.eligible_at), delay)?.inner()
+                && input.as_of.inner() >= add_seconds(case.opened_at, delay)?.inner()
             {
                 let key = format!("{}:{name}", case.policy_version_ref);
                 let updated = sqlx::query("UPDATE billium_collection_dunning_case SET emitted_signals=array_append(emitted_signals,$2) WHERE id=$1 AND NOT ($2=ANY(emitted_signals))")

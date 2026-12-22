@@ -13,14 +13,13 @@ const QUERY: &str = "SELECT id::text, outcome, digest FROM billium_idempotency_r
 const SELLERS: [&str; 3] = ["bench-seller-a", "bench-seller-b", "bench-seller-c"];
 
 async fn measure(conn: &mut PgConnection) -> Result<Value, Box<dyn Error>> {
-    sqlx::query("SET LOCAL enable_seqscan = off")
-        .execute(&mut *conn)
-        .await?;
     let explain = AssertSqlSafe(format!("EXPLAIN (COSTS OFF) {QUERY}")).into_sql_str();
     let plan: Vec<String> = sqlx::query_scalar(explain).fetch_all(&mut *conn).await?;
     let plan = plan.join("\n");
     assert!(
-        plan.contains("Index") && !plan.contains("Seq Scan"),
+        plan.lines()
+            .any(|line| line.contains("Index Cond:") && line.contains("command_key"))
+            && !plan.contains("Seq Scan"),
         "{plan}"
     );
     let expected = format!("sha256:{}", "a".repeat(64));

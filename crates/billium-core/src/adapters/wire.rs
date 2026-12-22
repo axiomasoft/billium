@@ -67,7 +67,7 @@ pub mod decimal_i64 {
     }
 }
 
-/// Positive legacy BIGINT document reference or fact cursor, encoded as a string.
+/// Positive BIGINT document reference or fact cursor, encoded as a string.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DecimalId(i64);
 

@@ -46,7 +46,7 @@ impl CurrencyCode {
         self.code
     }
 
-    /// Number of decimal places in the legacy major-unit representation.
+    /// Number of decimal places in the major-unit representation.
     pub const fn scale(self) -> u8 {
         self.scale
     }

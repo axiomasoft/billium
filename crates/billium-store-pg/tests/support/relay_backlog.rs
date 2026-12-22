@@ -91,6 +91,7 @@ pub(super) async fn verify(
     assert_eq!(claim(scope).await?, ["evt_00000000000000000000001001"]);
     locked.rollback().await?;
     assert_eq!(claim(scope).await?, [head]);
+    verify_partial_ack(fixture, store, scope).await?;
     // A non-bypassing owner cannot relay the application's backlog.
     sqlx::raw_sql(
         "CREATE ROLE relay_owner NOSUPERUSER NOBYPASSRLS;
@@ -105,5 +106,83 @@ pub(super) async fn verify(
             .fetch_one(admin)
             .await?;
     assert_eq!(visible, 0);
+    Ok(())
+}
+
+// Losing the second ACK must never replay the first confirmed message.
+// The receiver can see the interrupted message twice with the same stable ID.
+#[derive(Default)]
+struct PartialAck {
+    seen: std::sync::Mutex<Vec<(String, i64)>>,
+    interrupted: tokio::sync::Notify,
+}
+
+impl EventPublisher for PartialAck {
+    async fn publish(&self, destination: &str, delivery: &Delivery) -> Result<(), ProblemCode> {
+        assert_eq!(destination, "partial");
+        self.seen
+            .lock()
+            .map_err(|_| ProblemCode::LookupUnavailable)?
+            .push((delivery.id.to_string(), delivery.attempt));
+        if delivery.id.as_str().ends_with("1001") && delivery.attempt == 1 {
+            self.interrupted.notify_one();
+            return std::future::pending().await;
+        }
+        Ok(())
+    }
+}
+
+async fn verify_partial_ack(
+    fixture: &Fixture,
+    store: &PgStore,
+    scope: &TenantScope,
+) -> Result<(), Box<dyn Error>> {
+    let mut tx = store.begin_write(scope).await?;
+    sqlx::query(
+        "INSERT INTO billium_outbox_delivery(message_id,destination_ref)
+        SELECT id,'partial' FROM billium_outbox_event
+        WHERE right(id,4) IN ('1000','1001','1002')",
+    )
+    .execute(tx.conn())
+    .await?;
+    tx.commit().await?;
+    let publisher = PartialAck::default();
+    let relay = PgRelay::new(store.clone(), "partial".into(), 1, 1, 5)?;
+    let start = "2099-01-01T00:00:00Z".parse()?;
+    let token = id("lse", 110)?;
+    tokio::select! {
+        result = relay.relay(scope, &token, DeliveryLane::Event, 3, || start, &publisher) =>
+            return Err(format!("expected interruption, got {result:?}").into()),
+        result = tokio::time::timeout(Duration::from_secs(3), publisher.interrupted.notified()) => result?,
+    }
+    let (_, resumed) = fixture.connect().await?;
+    let relay = PgRelay::new(resumed, "partial".into(), 1, 1, 5)?;
+    let deadline = "2099-01-01T00:00:01Z".parse()?;
+    let report = relay
+        .relay(
+            scope,
+            &id("lse", 111)?,
+            DeliveryLane::Event,
+            3,
+            || deadline,
+            &publisher,
+        )
+        .await
+        .map_err(|p| p.title)?;
+    assert_eq!(
+        (
+            report.claimed,
+            report.delivered,
+            report.failed,
+            report.stale
+        ),
+        (2, 2, 0, 0)
+    );
+    let expected =
+        [(1000, 1), (1001, 1), (1001, 2), (1002, 2)].map(|(n, a)| (format!("evt_{n:026}"), a));
+    assert_eq!(
+        publisher.seen.into_inner().map_err(|_| "publisher lock")?,
+        expected
+    );
     Ok(())
 }

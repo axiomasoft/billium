@@ -57,7 +57,7 @@ impl Step {
                     .and_then(Value::as_str)
                     .ok_or(ProblemCode::ValidationInvalid)?;
                 Ok(Output::Parsed {
-                    ok: MoneyWire::parse_legacy(wire.as_bytes())?.0,
+                    ok: MoneyWire::parse_fixed_scale(wire.as_bytes())?.0,
                 })
             }
             "money.format" => {

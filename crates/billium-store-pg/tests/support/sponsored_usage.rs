@@ -8,7 +8,7 @@ use billium_store_pg::{PgStore, PgUsage, TenantScope, UsageContext};
 use super::{BASIS, NORMALIZATION, NOW, ledger, problem};
 
 use billium_usage::{
-    AggregateWindow, AggregationPolicy, CompletenessStatus, FactDocument, FreezeAggregate,
+    AggregateWindow, AggregationPolicy, CompletenessStatus, FactV2, FreezeAggregate,
     FreezeAggregateInput, LatePolicy, RecordUsageSource, ReducerVersion, SourceCompleteness,
     SourceFinalityContract, SourceRecord, SubmitUsage, UsageRounding, digest,
 };
@@ -31,9 +31,7 @@ pub(super) async fn freeze_overage(
     raw["billableStream"]["commercialBasisRef"] = BASIS.into();
     raw["billableStream"]["normalizationRef"] = NORMALIZATION.into();
     raw["digest"] = digest(&raw, "digest")?.into();
-    let FactDocument::V2(fact) = serde_json::from_value(raw.clone())? else {
-        return Err("missing usage fact v2".into());
-    };
+    let fact: FactV2 = serde_json::from_value(raw.clone())?;
 
     let usage = PgUsage::new(store, Host);
     let ctx = UsageContext {

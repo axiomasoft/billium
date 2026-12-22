@@ -10,11 +10,11 @@ pub use adapters::{
     BackfillReceiptLookup, BillingSchema, InboxQuery, ObservationContext, ObservationProof,
     OutboxWatermark, ParitoneMigrationReport, PaymentObservationContext, PgFeed, PgFinancialRunner,
     PgInbox, PgPaymentObservations, PgRelay, PgStore, PruneEvents, ReadOutboxWatermark,
-    ReceivableHandler, RefundReconciler, RelayReport, StoreError, TenantTx, migrate_platform,
-    migrate_platform_paritone,
+    ReceivableHandler, RefundReconciler, RelayReport, ReserveHttpNonce, StoreError, TenantTx,
+    migrate_platform, migrate_platform_paritone,
 };
 pub use adapters::{
-    BalanceDelta, CheckServerAdmission, LegacyReallocation, OperationalMetrics,
+    BalanceDelta, CheckServerAdmission, OperationalMetrics, PaymentReallocation,
     ReadOperationalMetrics, ReadReallocationReceipt, StoreMetricsSnapshot,
 };
 pub use application::CommandLeaseEpoch;

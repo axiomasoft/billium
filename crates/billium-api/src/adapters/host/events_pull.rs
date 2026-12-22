@@ -224,8 +224,8 @@ mod projection_http {
         CapabilityFlags,
         multiseller::{Registry, Store},
     };
+    use billium_wire::WIRE_SIGNATURE_HEADER;
     use billium_wire::{Ed25519Signer, Ed25519Verifier, verify_json};
-    use billium_wire::{WIRE_SIGNATURE_HEADER, sign_json};
     use ed25519_dalek::SigningKey;
     use serde_json::{Value, json};
     use std::collections::HashMap;
@@ -235,7 +235,7 @@ mod projection_http {
 
     #[tokio::test]
     async fn signed_single_seller_conflict_uses_problem_media_type() -> TestResult {
-        let (host, signer) = adapters::ledger_tests::test_host()?;
+        let (host, signer) = adapters::ledger_tests::test_host().await?;
         let operations = adapters::HostOperations {
             receivables: true,
             ..Default::default()
@@ -252,10 +252,12 @@ mod projection_http {
                 body["command"]["input"] = json!({});
             }
             let body = body.to_string();
-            let request = Request::post("/billium/v1/sellers/seller-a/receivable-commands")
-                .header(header::CONTENT_TYPE, "application/json")
-                .header(WIRE_SIGNATURE_HEADER, sign_json(&signer, body.as_bytes())?)
-                .body(Body::from(body))?;
+            let request = adapters::ledger_tests::signed_post(
+                &signer,
+                "/billium/v1/sellers/seller-a/receivable-commands",
+                &body,
+                None,
+            )?;
             let response = app.clone().oneshot(request).await?;
             assert_eq!(response.status(), 409);
             assert_eq!(

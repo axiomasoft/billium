@@ -1,29 +1,55 @@
 use super::*;
 use axum::body::Body;
 use billium_platform::ObservationGrant;
-use billium_store_pg::{BillingSchema, FinancialContext, ObservationContext, PgStore, TenantScope};
+use billium_store_pg::{FinancialContext, ObservationContext, TenantScope};
 use billium_wire::{Ed25519Signer, Ed25519Verifier};
 use ed25519_dalek::SigningKey;
 use std::{collections::HashMap, error::Error};
 use tower::ServiceExt;
 
-pub(super) fn test_host() -> Result<(LedgerHost, Ed25519Signer), Box<dyn Error>> {
+#[path = "../../tests/support/signed_request.rs"]
+mod signed_request;
+#[path = "../../../billium-store-pg/tests/support/mod.rs"]
+mod support;
+
+const SCOPE: (&str, &str, &str, &str) = (support::TENANT, "inst-test", "seller-a", "test");
+
+pub(super) fn signed_post(
+    signer: &Ed25519Signer,
+    path: &str,
+    input: &str,
+    key: Option<&str>,
+) -> Result<Request, Box<dyn Error>> {
+    let mut request = Request::post(path)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(input.to_owned()))?;
+    request.headers_mut().extend(signed_request::headers(
+        signer,
+        SCOPE,
+        "POST",
+        path,
+        input.as_bytes(),
+        key,
+    )?);
+    Ok(request)
+}
+
+pub(super) async fn test_host() -> Result<(LedgerHost, Ed25519Signer), Box<dyn Error>> {
+    static FIXTURE: tokio::sync::OnceCell<support::Fixture> = tokio::sync::OnceCell::const_new();
+    let fixture = FIXTURE
+        .get_or_try_init(|| async {
+            support::Fixture::install(billium_testkit::TestPg19::shared()?).await
+        })
+        .await?;
+    let (_, store) = fixture.connect().await?;
     let key = SigningKey::from_bytes(&[7; 32]);
     let verifier = Ed25519Verifier::new(HashMap::from([("client".into(), key.verifying_key())]));
     let signer = Ed25519Signer::new("client".into(), key);
     let host = LedgerHost {
-        store: PgStore::new(
-            sqlx::PgPool::connect_lazy("postgres://localhost/billium")?,
-            BillingSchema::new("billing")?,
-        ),
+        store,
         context: ObservationContext {
             financial: FinancialContext {
-                scope: TenantScope::new(
-                    "ten_01J00000000000000000000000",
-                    "inst-test",
-                    "seller-a",
-                    "test",
-                )?,
+                scope: TenantScope::new(SCOPE.0, SCOPE.1, SCOPE.2, SCOPE.3)?,
                 session: None,
             },
             grant: ObservationGrant {
@@ -41,7 +67,7 @@ pub(super) fn test_host() -> Result<(LedgerHost, Ed25519Signer), Box<dyn Error>>
 }
 
 #[tokio::test]
-async fn legacy_client_reads_render_through_signed_queries() -> Result<(), Box<dyn Error>> {
+async fn read_render_uses_the_scoped_document_selector() -> Result<(), Box<dyn Error>> {
     use billium_core::{DecimalId, UtcTimestamp};
     use billium_documents::{ReadRender, ReadRenderResult, ReadyRender, StoredBlob};
     use billium_ports::{PortFuture, SemanticQuery};
@@ -89,7 +115,7 @@ async fn legacy_client_reads_render_through_signed_queries() -> Result<(), Box<d
         }
     }
 
-    let (host, signer) = test_host()?;
+    let (host, signer) = test_host().await?;
     let verifier = Ed25519Verifier::new(HashMap::from([(
         "server".into(),
         SigningKey::from_bytes(&[8; 32]).verifying_key(),
@@ -103,13 +129,13 @@ async fn legacy_client_reads_render_through_signed_queries() -> Result<(), Box<d
     ))?;
     let mut changed = input.clone();
     changed["selector"]["locale"] = json!("ru-RU");
-    let tampered = Request::post("/billium/v1/sellers/seller-a/queries")
-        .header(header::CONTENT_TYPE, "application/json")
-        .header(
-            WIRE_SIGNATURE_HEADER,
-            sign_json(&signer, &serde_json::to_vec(&input)?)?,
-        )
-        .body(Body::from(serde_json::to_vec(&changed)?))?;
+    let mut tampered = signed_post(
+        &signer,
+        "/billium/v1/sellers/seller-a/queries",
+        &input.to_string(),
+        None,
+    )?;
+    *tampered.body_mut() = Body::from(serde_json::to_vec(&changed)?);
     let denied = app.clone().oneshot(tampered).await?;
     assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
     let sig = denied.headers()[WIRE_SIGNATURE_HEADER].to_str()?.to_owned();
@@ -119,21 +145,27 @@ async fn legacy_client_reads_render_through_signed_queries() -> Result<(), Box<d
     assert_eq!(problem["code"], "billium.auth.unauthenticated");
     assert!(problem.get("result").is_none());
     let mut defaults = input.clone();
-    defaults["selector"] = json!({"legalDocumentRef":input["selector"]["documentRef"]});
+    defaults["selector"]
+        .as_object_mut()
+        .unwrap()
+        .remove("ttlSeconds");
+    let mut padded = input.clone();
+    padded["selector"]["ttlSeconds"] = json!("0120");
+    let mut alias = input.clone();
+    alias["selector"] = json!({"legalDocumentRef":input["selector"]["documentRef"]});
     let mut numeric = input.clone();
     numeric["selector"]["ttlSeconds"] = json!(120);
     let path = "/billium/v1/sellers";
     for (seller, input, status) in [
         ("seller-a", input.clone(), 200),
         ("seller-a", defaults, 200),
-        ("seller-a", numeric, 200),
+        ("seller-a", numeric, 400),
+        ("seller-a", padded, 400),
+        ("seller-a", alias, 400),
         ("another-seller", input, 403),
     ] {
         let input = input.to_string();
-        let req = Request::post(format!("{path}/{seller}/queries"))
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(WIRE_SIGNATURE_HEADER, sign_json(&signer, input.as_bytes())?)
-            .body(Body::from(input.clone()))?;
+        let req = signed_post(&signer, &format!("{path}/{seller}/queries"), &input, None)?;
         let result = app.clone().oneshot(req).await?;
         let actual_status = result.status().as_u16();
         assert_eq!(result.headers()[header::CACHE_CONTROL], "no-store");
@@ -155,7 +187,14 @@ async fn legacy_client_reads_render_through_signed_queries() -> Result<(), Box<d
             assert_eq!(result["result"]["byteSize"], "16");
             let _: UtcTimestamp = serde_json::from_value(result["result"]["expiresAt"].clone())?;
         } else {
-            assert_eq!(result["code"], "billium.auth.denied");
+            assert_eq!(
+                result["code"],
+                if status == 403 {
+                    "billium.auth.denied"
+                } else {
+                    "billium.validation.invalid"
+                }
+            );
             assert!(result.get("result").is_none());
         }
     }
@@ -163,17 +202,31 @@ async fn legacy_client_reads_render_through_signed_queries() -> Result<(), Box<d
 }
 
 #[tokio::test]
-async fn liveness_authenticates_the_requested_route_before_checkout() -> Result<(), Box<dyn Error>>
-{
-    let (host, signer) = test_host()?;
-    let signature = sign_json(&signer, br#"{"method":"GET","path":"/billium/live"}"#)?;
+async fn signed_requests_bind_route_and_idempotency_headers() -> Result<(), Box<dyn Error>> {
+    let (host, signer) = test_host().await?;
+    let headers = signed_request::headers(
+        &signer,
+        SCOPE,
+        "GET",
+        "/billium/live",
+        br#"{"method":"GET","path":"/billium/live"}"#,
+        None,
+    )?;
     let bindings = ledger_bindings(host.store.clone())?;
-    let app = router_with_legacy(host, HttpProfile::LedgerOnly, bindings)?;
-    for (path, expected) in [("/billium/live", 200), ("/billium/ready", 401)] {
-        let request = Request::builder()
-            .uri(path)
-            .header(WIRE_SIGNATURE_HEADER, &signature)
-            .body(Body::empty())?;
+    let app = router_with_host_spi(
+        host,
+        HttpProfile::LedgerOnly,
+        bindings,
+        HostOperations::default(),
+        HostSpi::default(),
+    )?;
+    for (path, expected) in [
+        ("/billium/ready", 401),
+        ("/billium/live", 200),
+        ("/billium/live", 401),
+    ] {
+        let mut request = Request::get(path).body(Body::empty())?;
+        request.headers_mut().extend(headers.clone());
         assert_eq!(
             app.clone().oneshot(request).await?.status().as_u16(),
             expected
@@ -187,7 +240,6 @@ async fn liveness_authenticates_the_requested_route_before_checkout() -> Result<
         "paymentRef":"payment-1","policyVersion":"refund/1","mode":"reversal",
     })
     .to_string();
-    let signature = sign_json(&signer, command.as_bytes())?;
     for (target, key, expected) in [
         (path.to_owned(), "wrong", 400),
         (path.replace("seller-a", "other"), "wrong", 403),
@@ -197,41 +249,28 @@ async fn liveness_authenticates_the_requested_route_before_checkout() -> Result<
             404,
         ),
     ] {
-        let request = Request::post(target)
-            .header(WIRE_SIGNATURE_HEADER, &signature)
-            .header(header::CONTENT_TYPE, "application/json")
-            .header("Idempotency-Key", key)
-            .body(Body::from(command.clone()))?;
+        let request = signed_post(&signer, &target, &command, Some(key))?;
         assert_eq!(
             app.clone().oneshot(request).await?.status().as_u16(),
             expected
         );
     }
-    for (header, expected) in [(WIRE_SIGNATURE_HEADER, 401), ("Idempotency-Key", 400)] {
-        let value = if header == WIRE_SIGNATURE_HEADER {
-            signature.as_str()
-        } else {
-            "36a2d625-aa39-426d-92d4-0f76e6b36595"
-        };
-        let request = Request::post(path)
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(WIRE_SIGNATURE_HEADER, &signature)
-            .header("Idempotency-Key", "36a2d625-aa39-426d-92d4-0f76e6b36595")
-            .header(header, value)
-            .body(Body::from(command.clone()))?;
+    for header in [WIRE_SIGNATURE_HEADER, "idempotency-key"] {
+        let mut request = signed_post(
+            &signer,
+            path,
+            &command,
+            Some("36a2d625-aa39-426d-92d4-0f76e6b36595"),
+        )?;
+        let duplicate = request.headers()[header].clone();
+        request.headers_mut().append(header, duplicate);
         assert_eq!(
-            app.clone().oneshot(request).await?.status().as_u16(),
-            expected
+            app.clone().oneshot(request).await?.status(),
+            StatusCode::UNAUTHORIZED
         );
     }
     let incompatible = command.replace("allocation.reallocate.v1", "allocation.reallocate.v9");
-    let request = Request::post(path)
-        .header(header::CONTENT_TYPE, "application/json")
-        .header(
-            WIRE_SIGNATURE_HEADER,
-            sign_json(&signer, incompatible.as_bytes())?,
-        )
-        .body(Body::from(incompatible))?;
+    let request = signed_post(&signer, path, &incompatible, None)?;
     let response = app.oneshot(request).await?;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let bytes = to_bytes(response.into_body(), BODY_LIMIT).await?;
@@ -242,7 +281,7 @@ async fn liveness_authenticates_the_requested_route_before_checkout() -> Result<
 
 #[tokio::test]
 async fn signed_problem_responses_match_the_pinned_catalog() -> Result<(), Box<dyn Error>> {
-    let (host, _) = test_host()?;
+    let (host, _) = test_host().await?;
     let verifier = Ed25519Verifier::new(HashMap::from([(
         "server".into(),
         SigningKey::from_bytes(&[8; 32]).verifying_key(),

@@ -1,17 +1,14 @@
-//! Signed ledger-only Billium HTTP profile.
+//! Signed Billium HTTP routes for seller and host operations.
 #![forbid(unsafe_code)]
 mod adapters;
 mod application;
 
 /// Production entry point shared by the standalone server and embedded hosts.
+pub use adapters::{AccountingSubscriber, accounting_router, history_router};
 pub use adapters::{
-    AccountingSubscriber, accounting_router, history_router, seller_accounting_router,
-};
-pub use adapters::{
-    HostOperations, HostSpi, HttpProfile, LEGACY_OPENAPI, LegacyBindings, LegacyRequest,
-    LegacyResponse, ledger_bindings, module_lifecycle_routes, router, router_with_documents,
-    router_with_fiscal, router_with_host_operations, router_with_host_spi, router_with_legacy,
-    router_with_remote_operations,
+    HostOperations, HostSpi, HttpProfile, SELLER_OPENAPI, SellerBindings, SellerRequest,
+    SellerResponse, ledger_bindings, module_lifecycle_routes, router_with_documents,
+    router_with_fiscal, router_with_host_spi, router_with_remote_operations,
 };
 /// OpenAPI for the explicitly provisioned host operations.
 pub const HOST_OPERATIONS_OPENAPI: &str =

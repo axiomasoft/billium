@@ -41,7 +41,7 @@ final readonly class EnvelopeV2Signer
             || !in_array($this->environment, ['dev', 'test', 'staging', 'production'], true)
             || $ts < 1700000000 || $ts > 4102444800
             || $authorityEpoch < 1 || $authorityEpoch > 9007199254740991
-            || !preg_match('~\A/billium/v1/(?:sellers/([a-zA-Z0-9:%._-]+)/[a-z0-9/_-]+|admin/[a-z0-9/_-]+|capabilities(?:\.v2)?)\z~', $path, $parts)
+            || !preg_match('~\A/billium/v1/(?:sellers/([a-zA-Z0-9:%._-]+)/[a-z0-9/_-]+|admin/[a-z0-9/_-]+|capabilities)\z~', $path, $parts)
             || (isset($parts[1]) && (rawurldecode($parts[1]) !== $sellerRef || in_array($sellerRef, ['.', '..'], true)))) {
             throw new InvalidArgumentException('Invalid Billium envelope.');
         }

@@ -33,10 +33,11 @@ through lookup.
 
 ## Laravel bindings
 
-Enable `billium.spi.enabled` to register `POST /billium/host-spi/v1`. Set
-`tenant_ref`, `installation_ref`, `seller_ref`, `environment` and the payment
-`namespace` for the granted principal. Set `kid` and `seed` for the Laravel
-response signer, and `rust_kid` and `rust_public_key` for the Rust verifier.
+Enable `billium.spi.enabled` to register `POST /billium/host-spi/v1`. The endpoint
+uses the same [tenant, installation, seller, environment and server verification key](../../bridges/billium-laravel/README.md)
+as the client. Set `BILLIUM_TENANT_ID` once for both directions. Set
+`BILLIUM_SPI_NAMESPACE` for the payment namespace and `BILLIUM_SPI_KID` and
+`BILLIUM_SPI_SEED` for the Laravel response signer.
 Configure `billium.spi.bindings[binding][operation]` with the container class
 or alias implementing `Billium\Laravel\Host\Driver`. The driver receives the
 exact input object and the stable idempotency key when present.
@@ -56,11 +57,12 @@ idempotency. Lookup only retrieves evidence. Unknown outcomes return a failure
 rather than `declined`. Hosts annotate provider callbacks with a secure archive
 ref and verify the original provider signature before returning `VerifiedCharge`.
 
-`VerifiedCharge.material` optionally supplies the authenticated `action`, decimal-string
-`providerRevision`, `state` (`pending`, `unknown`, `succeeded`, `failed`) and all four
-canonical Money cumulative totals. An omitted material preserves legacy immediate
-success. `money` is the actual operation amount, not the requested or cumulative
-amount; success requires a positive amount and stable economic `stableEffectId`.
+Every `VerifiedCharge` must include `material` with the authenticated `action`,
+decimal-string `providerRevision`, explicit `state` (`pending`, `unknown`, `succeeded`,
+`failed`) and all four canonical Money cumulative totals. For an immediate charge,
+send `action=execute`, `state=succeeded` and the confirmed totals even on the first
+revision. `money` is the actual operation amount. Success requires a positive
+amount and a stable economic `stableEffectId`.
 Failed outcomes require zero actual amount. Never report transport failure as a
 terminal provider failure. Partial effects and exceptional late effects are retained
 without inventing cash from aggregate totals.
@@ -72,14 +74,18 @@ for every root, and explicit `acknowledgeExceptional` policy approval. It recomp
 held capacity under the namespace lock and refuses an insufficient ceiling; it does
 not erase provider facts or noncash exposure. The signed principal needs `manage`.
 
-Fiscal corrections accept `correctionBasisRef` with omitted/zero legacy `revision`:
-the original intent lock allocates the correction revision and protects basis replay.
-An independent `correction` policy cannot change the frozen fiscal route. Optional
-`exposureProvenance` must contain a retained `evidenceRef`; original exceptional
-callback evidence also travels in the fiscal intent. External `project` confirmations
-accept `status` (`pending`, `unknown`, `registered`, `rejected_terminal`); legacy input
-means `registered`. A registered status requires `receiptRef`. Each status is immutable,
-scoped to the original cash attempt and amount, and never triggers local fiscal egress.
+For a fiscal correction, send a positive `revision` when the external system
+assigns the correction revision. For automatic numbering, supply a stable
+`correctionBasisRef` and omit `revision` or set it to zero. The original intent lock
+serializes allocation and protects basis replay. An independent `correction` policy
+cannot change the frozen fiscal route. Optional `exposureProvenance` must contain
+a retained `evidenceRef`. The fiscal intent also carries original exceptional
+callback evidence.
+
+External `project` confirmations accept `status` values `pending`, `unknown`,
+`registered` and `rejected_terminal`. The default is `registered`, which requires
+`receiptRef`. Each status is immutable, scoped to the original cash attempt and
+amount, and never triggers local fiscal egress.
 
 ## Smoke
 

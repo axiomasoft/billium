@@ -88,13 +88,14 @@ pub(super) async fn drain_and_replay(
     .lines()
     .next()
     .ok_or("missing observation")?;
-    let signature = sign_json(signer, body.as_bytes())?;
-    let send = |base: &str| {
-        http.post(format!("{base}/billium/v1/sellers/seller-a/observations"))
+    let path = "/billium/v1/sellers/seller-a/observations";
+    let request_builder = |base: &str| -> Result<_, Box<dyn Error>> {
+        let headers = signed_request::headers(signer, SCOPE, "POST", path, body.as_bytes(), None)?;
+        Ok(http
+            .post(format!("{base}{path}"))
             .header("content-type", "application/json")
-            .header(WIRE_SIGNATURE_HEADER, &signature)
-            .body(body)
-            .send()
+            .headers(headers)
+            .body(body))
     };
     let verifier = Ed25519Verifier::new(std::collections::HashMap::from([(
         "server".into(),
@@ -103,7 +104,7 @@ pub(super) async fn drain_and_replay(
     let mut owner = PgConnection::connect(&pg.admin_url()).await?;
     let barrier = block_admission(&mut owner).await?;
     let mut monitor = PgConnection::connect(&pg.admin_url()).await?;
-    let payment = tokio::spawn(send(&origin));
+    let payment = tokio::spawn(request_builder(&origin)?.send());
     lock_wait::blocked_writer(&mut monitor).await?;
     let request = tokio::spawn(http.get(format!("{origin}/health/ready")).send());
     lock_wait::blocked_writers(&mut monitor, 2).await?;
@@ -128,7 +129,7 @@ pub(super) async fn drain_and_replay(
     let first = receipt(&verifier, payment.await??, false).await?;
     exited(&mut server).await?;
     let (_next, base) = http_server::start(pg, config, key)?;
-    let replay = receipt(&verifier, send(&base).await?, true).await?;
+    let replay = receipt(&verifier, request_builder(&base)?.send().await?, true).await?;
     assert_eq!(replay, first);
     Ok(())
 }

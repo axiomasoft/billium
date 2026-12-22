@@ -14,6 +14,11 @@ use std::{
 #[path = "../../billium-store-pg/tests/support/active_session.rs"]
 mod active_session;
 mod http_server;
+#[path = "../../billium-api/tests/support/signed_request.rs"]
+mod signed_request;
+const SCOPE: (&str, &str, &str, &str) = (support::TENANT, "inst-test", "seller-a", "test");
+#[path = "runtime_smoke/request_freshness.rs"]
+mod request_freshness;
 #[path = "runtime_smoke/shutdown.rs"]
 mod shutdown;
 #[path = "../../billium-store-pg/tests/support/mod.rs"]
@@ -53,6 +58,35 @@ fn binary_selects_only_configured_components() -> Result<(), Box<dyn Error>> {
             "accounting_wakeup":false,"otlp_metrics":false,"outgoing_payments":false
         })
     );
+    for tenant in [
+        None,
+        Some(json!("")),
+        Some(json!("shared")),
+        Some(Value::Null),
+    ] {
+        let mut incomplete = config.clone();
+        let fields = incomplete.as_object_mut().ok_or("expected a grant")?;
+        fields.remove("tenant");
+        if let Some(value) = tenant {
+            fields.insert("tenant".into(), value);
+        }
+        let result = check_config(&incomplete)?;
+        assert!(!result.status.success());
+        assert!(!String::from_utf8(result.stderr)?.contains("owner-1"));
+    }
+    let mut unsupported = config.clone();
+    unsupported["require_fresh_signatures"] = json!(false);
+    assert!(!check_config(&unsupported)?.status.success());
+    let mut nested = config.clone();
+    let seller = nested.as_object_mut().unwrap().remove("seller").unwrap();
+    let epoch = nested
+        .as_object_mut()
+        .unwrap()
+        .remove("authority_epoch")
+        .unwrap();
+    nested["seller_routing"] =
+        json!({"mode":"single_seller", "seller":seller, "authority_epoch":epoch});
+    assert!(!check_config(&nested)?.status.success());
     config["profile"] = json!("standalone-billium");
     assert!(!check_config(&config)?.status.success());
     config["profile"] = json!("remote-billium");
@@ -108,7 +142,16 @@ async fn binary_reports_readiness_and_drains() -> Result<(), Box<dyn Error>> {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(3))
         .build()?;
-    let (mut server, origin) = http_server::start(pg, &config, &server_key)?;
+    let image = std::env::var("BILLIUM_SMOKE_IMAGE").ok();
+    let (mut server, origin) =
+        http_server::start_process(&pg.admin_url(), &config, &server_key, image.as_deref())?;
+    assert_eq!(
+        http.get(format!("{origin}/health/live"))
+            .send()
+            .await?
+            .status(),
+        200
+    );
     let ready = http.get(format!("{origin}/health/ready")).send().await?;
     assert_eq!(ready.status(), 200);
     assert_eq!(
@@ -116,17 +159,23 @@ async fn binary_reports_readiness_and_drains() -> Result<(), Box<dyn Error>> {
         "billium.server.readiness"
     );
     let path = "/billium/ready";
-    let signature = sign_json(
-        &signer,
-        json!({"method":"GET","path":path}).to_string().as_bytes(),
-    )?;
+    let headers = || {
+        signed_request::headers(
+            &signer,
+            SCOPE,
+            "GET",
+            path,
+            json!({"method":"GET","path":path}).to_string().as_bytes(),
+            None,
+        )
+    };
     assert_eq!(
         http.get(format!("{origin}{path}")).send().await?.status(),
         401
     );
     assert_eq!(
         http.get(format!("{origin}{path}"))
-            .header(WIRE_SIGNATURE_HEADER, &signature)
+            .headers(headers()?)
             .send()
             .await?
             .status(),
@@ -136,16 +185,18 @@ async fn binary_reports_readiness_and_drains() -> Result<(), Box<dyn Error>> {
     {
         shutdown::signal(&server, "-TERM")?;
         shutdown::exited(&mut server).await?;
+        if image.is_some() {
+            println!("Container readiness and graceful shutdown passed");
+        }
     }
     #[cfg(not(unix))]
     drop(server);
-    // Independent hosts can opt out of every compatibility route. The
-    // seller-scoped surface still requires a signed request.
+    // Mounting the accounting subscriber requires signed seller requests.
     {
         let mut independent = config.clone();
         independent["accounting_subscriber"] = json!({
             "subscriber":"books", "kid":"subscriber",
-            "public_key":independent["client_key"], "seller_routes_only":true,
+            "public_key":independent["client_key"],
         });
         let (_server, base) = http_server::start(pg, &independent, &server_key)?;
         let path = "/billium/v1/sellers/seller-a/accounting/facts";
@@ -188,7 +239,7 @@ async fn binary_reports_readiness_and_drains() -> Result<(), Box<dyn Error>> {
         );
         assert_eq!(
             http.get(format!("{origin}{path}"))
-                .header(WIRE_SIGNATURE_HEADER, &signature)
+                .headers(headers()?)
                 .send()
                 .await?
                 .status(),
@@ -251,6 +302,7 @@ async fn binary_reports_readiness_and_drains() -> Result<(), Box<dyn Error>> {
         }
     }
     assert!(start.elapsed() < Duration::from_secs(5));
+    request_freshness::verify(pg, &http, &config, &signer, &server_key).await?;
     // Separate fault checks from the healthy startup budget.
     {
         let (_process, base) = http_server::start(pg, &config, &server_key)?;
@@ -267,5 +319,51 @@ async fn binary_reports_readiness_and_drains() -> Result<(), Box<dyn Error>> {
         assert_eq!(amounts, [1_000]);
         tx.commit().await?;
     }
+    Ok(())
+}
+
+#[test]
+fn rejects_bad_limits_and_identifies_missing_settings_without_secrets() -> Result<(), Box<dyn Error>>
+{
+    let mut config = config(&SigningKey::from_bytes(&[11; 32]));
+    for bad in [
+        json!(0),
+        json!(-1),
+        json!(4_294_967_296_u64),
+        json!("8"),
+        Value::Null,
+    ] {
+        config["max_connections"] = bad;
+        assert!(!check_config(&config)?.status.success());
+    }
+    config["max_connections"] = json!(1);
+    assert!(check_config(&config)?.status.success());
+    let file = tempfile::NamedTempFile::new()?;
+    std::fs::write(file.path(), config.to_string())?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_billium-server"));
+    command.env_clear();
+    for missing in [
+        "BILLIUM_HOST_CONFIG",
+        "BILLIUM_SIGNING_SEED",
+        "DATABASE_URL",
+    ] {
+        let output = command.output()?;
+        assert!(!output.status.success());
+        let message = String::from_utf8(output.stderr)?;
+        assert!(message.contains(missing), "{message}");
+        assert!(!message.contains(&"09".repeat(32)));
+        if missing == "BILLIUM_HOST_CONFIG" {
+            command.env(missing, file.path());
+        } else {
+            command.env(missing, "09".repeat(32));
+        }
+    }
+    let output = command
+        .env("DATABASE_URL", "postgres://user:private@localhost:bad")
+        .output()?;
+    assert!(!output.status.success());
+    let message = String::from_utf8(output.stderr)?;
+    assert!(message.contains("invalid PostgreSQL"));
+    assert!(!message.contains("private"));
     Ok(())
 }

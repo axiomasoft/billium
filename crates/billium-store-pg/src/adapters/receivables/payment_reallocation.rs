@@ -10,14 +10,13 @@ use serde::Deserialize;
 use super::{project_invoice_issue, unavailable, write_linked_ledger};
 use crate::{ObservationContext, PgStore, TenantTx, adapters::query::problem};
 
-/// Resolves the refund basis from the current seller ledger for legacy clients
-/// whose command only identifies the original payment and release policy.
-pub struct LegacyReallocation {
+/// Reallocate a payment using the seller ledger's current refund basis and the requested release policy.
+pub struct PaymentReallocation {
     source: String,
     at: UtcTimestamp,
 }
 
-impl LegacyReallocation {
+impl PaymentReallocation {
     /// Bind the executor from a trusted host grant, independent of the wire body.
     pub fn new(source: String, at: UtcTimestamp) -> Self {
         Self { source, at }
@@ -32,7 +31,7 @@ struct Input {
     mode: ReallocationMode,
 }
 
-impl FinancialOperation<TenantTx> for LegacyReallocation {
+impl FinancialOperation<TenantTx> for PaymentReallocation {
     const KIND: &'static str = "allocation.reallocate.v1";
     const MODULES: &'static [&'static str] = &["platform", "ledger"];
 

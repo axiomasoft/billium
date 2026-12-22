@@ -1,75 +1,18 @@
-use billium_core::{ProblemCode, UtcTimestamp};
-use billium_platform::{JsonObject, valid_reference};
+use billium_core::ProblemCode;
+use billium_platform::valid_reference;
 
 use crate::{
-    AdmissionEvidence, AttributionSnapshot, Correction, FactDocument, FactV2, MetricModel,
-    Semantics, UsageValue, adapters::enriched, digest, domain::scaled_quantity,
+    AdmissionEvidence, AttributionSnapshot, FactV2, MetricModel, UsageValue,
+    domain::scaled_quantity,
 };
 
-/// Validate and normalize once, using the predecessor and the trusted host evidence.
-pub fn normalize(
-    input: FactDocument,
-    mut evidence: AdmissionEvidence,
+/// Validate the complete source fact against the host snapshot and predecessor.
+pub fn validate_fact(
+    fact: &FactV2,
+    evidence: &AdmissionEvidence,
     previous: Option<(&FactV2, &AttributionSnapshot)>,
-    received_at: UtcTimestamp,
-) -> Result<(FactV2, AttributionSnapshot, JsonObject), ProblemCode> {
-    let mut fact = match input {
-        FactDocument::V1(fact) => {
-            let legacy = evidence.legacy.take().ok_or(ProblemCode::PolicyUnknown)?;
-            let semantics = match evidence.model {
-                MetricModel::AdditiveSum | MetricModel::AdditiveCount => Semantics::Additive,
-                MetricModel::Gauge => Semantics::Gauge,
-                MetricModel::ExactDistinct => Semantics::Distinct,
-            };
-            let quantity = scaled_quantity(&fact.quantity, true)?;
-            let mapping = &evidence.snapshot.attribution;
-            if semantics != fact.semantics
-                || mapping.subject_ref != fact.subject_ref
-                || fact.provenance.source_digest.is_some()
-                || fact
-                    .corrects_fact_id
-                    .as_ref()
-                    .is_some_and(|id| !valid_reference(id))
-            {
-                return Err(ProblemCode::ValidationInvalid);
-            }
-            if let UsageValue::Decimal { quantity: pinned } | UsageValue::Count { quantity: pinned } =
-                &legacy.value
-                && scaled_quantity(pinned, false)? != quantity
-            {
-                return Err(ProblemCode::ValidationInvalid);
-            }
-            let correction = match (legacy.correction_ref, previous) {
-                (Some(correction_ref), Some((prior, _))) => Some(Correction {
-                    correction_ref,
-                    supersedes_revision: prior.key.revision,
-                    original_fact_digest: prior.digest.clone(),
-                }),
-                (None, _) if fact.corrects_fact_id.is_none() => None,
-                _ => return Err(ProblemCode::ValidationInvalid),
-            };
-            FactV2 {
-                key: fact.key,
-                metric_digest: evidence.metric_digest.clone(),
-                attribution: mapping.clone(),
-                interval: fact.interval,
-                event_at: fact.event_at,
-                received_at,
-                value: legacy.value,
-                grouping: legacy.grouping,
-                billable_stream: evidence.stream.clone(),
-                provenance: crate::Provenance {
-                    source_digest: Some(legacy.source_digest),
-                    ..fact.provenance
-                },
-                correction,
-                digest: String::new(),
-            }
-        }
-        FactDocument::V2(fact) if valid_digest(&fact.digest) => *fact,
-        FactDocument::V2(_) => return Err(ProblemCode::ValidationInvalid),
-    };
-    validate(&fact, &evidence)?;
+) -> Result<(), ProblemCode> {
+    validate(fact, evidence)?;
     match (previous, &fact.correction) {
         (None, None) if fact.key.revision == 1 => {}
         (Some((prior, snapshot)), Some(correction))
@@ -86,12 +29,7 @@ pub fn normalize(
         (None, _) => return Err(ProblemCode::ValidationInvalid),
         _ => return Err(ProblemCode::UsageConflict),
     }
-    if fact.digest.is_empty() {
-        let computed = digest(&enriched(&fact), "digest")?;
-        fact.digest = computed;
-    }
-    let body = JsonObject::encode(&enriched(&fact))?;
-    Ok((fact, evidence.snapshot, body))
+    Ok(())
 }
 
 fn validate(fact: &FactV2, evidence: &AdmissionEvidence) -> Result<(), ProblemCode> {
@@ -138,11 +76,8 @@ fn validate(fact: &FactV2, evidence: &AdmissionEvidence) -> Result<(), ProblemCo
         || !valid_digest(&fact.metric_digest)
         || attribution.attribution_version != "host_snapshot/1"
         || attribution.agreement_revision < 0
-        || !fact
-            .provenance
-            .source_digest
-            .as_deref()
-            .is_some_and(valid_digest)
+        || !valid_digest(&fact.digest)
+        || !valid_digest(&fact.provenance.source_digest)
         || stream != &evidence.stream
         || !matches!(
             stream.mode.as_str(),
@@ -173,7 +108,7 @@ fn validate(fact: &FactV2, evidence: &AdmissionEvidence) -> Result<(), ProblemCo
     }
     match (evidence.model, &fact.value) {
         (MetricModel::AdditiveSum | MetricModel::Gauge, UsageValue::Decimal { quantity }) => {
-            let scaled = scaled_quantity(quantity, false)?;
+            let scaled = scaled_quantity(quantity)?;
             if key.unit == "token" && scaled % 1_000_000_000 != 0 {
                 return Err(ProblemCode::ValidationInvalid);
             }

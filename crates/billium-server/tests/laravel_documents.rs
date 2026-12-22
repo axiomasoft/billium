@@ -15,6 +15,8 @@ mod active_session;
 mod support;
 
 mod http_server;
+#[path = "http_server/ledger.rs"]
+mod ledger;
 
 #[tokio::test]
 #[ignore = "install the clean Composer host in conformance/clients/laravel before running"]
@@ -39,15 +41,8 @@ async fn clean_laravel_host_issues_document() -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
     let client = SigningKey::from_bytes(&[11; 32]);
     let server = SigningKey::from_bytes(&[23; 32]);
-    let config = json!({
-        "listen":"127.0.0.1:0","schema":"billing_test","tenant":support::TENANT,
-        "installation":"inst-test","seller":"seller-a","environment":"test","client_kid":"client",
-        "client_key":hex::encode(client.verifying_key().as_bytes()),"server_kid":"server",
-        "source":"embedded-commerz","lineage":"L1","partition":"part-1","owner_session_ref":"owner-1",
-        "deployment_generation":1,"attachment_generation":1,"authority_epoch":1,"epoch":1,
-        "certificate":"certificate:1","expires_at":"2099-12-01T00:00:00Z",
-        "host_operations":{"receivables":true,"documents":true}
-    });
+    let mut config = ledger::config(&scope, &client);
+    config["host_operations"] = json!({"receivables":true,"documents":true});
     let (first_server, origin) = http_server::start(pg, &config, &server)?;
     let mut php = Command::new("php");
     php.arg(concat!(
@@ -55,24 +50,19 @@ async fn clean_laravel_host_issues_document() -> Result<(), Box<dyn Error>> {
         "/../../conformance/clients/laravel/issue-invoice.php"
     ))
     .arg(bootstrap.path())
-    .env("BILLIUM_ORIGIN", origin)
-    .env("BILLIUM_CLIENT_KID", "client")
-    .env("BILLIUM_CLIENT_SEED", hex::encode(client.to_bytes()))
-    .env("BILLIUM_SERVER_KID", "server")
-    .env(
-        "BILLIUM_SERVER_PUBLIC_KEY",
-        hex::encode(server.verifying_key().as_bytes()),
-    )
-    .env("BILLIUM_INSTALLATION_REF", "inst-test")
-    .env("BILLIUM_ENVIRONMENT", "test")
-    .env("BILLIUM_SELLER_REF", "seller-a");
+    .envs(ledger::client_env(&scope, &origin, &client, &server));
     let committed = php.env("BILLIUM_DROP_RESPONSE", "1").output()?;
     assert!(
         committed.status.success(),
         "{}",
         String::from_utf8_lossy(&committed.stderr)
     );
-    assert!(!committed.stdout.is_empty());
+    // Laravel can render a boot or transport exception on stdout and still exit 0.
+    let receipt = std::str::from_utf8(&committed.stdout)?;
+    assert!(
+        billium_core::PrefixedUlid::parse_with_prefix("cmd", receipt.trim_end()).is_ok(),
+        "expected the committed command receipt, got {receipt:?}"
+    );
     drop(first_server);
     let restart_started = Instant::now();
     pg.restart()?;
@@ -92,7 +82,7 @@ async fn clean_laravel_host_issues_document() -> Result<(), Box<dyn Error>> {
             "{}",
             String::from_utf8_lossy(&retry.stderr)
         );
-        assert_eq!(retry.stdout, committed.stdout);
+        assert_eq!(std::str::from_utf8(&retry.stdout)?, receipt);
     }
     let elapsed = start.elapsed() - restart_time;
     println!("Laravel document smoke completed in {elapsed:.3?} after fixture setup");

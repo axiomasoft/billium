@@ -76,10 +76,9 @@ pub(super) async fn dynamic_request(
     } else {
         let key = e
             .command_key
-            .clone()
-            .or_else(|| body["commandKey"].as_str().map(str::to_owned))
+            .as_deref()
             .ok_or((400, "missing_command_key"))?;
-        bus.dispatch(session, &key, body).await
+        bus.dispatch(session, key, body).await
     };
     outcome.map_err(|_| (503, "store_unavailable"))?
 }
@@ -123,7 +122,7 @@ impl SellerBus<'_> {
     async fn read(&self, session: &AdoptedSession, body: Value) -> DynamicResult<Value> {
         let e = self.envelope;
         let mut tx = self.store.begin_scoped(session, false).await?;
-        if e.path.starts_with("/billium/v1/capabilities") {
+        if e.path == "/billium/v1/capabilities" {
             let value = crate::application::seller_capabilities(session, tx.current_seq().await?);
             tx.commit().await?;
             return crate::application::digest(value)
@@ -131,10 +130,17 @@ impl SellerBus<'_> {
         }
         let scope = session.scope();
         let input = &body["query"]["input"];
-        let op = body["query"]["operation"]
-            .as_str()
-            .or_else(|| body["query"].as_str());
-        let mut result = match (e.path.rsplit('/').next(), op) {
+        let route = e.path.rsplit('/').next();
+        let op = match route {
+            Some("usage-queries" | "legal-document-queries") => body["query"]["operation"].as_str(),
+            _ => body["query"].as_str(),
+        };
+        let mut result = match (route, op) {
+            (Some("queries"), Some("paymentStatus"))
+                if session.caps().outgoing_payments || session.caps().incoming_observations =>
+            {
+                host_tasks::payment_status(&mut tx, &body["selector"]).await?
+            }
             (Some("find-command"), _) => lookup(&mut tx, scope, &body).await?,
             (Some("pull"), Some("pullDomainEvents")) => {
                 let page = events_pull::page(&body)?;

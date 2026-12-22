@@ -2,7 +2,6 @@ use billium_core::{DecimalId, ProblemCode};
 use billium_platform::{CommandReceipt, JsonObject, OperationClass};
 use billium_ports::{CommandBus, PortFuture, SemanticQuery};
 use billium_rating::{PublishTaxPolicy, ReadTaxPolicy, TaxPolicyHead, TaxPolicyPin, TaxSnapshot};
-use sha2::{Digest, Sha256};
 
 use super::super::{
     control_receipt::{prepare, record, with_prefix},
@@ -47,9 +46,8 @@ impl CommandBus<PublishTaxPolicy> for PgPricing {
             input.policy.validate()?;
             lock(&mut tx, scope, "tax-policy", &input.policy.policy_ref).await?;
             let previous = load(&mut tx, &input.policy.policy_ref).await?;
-            let digest = format!(
-                "{:x}",
-                Sha256::digest(JsonObject::encode(&input.policy)?.canonical()?)
+            let digest = billium_core::sha256_hex(
+                JsonObject::encode(&input.policy)?.canonical()?.as_bytes(),
             );
             let unchanged = previous
                 .as_ref()

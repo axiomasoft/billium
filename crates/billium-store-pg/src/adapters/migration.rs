@@ -4,7 +4,7 @@ use sqlx_core::migrate::{Migration, MigrationType, Migrator};
 
 const PLATFORM: &str = include_str!("../../../../migrations/platform/0001_installation_state.sql");
 
-pub(super) fn legacy_scripts() -> [(i64, &'static str, &'static str); 46] {
+pub(super) fn platform_scripts() -> [(i64, &'static str, &'static str); 47] {
     [
         (1, "installation state", PLATFORM),
         (
@@ -232,10 +232,15 @@ pub(super) fn legacy_scripts() -> [(i64, &'static str, &'static str); 46] {
             "usage completeness range index",
             include_str!("../../../../migrations/usage/0046_usage_completeness_range.sql"),
         ),
+        (
+            47,
+            "single-seller HTTP nonce reservations",
+            include_str!("../../../../migrations/platform/0047_http_nonce.sql"),
+        ),
     ]
 }
 
-pub(super) fn build_legacy_migration(
+pub(super) fn sqlx_migration(
     version: i64,
     name: &'static str,
     script: &'static str,
@@ -262,9 +267,9 @@ pub async fn migrate_platform(
         return Err(StoreError::UnsupportedVersion);
     }
     let quoted = format!("\"{}\"", schema.0);
-    let migrations = legacy_scripts()
+    let migrations = platform_scripts()
         .into_iter()
-        .map(|(version, name, script)| build_legacy_migration(version, name, script, &quoted))
+        .map(|(version, name, script)| sqlx_migration(version, name, script, &quoted))
         .collect();
     let mut migrator = Migrator::with_migrations(migrations);
     migrator.dangerous_set_table_name(format!("{quoted}._billium_platform_migrations"));

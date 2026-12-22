@@ -26,10 +26,10 @@ final readonly class Endpoint
             return new Response('', 400);
         }
         $keys = new SignatureKeys(
-            $this->setting('kid'),
-            $this->setting('seed'),
-            $this->setting('rust_kid'),
-            $this->setting('rust_public_key'),
+            $this->setting('spi.kid'),
+            $this->setting('spi.seed'),
+            $this->setting('server_kid'),
+            $this->setting('server_public_key'),
             'request',
         );
         try {
@@ -43,7 +43,7 @@ final readonly class Endpoint
             $scope = $frame->object('scope');
             $namespace = $frame->optionalString('namespace');
             $idempotencyKey = $frame->optionalString('idempotencyKey');
-            $scope->expect('tenantRef', $this->setting('tenant_ref'));
+            $scope->expect('tenantRef', $this->setting('tenant_id'));
             $scope->expect('installationRef', $this->setting('installation_ref'));
             $scope->expect('sellerRef', $this->setting('seller_ref'));
             $scope->expect('environment', $this->setting('environment'));
@@ -91,9 +91,9 @@ final readonly class Endpoint
 
     private function setting(string $key): string
     {
-        $value = $this->config->get('billium.spi.'.$key);
+        $value = $this->config->get('billium.'.$key);
         if (!is_string($value) || $value === '') {
-            throw new InvalidArgumentException("Missing Billium SPI configuration {$key}.");
+            throw new InvalidArgumentException("Missing Billium configuration billium.{$key}.");
         }
 
         return $value;

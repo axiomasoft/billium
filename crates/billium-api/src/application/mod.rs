@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 
 pub(crate) const BODY_LIMIT: usize = 65_536;
 pub(crate) const DEPTH_LIMIT: usize = 32;
-const OLD_HASH: &str = "sha256:224975f07c97b8793498f4aec142bdd4aa2be29c3bded382853d0b7fa845a0ad";
 pub(crate) const CURRENT_HASH: &str =
     "sha256:df22020ea1cd1761b84d9260ba733483ecce9bc6c6fa293f36b7fdf6b32e4147";
 
@@ -27,9 +26,9 @@ pub(crate) fn digest(mut body: Value) -> Result<Value, ProblemCode> {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Selector {
-    payment_ref: String,
-    source_authority: Option<String>,
+pub(crate) struct PaymentSelector {
+    pub(crate) payment_ref: String,
+    pub(crate) source_authority: Option<String>,
 }
 
 impl LedgerHost {
@@ -48,38 +47,31 @@ impl LedgerHost {
             .await
     }
 
-    pub(crate) async fn capabilities(&self, v2: bool) -> Result<Value, ProblemDetails> {
+    pub(crate) async fn capabilities(&self) -> Result<Value, ProblemDetails> {
         self.ready().await?;
         let (_, installation, _, environment) = self.context.financial.scope.parts();
-        let mut body = json!({"schema":if v2 {"billium.capabilities.v2"} else {"billium.capabilities.v1"},
-            "installationRef":installation,"environment":environment,"specRevision":if v2 {"2027-01"} else {"2026-10"},
-            "specHash":if v2 {CURRENT_HASH} else {OLD_HASH},"serverApiVersion":"1",
+        Ok(json!({
+            "schema":"billium.capabilities.v2",
+            "installationRef":installation,"environment":environment,"specRevision":"2027-01",
+            "specHash":CURRENT_HASH,"serverApiVersion":"1",
+            "supportedSpecRevisions":[{"revision":"2027-01","specHash":CURRENT_HASH}],
+            "supportedUnits":[],"usageIngressSchemas":[],"ratingStrategyVersions":[],
             "acceptedCommandSchemas":["payment.observation.v1","billium.query.v1","receipt.find.v1"],
             "producedResponseSchemas":["ledger.allocation_receipt.v1","ledger.observation_custody.v1","ledger.payment_status.v1","receipt.find.v1"],
             "eventSchemas":[],"enabledModules":[{"module":"platform","apiVersion":"1.0.0"},{"module":"ledger","apiVersion":"1.0.0"}],
             "moduleApiVersions":{"platform":"1.0.0","ledger":"1.0.0"},"catalogs":[],"selectionMode":"explicit",
             "features":{"charge":false,"refund":false,"find":false,"receipt":true,"document":false,"execution":false},
             "effects":{"sale":false,"authorize":false,"capture":false,"voidAuthorization":false,"cancel":false},
-            "limits":{"maxBodyBytes":BODY_LIMIT,"maxDepth":DEPTH_LIMIT},"lookupCompletenessPolicyRef":"BC-ENV-16"});
-        if v2 {
-            body["supportedSpecRevisions"] =
-                json!([{"revision":"2027-01","specHash":CURRENT_HASH}]);
-            for name in [
-                "supportedUnits",
-                "usageIngressSchemas",
-                "ratingStrategyVersions",
-            ] {
-                body[name] = json!([]);
-            }
-        }
-        Ok(body)
+            "limits":{"maxBodyBytes":BODY_LIMIT,"maxDepth":DEPTH_LIMIT},
+            "lookupCompletenessPolicyRef":"BC-ENV-16"
+        }))
     }
 
     pub(crate) async fn query(&self, body: &Value) -> Result<Value, ProblemDetails> {
         if body["query"] != "paymentStatus" {
             return Err(ProblemCode::SchemaUnsupported.into());
         }
-        let selector: Selector = serde_json::from_value(body["selector"].clone())
+        let selector: PaymentSelector = serde_json::from_value(body["selector"].clone())
             .map_err(|_| ProblemCode::ValidationInvalid)?;
         if selector
             .source_authority

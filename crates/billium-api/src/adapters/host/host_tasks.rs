@@ -65,6 +65,28 @@ fn fiscal_effect(
     Ok(Some((original.get(), row)))
 }
 
+pub(super) async fn payment_status(
+    tx: &mut ScopedTx<'_>,
+    selector: &Value,
+) -> DynamicResult<Value> {
+    let query: crate::application::PaymentSelector = host::decode(selector.clone())?;
+    let external = &query.payment_ref;
+    let provider = query.source_authority.as_deref();
+    if !super::bounded_reference(external) || provider.is_some_and(|p| !super::bounded_reference(p))
+    {
+        return Err((400, "invalid_reference").into());
+    }
+    let matches = tx.payment_status(external, provider).await?;
+    match matches.as_slice() {
+        [] => Err((404, "payment_not_found").into()),
+        [(source, seq, corroborated)] => Ok(json!({
+            "paymentRef":external, "sourceAuthority":source,
+            "payment_journal_seq":seq.to_string(), "corroborated":corroborated
+        })),
+        _ => Err((409, "ambiguous_payment_reference").into()),
+    }
+}
+
 pub(super) async fn record_payment(
     tx: &mut ScopedTx<'_>,
     session: &AdoptedSession,

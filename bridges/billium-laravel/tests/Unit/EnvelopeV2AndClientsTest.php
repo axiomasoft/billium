@@ -26,6 +26,12 @@ final class EnvelopeV2AndClientsTest extends TestCase
                     $params = array_map(static fn (ReflectionParameter $param) => $param->getName(), $method->getParameters());
                     self::assertContains('sellerRef', $params);
                     self::assertContains('authorityEpoch', $params);
+                    foreach ($method->getParameters() as $parameter) {
+                        if ($parameter->getName() === 'authorityEpoch') {
+                            self::assertFalse($parameter->isOptional());
+                            self::assertFalse($parameter->allowsNull());
+                        }
+                    }
                 }
             }
         }
@@ -106,7 +112,8 @@ final class EnvelopeV2AndClientsTest extends TestCase
         $transport = new SignedTransport(
             $http, 'https://billing.internal', 'host', str_repeat('0b', 32), 'server',
             bin2hex(sodium_crypto_sign_publickey($pair)),
-            ['ca_pem' => $ca, 'client_cert_pem' => $cert, 'client_key_pem' => $key],
+            ['ca_pem' => $ca, 'client_cert_pem' => $cert, 'client_key_pem' => $key,
+                'tenant' => 'tenant', 'installation_ref' => 'inst', 'seller_ref' => 'test', 'environment' => 'test'],
         );
         $http->fake(function ($request, $options) use ($ca, $cert, $key, $keys) {
             self::assertTrue($options['verify']);

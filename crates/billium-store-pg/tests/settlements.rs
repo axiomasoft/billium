@@ -19,6 +19,8 @@ use std::{
 
 #[path = "support/active_session.rs"]
 mod active_session;
+#[path = "settlements/credit_facts.rs"]
+mod credit_facts;
 #[path = "support/isolation.rs"]
 mod isolation;
 #[path = "support/ledger.rs"]
@@ -130,6 +132,12 @@ async fn payments_and_credit_settle_and_reverse_through_the_financial_bus()
         ..debt
     };
     accepted(&ledger.dispatch(50, "unbilled", &unbilled).await?)?;
+    let extra = RecordObligation {
+        obligation_ref: "extra".into(),
+        basis_ref: "basis-extra".into(),
+        ..unbilled
+    };
+    accepted(&ledger.dispatch(55, "extra", &extra).await?)?;
     accepted(
         &ledger
             .dispatch(
@@ -139,44 +147,17 @@ async fn payments_and_credit_settle_and_reverse_through_the_financial_bus()
                     billing_account_ref: ACCOUNT.into(),
                     business_intent_ref: "intent-a".into(),
                     currency: rub(0).currency,
-                    obligation_refs: vec![DEBT.into(), unbilled.obligation_ref.clone()],
+                    obligation_refs: vec![
+                        DEBT.into(),
+                        unbilled.obligation_ref.clone(),
+                        extra.obligation_ref.clone(),
+                    ],
                     policy_version: "pro_rata_open/1".into(),
                 },
             )
             .await?,
     )?;
-    accepted(
-        &ledger
-            .dispatch(
-                3,
-                "create",
-                &CreateInvoice {
-                    billing_account_ref: ACCOUNT.into(),
-                    invoice_ref: "inv-a".into(),
-                    customer_ref: "buyer".into(),
-                    snapshot: None,
-                    lines: vec![InvoiceLineInput {
-                        obligation_ref: DEBT.into(),
-                        tax_minor: 0,
-                        snapshot: None,
-                    }],
-                },
-            )
-            .await?,
-    )?;
-    accepted(
-        &ledger
-            .dispatch(
-                4,
-                "issue",
-                &IssueInvoice {
-                    billing_account_ref: ACCOUNT.into(),
-                    invoice_ref: "inv-a".into(),
-                    expected_revision: Some(1),
-                },
-            )
-            .await?,
-    )?;
+    credit_facts::issue(&ledger, 3, "inv-a", DEBT, None).await?;
     observe(&ledger, 1, "pay-a", 1, "0.00").await?;
     observe(&ledger, 2, "pay-b", 1, "0.00").await?;
     let allocation = |reference: &str, minor, source| Allocate {
@@ -320,9 +301,9 @@ async fn payments_and_credit_settle_and_reverse_through_the_financial_bus()
         ),
         (true, rub(10000), rub(3000))
     );
-    let legacy = billium_store_pg::PgFinancialRunner::new(
+    let reallocation = billium_store_pg::PgFinancialRunner::new(
         peer.store.clone(),
-        billium_store_pg::LegacyReallocation::new(AUTHORITY.into(), ledger.at),
+        billium_store_pg::PaymentReallocation::new(AUTHORITY.into(), ledger.at),
     );
     let prepare = |n| {
         billium_ledger::prepare_command(
@@ -332,14 +313,14 @@ async fn payments_and_credit_settle_and_reverse_through_the_financial_bus()
     };
     let (observed, concurrent) = tokio::join!(
         observe(&ledger, 3, "pay-a", 2, "80.00"),
-        legacy.dispatch(&peer.ctx, "race-refund", prepare(13)?)
+        reallocation.dispatch(&peer.ctx, "race-refund", prepare(13)?)
     );
     observed?;
     let (refund_key, result) = match concurrent {
         Ok(receipt) => ("race-refund", receipt),
         Err(problem) if problem.code() == ProblemCode::ValidationInvalid => (
             "latest-refund",
-            legacy
+            reallocation
                 .dispatch(&peer.ctx, "latest-refund", prepare(45)?)
                 .await
                 .map_err(|p| p.title)?,
@@ -425,7 +406,7 @@ async fn payments_and_credit_settle_and_reverse_through_the_financial_bus()
         ctx: context(&scope)?,
         at: ledger.at,
     };
-    let replayed_refund = legacy
+    let replayed_refund = reallocation
         .dispatch(&peer.ctx, refund_key, prepare(46)?)
         .await
         .map_err(|p| p.title)?;
@@ -471,5 +452,6 @@ async fn payments_and_credit_settle_and_reverse_through_the_financial_bus()
     )
     .await?;
     unissued::refund(&recovered, &unbilled.obligation_ref).await?;
+    credit_facts::batch(recovered, &unbilled.obligation_ref, &extra.obligation_ref).await?;
     Ok(())
 }

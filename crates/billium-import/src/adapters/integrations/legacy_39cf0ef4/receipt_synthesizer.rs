@@ -1,7 +1,6 @@
 use super::{PROFILE, SCHEMA_HASH};
 use billium_platform::valid_reference;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 const UNREPRODUCIBLE: &str = "DIRECT_IMPORT_UNREPRODUCIBLE_TOKEN";
@@ -92,7 +91,7 @@ fn opaque_digest(token: &[u8]) -> Result<String, &'static str> {
     if token.is_empty() {
         return Err(UNREPRODUCIBLE);
     }
-    Ok(format!("sha256:{:x}", Sha256::digest(token)))
+    Ok(billium_core::sha256_digest(token))
 }
 
 /// Return the entire validated batch or fail before publishing any rows.

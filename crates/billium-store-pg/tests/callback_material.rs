@@ -95,7 +95,7 @@ fn evidence(
     let event = format!("event-{operation}-{revision}");
     let body = json!({"providerEventId":event,"stableEffectId":format!("cash-{operation}"),
         "operationRef":operation,"merchantAccountRef":"account-a","money":money(amount),
-        "observedAt":"2026-11-17T00:00:00Z","material":{"action":action,
+        "observedAt":"2026-11-17T00:00:00Z","material":{"state":"succeeded","action":action,
         "providerRevision":revision.to_string(),"authorizedTotal":money(100),
         "capturedTotal":money(captured),"refundedTotal":money(refunded),"voidedTotal":money(0)}});
     let archive_ref = format!("{event}-{captured}-{refunded}");

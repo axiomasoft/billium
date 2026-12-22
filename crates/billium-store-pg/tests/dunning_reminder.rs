@@ -393,6 +393,12 @@ async fn one_overdue_step_delivers_one_reminder_and_commits_the_ack() -> Result<
         .await
         .map_err(|p| format!("{p:?}"))?
         .ok_or("case missing")?;
+    let mut snapshot = serde_json::to_value(&view.case)?;
+    snapshot
+        .as_object_mut()
+        .ok_or("missing case")?
+        .remove("openedAt");
+    assert!(serde_json::from_value::<billium_collection::DunningCase>(snapshot).is_err());
     assert_eq!(view.case.status, DunningStatus::Exhausted);
     assert_eq!(view.case.revision.get(), 5);
     assert_eq!(view.case.policy_version_ref, upgraded.policy_version_ref);

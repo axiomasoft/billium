@@ -4,6 +4,7 @@ pub use reconciliation::barrier_report;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
+pub(crate) use billium_core::sha256_digest as checksum;
 use billium_core::{
     CurrencyCode, DecimalId, PrefixedUlid, ProblemCode, UtcTimestamp, decimal_i64, scan_json_strict,
 };
@@ -79,10 +80,6 @@ pub(crate) fn canonical(value: &impl Serialize) -> Result<Vec<u8>, ProblemCode> 
     scan_json_strict(&bytes)
         .and_then(|d| d.canonical_bytes())
         .map_err(|_| ProblemCode::ValidationInvalid)
-}
-
-pub(crate) fn checksum(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
 }
 
 impl HistoryPreview {

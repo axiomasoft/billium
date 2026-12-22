@@ -73,19 +73,19 @@ fn nested_digest_kept_and_original_members_scanned_before_exclusion() {
 }
 
 #[test]
-fn legacy_and_finbridge_amounts_follow_their_currency_scale() {
+fn fixed_scale_and_finbridge_amounts_follow_their_currency_scale() {
     // Billium money/bounds/parse-rub-int64-max (BC-MW-08/09/10).
     let max = br#"{"amount":"92233720368547758.07","currency":"RUB"}"#;
-    let money = MoneyWire::parse_legacy(max).unwrap();
+    let money = MoneyWire::parse_fixed_scale(max).unwrap();
     assert_eq!(money.0.minor, i64::MAX);
     assert_eq!(serde_json::to_vec(&money).unwrap(), max);
     assert_eq!(
-        MoneyWire::parse_legacy(br#"{"amount":"92233720368547758.08","currency":"RUB"}"#),
+        MoneyWire::parse_fixed_scale(br#"{"amount":"92233720368547758.08","currency":"RUB"}"#),
         Err(ProblemCode::ValidationInvalid)
     );
     let redelivery = br#"{"currency":"RUB","amount":"146400.0"}"#;
     assert_eq!(
-        MoneyWire::parse_legacy(redelivery),
+        MoneyWire::parse_fixed_scale(redelivery),
         Err(ProblemCode::MoneyScaleInvalid)
     );
     assert_eq!(
@@ -97,18 +97,18 @@ fn legacy_and_finbridge_amounts_follow_their_currency_scale() {
         Err(ProblemCode::MoneyScaleInvalid)
     );
     assert_eq!(
-        MoneyWire::parse_legacy(br#"{"amount":1.5,"currency":"RUB"}"#),
+        MoneyWire::parse_fixed_scale(br#"{"amount":1.5,"currency":"RUB"}"#),
         Err(ProblemCode::MoneyScaleInvalid)
     );
     assert_eq!(
-        MoneyWire::parse_legacy(br#"{"amount":1..5,"currency":"RUB"}"#),
+        MoneyWire::parse_fixed_scale(br#"{"amount":1..5,"currency":"RUB"}"#),
         Err(ProblemCode::ValidationInvalid)
     );
     assert!(serde_json::from_str::<MoneyWire>(r#"["1.00","RUB"]"#).is_err());
 }
 
 #[test]
-fn all_legacy_problem_responses_match_the_server_and_client_registries() {
+fn all_problem_responses_match_the_server_and_client_registries() {
     let codes: Vec<Value> = serde_json::from_str(CODES).unwrap();
     let openapi: Value = serde_json::from_str(OPENAPI).unwrap();
     let statuses = openapi["x-billium-problem-http"].as_object().unwrap();
@@ -161,7 +161,7 @@ fn money_wire_scale_and_signed_limits() {
         ] {
             let raw = json!({ "currency": currency, "amount": amount });
             let bytes = serde_json::to_vec(&raw).unwrap();
-            for parse in [MoneyWire::parse_finbridge, MoneyWire::parse_legacy] {
+            for parse in [MoneyWire::parse_finbridge, MoneyWire::parse_fixed_scale] {
                 let result = parse(&bytes);
                 assert_eq!(result.map(|m| m.0.minor), expected);
                 if let Ok(m) = result {
@@ -172,7 +172,7 @@ fn money_wire_scale_and_signed_limits() {
     }
     for amount in ["+0.00", "-0.00", "0.001", "01.00"] {
         let bytes = serde_json::to_vec(&json!({"amount":amount,"currency":"RUB"})).unwrap();
-        for parse in [MoneyWire::parse_finbridge, MoneyWire::parse_legacy] {
+        for parse in [MoneyWire::parse_finbridge, MoneyWire::parse_fixed_scale] {
             assert_eq!(parse(&bytes), Err(ProblemCode::MoneyScaleInvalid));
         }
     }

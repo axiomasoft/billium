@@ -1,6 +1,5 @@
 use billium_core::{ProblemCode, scan_json_strict};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 use super::canonical;
 use crate::{JsonObject, Observation, ObservationGrant, OutboxCommand, valid_reference};
@@ -110,7 +109,7 @@ impl OutboxCommand {
             return Err(ProblemCode::ValidationInvalid);
         }
         let bytes = self.payload.canonical()?;
-        let payload_digest = format!("sha256:{:x}", Sha256::digest(bytes.as_bytes()));
+        let payload_digest = billium_core::sha256_digest(bytes.as_bytes());
         let wire = canonical(&Envelope {
             schema: &self.schema,
             command_ref: &self.command_ref,

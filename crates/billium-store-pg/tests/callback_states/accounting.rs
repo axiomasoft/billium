@@ -70,7 +70,15 @@ pub(super) async fn rotate_driver(
             merchant_account_ref: "account-a".into(),
             money: intent.money,
             observed_at: command(1, ()).at,
-            material: None,
+            material: billium_execution::VerifiedMaterial {
+                state: billium_execution::CallbackState::Succeeded,
+                action: PaymentAction::Execute,
+                provider_revision: billium_core::DecimalId::new(1)?,
+                authorized_total: intent.money,
+                captured_total: intent.money,
+                refunded_total: Money::new(0, intent.money.currency),
+                voided_total: Money::new(0, intent.money.currency),
+            },
         },
     );
     let accepted = execution

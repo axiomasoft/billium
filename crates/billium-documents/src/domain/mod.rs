@@ -215,7 +215,7 @@ pub struct LegalDocument {
     /// Current lifecycle status; the frozen issuance body remains immutable.
     #[serde(default)]
     pub status: LegalDocumentStatus,
-    /// Legacy BIGINT identifier, encoded as a decimal string.
+    /// External BIGINT identifier, encoded as a decimal string.
     pub billium_legal_doc_id: DecimalId,
     /// Native legal document identity.
     pub legal_document_ref: PrefixedUlid,

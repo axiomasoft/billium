@@ -26,8 +26,8 @@ pub(super) async fn prior(
     let Some((prior, payload, evidence_ref)) = prior else {
         return Ok(None);
     };
-    let prior: VerifiedCharge = JsonObject::parse(prior.as_bytes())?.decode()?;
-    let snapshot = prior.material()?;
+    let prior = stored_charge(&prior)?;
+    let snapshot = prior.material;
     if snapshot.state == CallbackState::Succeeded
         && material.state == CallbackState::Succeeded
         && (effect.money != prior.money || effect.stable_effect_id != prior.stable_effect_id)
@@ -46,8 +46,8 @@ pub(super) async fn prior(
         .await
         .map_err(unavailable)?;
         if let Some(historical) = historical {
-            let historical: VerifiedCharge = JsonObject::parse(historical.as_bytes())?.decode()?;
-            if historical.material()? != *material
+            let historical = stored_charge(&historical)?;
+            if historical.material != *material
                 || historical.money != effect.money
                 || historical.stable_effect_id != effect.stable_effect_id
             {
@@ -76,8 +76,8 @@ pub(super) async fn prior(
              AND root_ref=(SELECT root_ref FROM billium_execution_callback_material WHERE evidence_ref=$2)
              ORDER BY provider_revision DESC LIMIT 1",
         ).bind(namespace).bind(&evidence_ref).fetch_one(tx.conn()).await.map_err(unavailable)?;
-        let frontier: VerifiedCharge = JsonObject::parse(frontier.as_bytes())?.decode()?;
-        if !material.covers(&frontier.material()?) {
+        let frontier = stored_charge(&frontier)?;
+        if !material.covers(&frontier.material) {
             return Err(ProblemCode::ObservationConflict);
         }
         sqlx::query("INSERT INTO billium_execution_callback_material
@@ -118,8 +118,8 @@ pub(super) async fn next(
         .fetch_optional(tx.conn()).await.map_err(unavailable)?;
     let mut totals = material.totals();
     if let Some(frontier) = frontier {
-        let prior: VerifiedCharge = JsonObject::parse(frontier.as_bytes())?.decode()?;
-        let prior = prior.material()?;
+        let prior = stored_charge(&frontier)?;
+        let prior = prior.material;
         let late_child = effect.operation_ref != root.intent.operation_ref
             && matches!(
                 material.state,
@@ -187,7 +187,7 @@ pub(super) fn effect(
     revision: i64,
 ) -> Result<JsonObject, ProblemCode> {
     let scope = &reduce.ctx.financial.scope;
-    let kind = if effect.material()?.action == PaymentAction::Capture {
+    let kind = if effect.material.action == PaymentAction::Capture {
         "capture"
     } else {
         "void_authorization"
@@ -195,7 +195,7 @@ pub(super) fn effect(
     let mut body = json!({"schema":"payment.effect.outcome.v1","installationRef":scope.installation,
         "environment":scope.environment,"sellerRef":scope.seller,"operationRef":effect.operation_ref,
         "originalOperationRef":root.intent.operation_ref,"operationKind":kind,"revision":revision,
-        "status":effect.material()?.state.wire(),"money":MoneyWire(effect.money),
+        "status":effect.material.state.wire(),"money":MoneyWire(effect.money),
         "effectTotal":serde_json::to_value(MoneyWire(effect.money)).map_err(|_| ProblemCode::ValidationInvalid)?["amount"],
         "bindingRevision":root.admission.merchant.revision_ref,"merchantAccountRef":effect.merchant_account_ref,
         "providerEvidenceRef":work.evidence_ref,"occurredAt":effect.observed_at});
@@ -224,7 +224,7 @@ pub(super) async fn record(
     .bind(&ctx.namespace)
     .bind(&root.intent.operation_ref)
     .bind(&effect.operation_ref)
-    .bind(effect.material()?.provider_revision.get())
+    .bind(effect.material.provider_revision.get())
     .bind(emission.revision)
     .bind(&emission.lineage)
     .bind(emission.sequence)
@@ -234,4 +234,40 @@ pub(super) async fn record(
     .await
     .map_err(unavailable)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_provider_state_never_implies_a_successful_charge() -> Result<(), ProblemCode> {
+        let money = json!({"currency":"RUB","minor":"7"});
+        let zero = json!({"currency":"RUB","minor":"0"});
+        let mut body = json!({"providerEventId":"event","stableEffectId":"charge","operationRef":"op",
+            "merchantAccountRef":"merchant","money":money,"observedAt":"2026-11-17T00:00:00Z"});
+        let reject = |value: &Value| {
+            assert!(serde_json::from_value::<VerifiedCharge>(value.clone()).is_err());
+            assert_eq!(
+                stored_charge(&value.to_string()),
+                Err(ProblemCode::LookupUnavailable)
+            );
+        };
+        reject(&body);
+        body["material"] = json!({
+            "action":"execute","providerRevision":"1","authorizedTotal":money,
+            "capturedTotal":money,"refundedTotal":zero,"voidedTotal":zero
+        });
+        reject(&body);
+        for alias in ["declined", "no_effect"] {
+            body["material"]["state"] = json!(alias);
+            reject(&body);
+        }
+        body["material"]["state"] = json!("succeeded");
+        assert_eq!(
+            stored_charge(&body.to_string())?.material.state,
+            CallbackState::Succeeded
+        );
+        Ok(())
+    }
 }

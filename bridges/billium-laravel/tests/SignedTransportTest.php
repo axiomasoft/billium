@@ -2,11 +2,15 @@
 
 declare(strict_types=1);
 
+use Billium\Laravel\BilliumServiceProvider;
 use Billium\Laravel\IssueInvoiceDocument;
 use Billium\Laravel\LedgerClient;
 use Billium\Laravel\ProblemException;
 use Billium\Laravel\Wire\SignedTransport;
+use Illuminate\Config\Repository;
+use Illuminate\Foundation\Application;
 use Illuminate\Http\Client\Factory;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class SignedTransportTest extends TestCase
@@ -37,7 +41,49 @@ final class SignedTransportTest extends TestCase
         $transport->post('/billium/v1/sellers/seller-a/queries', '{}');
     }
 
-    public function testRetriesAnAuthenticatedSameKeyProblemWithTheOriginalSignedCommand(): void
+    #[TestWith([null])]
+    #[TestWith([''])]
+    #[TestWith(['   '])]
+    public function testAClientWithoutATenantCannotUseASharedScope(?string $tenant): void
+    {
+        $app = new Application(dirname(__DIR__));
+        $config = new Repository();
+        $app->instance('config', $config);
+        $app->register(BilliumServiceProvider::class);
+        $http = (new Factory())->preventStrayRequests();
+        $app->instance(Factory::class, $http);
+        $config->set('billium', [
+            'origin' => 'https://billium.test', 'client_kid' => 'client', 'client_seed' => str_repeat('0b', 32),
+            'server_kid' => 'server', 'server_public_key' => sodium_bin2hex(sodium_crypto_sign_publickey($this->keypair())),
+            'installation_ref' => 'inst', 'seller_ref' => 'seller-a', 'environment' => 'test',
+        ]);
+        $config->set('billium.tenant_id', $tenant);
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('BILLIUM_TENANT_ID');
+        try {
+            $app->make(LedgerClient::class);
+        } finally {
+            $http->assertNothingSent();
+        }
+    }
+
+    public function testMissingScopeFailsBeforeSending(): void
+    {
+        $http = (new Factory())->preventStrayRequests();
+        $transport = new SignedTransport(
+            $http, 'https://billium.test', 'client', str_repeat('0b', 32), 'server',
+            sodium_bin2hex(sodium_crypto_sign_publickey($this->keypair())),
+        );
+        try {
+            $transport->post('/billium/v1/sellers/seller-a/queries', '{}');
+            self::fail('Expected missing tenant to stop signing.');
+        } catch (InvalidArgumentException $error) {
+            self::assertStringContainsString('tenant', $error->getMessage());
+        }
+        $http->assertNothingSent();
+    }
+
+    public function testRetryRenewsSignatureWithoutChangingCommandIdentity(): void
     {
         $http = new Factory();
         $retry = '{"code":"billium.lookup.unavailable","retryable":true,"sameKey":true,"status":503,"title":"Unavailable"}';
@@ -59,7 +105,12 @@ final class SignedTransportTest extends TestCase
         $second = $http->recorded()[1][0];
         self::assertSame(['issue-1'], $first->header('Idempotency-Key'));
         self::assertSame($first->header('Idempotency-Key'), $second->header('Idempotency-Key'));
-        self::assertSame($first->header('X-Axioma-Wire-Signature'), $second->header('X-Axioma-Wire-Signature'));
+        self::assertNotSame($first->header('X-Billium-Nonce'), $second->header('X-Billium-Nonce'));
+        self::assertNotSame($first->header('X-Axioma-Wire-Signature'), $second->header('X-Axioma-Wire-Signature'));
+        foreach ([$first, $second] as $request) {
+            self::assertMatchesRegularExpression('/^[a-f0-9]{32}$/', $request->header('X-Billium-Nonce')[0]);
+            self::assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $request->header('X-Billium-Expires-At')[0]);
+        }
         self::assertSame($first->body(), $second->body());
     }
 
@@ -107,6 +158,8 @@ final class SignedTransportTest extends TestCase
             str_repeat('0b', SODIUM_CRYPTO_SIGN_SEEDBYTES),
             'server',
             sodium_bin2hex(sodium_crypto_sign_publickey($this->keypair())),
+            ['tenant' => 'tenant', 'installation_ref' => 'inst',
+                'seller_ref' => 'seller-a', 'environment' => 'test'],
         );
     }
 

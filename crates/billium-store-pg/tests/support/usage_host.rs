@@ -1,7 +1,7 @@
 use billium_core::ProblemCode;
 use billium_store_pg::TenantScope;
 use billium_usage::{
-    AdmissionEvidence, AttributionSnapshot, FactDocument, MetricModel, SourceFact, UsageAttribution,
+    AdmissionEvidence, AttributionSnapshot, FactV2, MetricModel, UsageAttribution,
 };
 pub(super) struct Host;
 
@@ -9,17 +9,11 @@ impl UsageAttribution<TenantScope> for Host {
     async fn resolve(
         &self,
         scope: &TenantScope,
-        input: SourceFact<'_>,
+        fact: &FactV2,
     ) -> Result<AdmissionEvidence, ProblemCode> {
-        let SourceFact::V2(fact) = input else {
-            return Err(ProblemCode::PolicyUnknown);
-        };
-        let FactDocument::V2(reference) =
+        let reference: FactV2 =
             serde_json::from_slice(include_bytes!("../fixtures/usage.fact.v2.json"))
-                .map_err(|_| ProblemCode::PolicyUnknown)?
-        else {
-            return Err(ProblemCode::PolicyUnknown);
-        };
+                .map_err(|_| ProblemCode::PolicyUnknown)?;
         Ok(AdmissionEvidence {
             metric_ref: fact.key.metric_ref.clone(),
             metric_version: fact.key.metric_version.clone(),
@@ -38,7 +32,6 @@ impl UsageAttribution<TenantScope> for Host {
                 period: fact.interval.clone(),
             },
             max_revision: None,
-            legacy: None,
         })
     }
 }

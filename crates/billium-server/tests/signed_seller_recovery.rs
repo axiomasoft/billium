@@ -39,8 +39,14 @@ struct Capture {
     late: (&'static str, Value),
 }
 
+fn status(provider: Option<&str>) -> Value {
+    json!({"query":"paymentStatus","selector":{"paymentRef":"capture-1","sourceAuthority":provider}})
+}
+
 async fn lose_response(host: &Host, minor: &str, worker_first: bool) -> Result<Capture> {
     host.register().await?;
+    // The other seller may already have the exact same provider and reference.
+    host.post("queries", status(Some("psp")), 404).await?;
     let money = json!({"minor":minor,"currency":"RUB"});
     let request =
         json!({"provider":"psp","execution_id":"exec-1","action":"capture","money":money});
@@ -122,6 +128,15 @@ async fn recover(host: &mut Host, capture: Capture) -> Result<Value> {
     assert_eq!(accepted["payment_journal_seq"], "4");
     assert!(accepted["fiscal_task_id"].is_string());
 
+    let pending = host.post("queries", status(None), 200).await?;
+    assert_eq!(pending["seller_ref"], capture.seller);
+    assert_eq!(pending["sourceAuthority"], "psp");
+    assert_eq!(pending["corroborated"], false);
+    assert_eq!(pending["payment_journal_seq"], "4");
+    // The fiscal task and payment event also advance the journal. Reads must not.
+    assert_eq!(pending["journal_seq"], found["journal_seq"]);
+    host.post("queries", status(Some("other")), 404).await?;
+
     // Each retry signs a fresh request while preserving the original business key.
     let (one, two) = tokio::try_join!(
         host.post(route, original.clone(), 200),
@@ -153,6 +168,11 @@ async fn recover(host: &mut Host, capture: Capture) -> Result<Value> {
     assert!(corroborated.get("fiscal_task_id").is_none());
     assert_eq!(host.post(route, late, 200).await?, corroborated);
 
+    let confirmed = host.post("queries", status(Some("psp")), 200).await?;
+    assert_eq!(confirmed["corroborated"], true);
+    assert_eq!(confirmed["payment_journal_seq"], "4");
+    assert_eq!(confirmed["journal_seq"], corroborated["journal_seq"]);
+
     let events = host
         .post(
             "events/pull",
@@ -181,6 +201,18 @@ async fn recover(host: &mut Host, capture: Capture) -> Result<Value> {
     assert_eq!(work[0]["task_id"], accepted["fiscal_task_id"]);
     assert_eq!(work[0]["payload"]["money"], capture.money);
     assert_eq!(work[0]["payload"]["payment_journal_seq"], "4");
+    let mut other = json!({"commandKey":"second-provider","provider":"other","external_payment_ref":"capture-1",
+        "observation_ref":"statement-2","action":"capture","outcome":"confirmed"});
+    other["money"] = capture.money;
+    host.post(BANK, other, 200).await?;
+    assert_eq!(
+        host.post("queries", status(None), 409).await?["code"],
+        "ambiguous_payment_reference"
+    );
+    assert_eq!(
+        host.post("queries", status(Some("psp")), 200).await?["payment_journal_seq"],
+        "4"
+    );
     Ok(receipt.clone())
 }
 

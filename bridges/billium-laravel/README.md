@@ -1,5 +1,7 @@
 # Billium bridge for Laravel
 
+From a Billium checkout, run `tools/bin/local-stand.sh --check` for the [first payment on a new PostgreSQL installation](../../docs/operations/local-stand.md). Run `tools/bin/local-stand.sh` to keep the local server running. Each run generates a private environment file for Laravel. Stopping the server removes the temporary database.
+
 Install `billium/laravel` from your Composer repository, or use this directory as a Composer path repository. Laravel package discovery registers `Billium\Laravel\LedgerClient` for constructor injection.
 
 | PHP | Supported Laravel | PHP extensions |
@@ -10,10 +12,11 @@ Install `billium/laravel` from your Composer repository, or use this directory a
 
 Composer enforces PHP `>=8.4 <8.7` and Illuminate HTTP and Support `^13.0`. The clean-host fixture pins Laravel 13.46.0 and uses PHP 8.4 as its Composer resolution platform.
 
-Set the following environment variables for the Rust server connection.
+For a managed connection, use the grant from the installation owner. Configure the tenant once for outgoing requests and incoming SPI calls. The client never infers it from a seller, an HTTP header or a database connection. A missing tenant stops client resolution before any request is sent.
 
 | Variable | Value |
 |---|---|
+| `BILLIUM_TENANT_ID` | Exact `tenant` from the server grant (`ten_<ULID>` for a single seller) |
 | `BILLIUM_ORIGIN` | Origin of the Billium server |
 | `BILLIUM_CLIENT_KID` | Ingress key ID provisioned on the server |
 | `BILLIUM_CLIENT_SEED` | Ingress Ed25519 seed, 32 bytes encoded as hex |
@@ -21,7 +24,17 @@ Set the following environment variables for the Rust server connection.
 | `BILLIUM_SERVER_PUBLIC_KEY` | Response Ed25519 public key, 32 bytes encoded as hex |
 | `BILLIUM_INSTALLATION_REF`, `BILLIUM_ENVIRONMENT`, `BILLIUM_SELLER_REF` | Scope of the server grant |
 
+[Single-seller requests](../../docs/operations/server.md#single-seller-request-signatures) always use `billium.http.request.v1`. `LedgerClient` signs a new nonce and 30-second expiry on every attempt, including a retry after a verified transient problem. The original command key and canonical body stay unchanged. Dynamic seller clients sign Envelope V2. Supply the positive `authorityEpoch` explicitly on every call.
+
 Use `PaymentObservation::fromCanonicalJson($bytes)` with the source's complete canonical `payment.observation.v1` envelope. `LedgerClient::observe()` forwards the original bytes and returns an `AllocationReceipt` on HTTP 200 or an `ObservationCustody` on HTTP 202. Use `paymentStatus($paymentRef)` for the payment projection and `findReceipt($receiptRef)` for a stored allocation receipt. The client exposes confirmed money as decimal amount and currency strings. Authenticated RFC 9457 failures surface as `ProblemException`.
+
+## Seller routing
+
+The [dynamic router](../../crates/billium-api/src/middleware/envelope_v2_auth.rs) exposes receivables, execution tasks, observations, receipt recovery, usage, event pull, payment status and legal document listing. Call `EventFeedClient::pullDomainEvents($sellerRef, $afterSeq, $authorityEpoch, $limit)` with a decimal cursor value that fits a PHP integer.
+
+Commercial, collection and legal document commands use the [single-seller host interface](../../conformance/clients/host-operations.md) with the appropriate grants. The dynamic router does not mount these three command routes. The Envelope V2 methods on `CommercialClient`, `CollectionClient` and `DocumentsClient` cannot submit those commands to this server. Use the single-seller `LedgerClient` for quote and invoice issuance operations.
+
+For a dynamic seller, `ExecutionTaskClient::paymentStatusLive($sellerRef, $paymentRef, $authorityEpoch, $sourceAuthority)` looks up the external payment reference. Pass the provider as `sourceAuthority` when multiple providers use the same reference. The result includes the original `payment_journal_seq` and whether both the execution and the observation have been recorded (`corroborated`). Corroboration alone does not establish a successful payment.
 
 ## Legal invoice issuance
 

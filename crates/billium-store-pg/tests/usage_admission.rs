@@ -18,7 +18,7 @@ use billium_ports::{CommandBus, SemanticQuery};
 use billium_store_pg::{PgUsage, TenantScope, UsageContext};
 use billium_testkit::TestPg19;
 use billium_usage::{
-    AggregateWindow, AggregationPolicy, CompletenessStatus, FactDocument, FreezeAggregate,
+    AggregateWindow, AggregationPolicy, CompletenessStatus, FactV2, FreezeAggregate,
     FreezeAggregateInput, Interval, LatePolicy, ReadAggregate, ReadCompleteness, ReadUsageFact,
     RecordUsageSource, ReducerVersion, SourceCompleteness, SourceFinalityContract, SourceRecord,
     UsageRounding, UsageValue, digest,
@@ -30,16 +30,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-const LEGACY: &[u8] = include_bytes!("fixtures/usage.fact.v1.json");
+const RETIRED: &[u8] = include_bytes!("fixtures/usage.fact.v1.json");
 
 #[path = "support/admission_evidence.rs"]
 mod admission_evidence;
 use admission_evidence::{ENRICHED, HostEvidence, NOW, submission};
-
-#[derive(Deserialize)]
-struct Verdict {
-    result: String,
-}
 
 #[tokio::test]
 async fn usage_admission_preserves_original_replays_and_conflicts() -> Result<(), Box<dyn Error>> {
@@ -54,9 +49,7 @@ async fn usage_admission_preserves_original_replays_and_conflicts() -> Result<()
         lookups: AtomicUsize::new(0),
     };
     let usage = PgUsage::new(store.clone(), &host);
-    let FactDocument::V2(reference) = serde_json::from_slice(ENRICHED)? else {
-        return Err("expected a v2 usage fixture".into());
-    };
+    let reference: FactV2 = serde_json::from_slice(ENRICHED)?;
     let source = reference.key.source;
     let ctx = UsageContext {
         scope: scope.clone(),
@@ -109,7 +102,7 @@ async fn usage_admission_preserves_original_replays_and_conflicts() -> Result<()
     assert_eq!(stored.snapshot.mapping_ref, "mapping-1");
     assert_eq!(host.lookups.load(Ordering::Relaxed), 1);
 
-    // A second environment keeps the legacy fixture's original identity and digest.
+    // A retired envelope must not claim the same identity in another environment.
     let live = TenantScope::new(support::TENANT, "usage-installation", "seller-1", "live")?;
     assert!(
         usage
@@ -122,38 +115,24 @@ async fn usage_admission_preserves_original_replays_and_conflicts() -> Result<()
         scope: live.clone(),
         sources: ctx.sources.clone(),
     };
-    let legacy = usage
-        .dispatch(&live_ctx, "", submission(4, LEGACY)?)
-        .await
-        .map_err(|p| p.title)?;
-    let duplicate = usage
-        .dispatch(&live_ctx, "", submission(5, LEGACY)?)
-        .await
-        .map_err(|p| p.title)?;
-    assert_eq!(legacy.body.decode::<Verdict>()?.result, "accepted");
-    assert_eq!(duplicate.body.decode::<Verdict>()?.result, "duplicate");
-    let mut changed: serde_json::Value = serde_json::from_slice(LEGACY)?;
-    changed["quantity"] = "999".into();
-    changed["digest"] = digest(&changed, "digest")?.into();
-    let legacy_conflict = usage
-        .dispatch(
-            &live_ctx,
-            "",
-            submission(6, &serde_json::to_vec(&changed)?)?,
-        )
-        .await
-        .map_err(|p| p.title)?;
-    assert_eq!(legacy_conflict.body.decode::<Verdict>()?.result, "conflict");
-    let legacy_fact = usage
-        .execute(&live, read())
-        .await
-        .map_err(|p| p.title)?
-        .ok_or("missing legacy fact")?;
-    assert_eq!(legacy_fact.original, LEGACY);
-    assert_eq!(legacy_fact.scaled_quantity, Some(1_200_000_000_000));
-    assert!(
-        matches!(legacy_fact.normalized.value, UsageValue::Decimal { quantity } if quantity == "1200")
+    assert_eq!(
+        usage
+            .dispatch(&live_ctx, "", submission(4, RETIRED)?)
+            .await
+            .err(),
+        Some(ProblemCode::ValidationInvalid.into())
     );
+    let live_first = usage
+        .dispatch(&live_ctx, "", submission(5, ENRICHED)?)
+        .await
+        .map_err(|p| p.title)?;
+    assert!(!live_first.replayed);
+    let test_receipt: serde_json::Value = first.body.decode()?;
+    let live_receipt: serde_json::Value = live_first.body.decode()?;
+    assert_eq!(live_receipt["schema"], "usage.receipt.v2");
+    assert_eq!(live_receipt["result"], "accepted");
+    assert_eq!(live_receipt["factDigest"], stored.normalized.digest);
+    assert_ne!(live_receipt["receiptRef"], test_receipt["receiptRef"]);
     assert_eq!(host.lookups.load(Ordering::Relaxed), 2);
 
     let window = Interval {

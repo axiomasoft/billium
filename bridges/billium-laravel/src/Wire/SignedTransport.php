@@ -70,7 +70,7 @@ final readonly class SignedTransport
      * @return array<string, mixed>
      */
     public function command(
-        string $action, string $sellerRef, ?int $authorityEpoch, string $commandKey,
+        string $action, string $sellerRef, int $authorityEpoch, string $commandKey,
         ?string $causationRef, string $operation, array $input,
     ): array {
         return $this->request($action, $sellerRef, $authorityEpoch, [
@@ -84,16 +84,9 @@ final readonly class SignedTransport
      * @return array<string, mixed>
      */
     public function request(
-        string $action, string $sellerRef, ?int $authorityEpoch, array $payload,
+        string $action, string $sellerRef, int $authorityEpoch, array $payload,
         ?string $commandKey = null, ?string $causationRef = null,
     ): array {
-        // Older query signatures can resolve an epoch from the host on each call.
-        if ($authorityEpoch === null && is_callable($this->config['resolve_epoch'] ?? null)) {
-            $authorityEpoch = ($this->config['resolve_epoch'])($sellerRef);
-        }
-        if (!is_int($authorityEpoch)) {
-            throw new InvalidArgumentException('Billium authority epoch required.');
-        }
         $path = '/billium/v1/sellers/'.rawurlencode($sellerRef).'/'.$action;
         $bytes = (new JCS)->canonicalizeValue($payload);
         $headers = $this->signer->headers(
@@ -109,7 +102,26 @@ final readonly class SignedTransport
     /** @return array{int, JsonObject} */
     public function post(string $path, string $canonical, ?string $commandKey = null): array
     {
-        return $this->send($path, $canonical, $commandKey, [SignatureKeys::HEADER => $this->keys->sign($canonical)]);
+        foreach (['tenant', 'installation_ref', 'seller_ref', 'environment'] as $name) {
+            if (!is_string($this->config[$name] ?? null) || $this->config[$name] === '') {
+                throw new InvalidArgumentException("Missing Billium scope field {$name}.");
+            }
+        }
+        $headers['X-Billium-Nonce'] = bin2hex(random_bytes(16));
+        $headers['X-Billium-Expires-At'] = gmdate('Y-m-d\TH:i:s\Z', time() + 30);
+        $message = (new JCS)->canonicalizeValue([
+            'schema' => 'billium.http.request.v1',
+            'tenantRef' => $this->config['tenant'],
+            'installationRef' => $this->config['installation_ref'],
+            'sellerRef' => $this->config['seller_ref'],
+            'environment' => $this->config['environment'],
+            'method' => 'POST', 'target' => $path, 'idempotencyKey' => $commandKey,
+            'requestSha256' => 'sha256:'.hash('sha256', $canonical),
+            'expiresAt' => $headers['X-Billium-Expires-At'], 'nonce' => $headers['X-Billium-Nonce'],
+        ]);
+        $headers[SignatureKeys::HEADER] = $this->keys->sign($message);
+
+        return $this->send($path, $canonical, $commandKey, $headers);
     }
 
     /**

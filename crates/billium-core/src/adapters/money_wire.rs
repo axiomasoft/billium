@@ -7,7 +7,7 @@ use super::jcs::{JcsError, scan_json_strict};
 use crate::{CurrencyCode, Money, ProblemCode};
 
 /// Billium major-unit MoneyWire. Serialization emits the full ISO currency
-/// scale. Embedded deserialization uses the legacy fixed-scale contract.
+/// scale. Embedded deserialization uses the fixed-scale contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MoneyWire(pub Money);
 
@@ -19,7 +19,7 @@ struct AmountFields {
 }
 
 // A JSON object is mandatory. Serde's default struct visitor also accepts a
-// positional array, which is outside the legacy MoneyWire contract.
+// positional array, which is outside the MoneyWire contract.
 struct MoneyObject;
 
 impl<'de> Visitor<'de> for MoneyObject {
@@ -91,7 +91,7 @@ impl AmountFields {
 
 impl MoneyWire {
     /// Decode BC-MW-03/05. The amount must have exactly the currency's scale.
-    pub fn parse_legacy(raw: &[u8]) -> Result<Self, ProblemCode> {
+    pub fn parse_fixed_scale(raw: &[u8]) -> Result<Self, ProblemCode> {
         Self::parse(raw, AmountScale::Fixed)
     }
 

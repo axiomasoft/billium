@@ -12,6 +12,7 @@ from pathlib import Path
 from schema_guard import stage_upgrade
 
 SUITES = {
+    "hot-queries": ["hot_queries", "query_plans"],
     "schema": ["migration_legacy_adopt", "schema_upgrade"],
     "fault-ledger": [
         "credit_contention",
@@ -182,21 +183,34 @@ def check_report(case, report):
             raise ValueError(f"{case}: incomplete test evidence")
     if case in LOAD:
         check_metrics(case, report["metrics"])
+    if case == "hot-queries":
+        sample = report["metrics"]
+        times = [sample[k] for k in ("p50_us", "p95_us", "p99_us")]
+        if (
+            sample["scenario"] != "balance_drift"
+            or sample["rows"] != 1_000_000
+            or sample["samples"] != 20
+            or not all(map(positive, times))
+            or times != sorted(times)
+        ):
+            raise ValueError("Invalid balance drift measurements")
 
 
 def run(case, root):
     if case not in cases(os.environ["PROFILE"]):
         raise ValueError("Scenario outside the selected profile")
     report = dict(identity(case), attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
-    env = {k: v for k, v in os.environ.items() if not k.startswith("BILLIUM_LOAD_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("BILLIUM_LOAD_", "BILLIUM_BALANCE_"))}
     env.pop("BILLIUM_BASE_DYNAMIC_SCHEMA", None)
     env["CARGO_TERM_COLOR"] = "never"
     with tempfile.TemporaryDirectory() as work:
         if case == "schema":
             env["BILLIUM_BASE_DYNAMIC_SCHEMA"] = str(stage_upgrade(report["base"], Path(work)))
+        raw = Path(work) / "metrics.json"
+        if case == "hot-queries":
+            env.update(BILLIUM_BALANCE_REPORT=str(raw), BILLIUM_BALANCE_ROWS="1000000")
         if case in LOAD:
             scenario, width, rounds = LOAD[case]
-            raw = Path(work) / "load.json"
             env.update(
                 BILLIUM_LOAD_REPORT=str(raw),
                 BILLIUM_LOAD_SCENARIO=scenario,
@@ -204,7 +218,7 @@ def run(case, root):
                 BILLIUM_LOAD_ROUNDS=str(rounds),
             )
         report["passes"] = run_tests(case, env)
-        if case in LOAD:
+        if case in LOAD or case == "hot-queries":
             report["metrics"] = json.loads(raw.read_text())
     check_report(case, report)
     root.mkdir(parents=True, exist_ok=True)
@@ -247,8 +261,13 @@ def verify(profile, root):
         runs = report["passes"]
         tests = sum(sum(r["passed"].values()) for r in runs)
         ms = sum(r["duration_ms"] for r in runs)
+        label = case
         details = "– | – | – | –"
-        if case in LOAD:
+        if case == "hot-queries":
+            m = report["metrics"]
+            label = f"Balance drift ({m['rows']:,} checkpoints)"
+            details = f"{m['samples']} | – | – | {m['p50_us']} / {m['p95_us']} / {m['p99_us']}"
+        elif case in LOAD:
             m = report["metrics"]
             per_second = m["operations"] * 1_000_000 // m["elapsed_us"]
             details = (
@@ -260,7 +279,7 @@ def verify(profile, root):
                 sample = m["by_outcome"][name]
                 columns.append(f"{sample['p50_us']} / {sample['p95_us']} / {sample['p99_us']}")
             outcomes.append("| " + " | ".join(columns) + " |")
-        rows.append(f"| {case} | {report['attempt']} | {len(runs)} | {tests} | {ms} | {details} |")
+        rows.append(f"| {label} | {report['attempt']} | {len(runs)} | {tests} | {ms} | {details} |")
     rows.extend(outcomes)
     print("\n".join(rows))
     if os.getenv("GITHUB_STEP_SUMMARY"):

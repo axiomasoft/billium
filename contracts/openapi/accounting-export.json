@@ -3,8 +3,9 @@
   "info": {
     "title": "Billium accounting export",
     "version": "1",
-    "description": "GET signs the GetContext with target equal to the exact path and query including escaping. POST signs the Ack object. Verify response signatures over the complete JCS response or the decoded archive manifest. Bind all scope fields to the provisioned grant. Periodic pull is independent of wakeup delivery."
+    "description": "For requestSha256 hash the GetContext on GET and the Ack object on POST. The GET target includes the exact path, query and escaping. Verify response signatures over the complete JCS response or the decoded archive manifest. Bind all scope fields to the provisioned grant. Periodic pull is independent of wakeup delivery."
   },
+  "x-billium-signature-policy": "Every request requires the signature, nonce and expiry headers. Sign each retry with a new nonce and the same command key.",
   "paths": {
     "/billium/v1/sellers/{sellerRef}/accounting/facts": {
       "get": {
@@ -194,163 +195,6 @@
         }
       }
     },
-    "/api/v1/aifina/facts": {
-      "get": {
-        "parameters": [
-          {
-            "name": "X-Axioma-Wire-Signature",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "afterCursor",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^(0|[1-9][0-9]{0,18})$",
-              "description": "Decimal BIGINT up to 9223372036854775807."
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Bounded exclusive-after page. Empty pages retain afterCursor.",
-            "headers": {
-              "X-Axioma-Wire-Signature": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Page"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Signed RFC 9457 problem details"
-          }
-        }
-      }
-    },
-    "/api/v1/aifina/cursors/ack": {
-      "post": {
-        "parameters": [
-          {
-            "name": "X-Axioma-Wire-Signature",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Committed subscriber watermark",
-            "headers": {
-              "X-Axioma-Wire-Signature": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Receipt"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Signed RFC 9457 problem details"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Ack"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/aifina/reconciliation/account-62": {
-      "get": {
-        "parameters": [
-          {
-            "name": "X-Axioma-Wire-Signature",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "atCursorSeq",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^(0|[1-9][0-9]{0,18})$",
-              "description": "Decimal BIGINT up to 9223372036854775807."
-            }
-          },
-          {
-            "name": "currency",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[A-Z]{3}$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Signed seller balance at the requested committed watermark. Cursor zero returns the opening zero balance.",
-            "headers": {
-              "X-Axioma-Wire-Signature": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "../reference/billium/specs/versions/0.3.0/schema/reconciliation/account_balance.v1.json"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Signed RFC 9457 problem details"
-          }
-        }
-      }
-    },
     "/billium/v1/sellers/{sellerRef}/accounting/reconciliation/subledger-balance": {
       "get": {
         "parameters": [
@@ -418,6 +262,7 @@
   "webhooks": {
     "wakeup": {
       "post": {
+        "security": [{"wireSignature": []}],
         "description": "Producer POSTs to /api/v1/seams/finbridge/wakeup on the configured consumer. The Ed25519 input is the following six fields separated by LF, with no trailing LF: AXIOMA-WIRE-V1, POST, the exact request target (this path without a query), Unix timestamp in seconds, nonce, and the complete RFC 8785 JCS Wakeup body.",
         "parameters": [
           {
@@ -458,7 +303,15 @@
       }
     }
   },
+  "security": [
+    {"wireSignature": [], "requestNonce": [], "requestExpiry": []}
+  ],
   "components": {
+    "securitySchemes": {
+      "requestNonce": {"type": "apiKey", "in": "header", "name": "X-Billium-Nonce", "description": "Fresh random 128-bit nonce as 32 lowercase hexadecimal digits. Use once per scope."},
+      "requestExpiry": {"type": "apiKey", "in": "header", "name": "X-Billium-Expires-At", "description": "Future UTC Z timestamp at most 60 seconds ahead, with up to 6 fractional digits."},
+      "wireSignature": {"type": "apiKey", "in": "header", "name": "X-Axioma-Wire-Signature", "description": "Ed25519 over JCS. Sign an object with schema=billium.http.request.v1, tenantRef, installationRef, sellerRef, environment, method, target (exact path and query), idempotencyKey (null if absent), requestSha256 (sha256: plus lowercase SHA-256 of the JCS request body or GET context), nonce and expiresAt."}
+    },
     "schemas": {
       "GetContext": {
         "type": "object",
