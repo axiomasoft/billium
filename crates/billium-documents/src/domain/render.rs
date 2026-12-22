@@ -2,7 +2,6 @@ use billium_core::{DecimalId, PrefixedUlid, ProblemCode, UtcTimestamp};
 use billium_ledger::valid_digest;
 use billium_platform::valid_reference;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 /// Immutable identity of a template or renderer implementation.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -89,7 +88,7 @@ impl RenderedArtifact {
         }
         Ok(StoredBlob {
             blob_ref,
-            output_digest: format!("sha256:{:x}", Sha256::digest(&self.bytes)),
+            output_digest: billium_core::sha256_digest(&self.bytes),
             content_type: self.content_type.clone(),
             byte_size: DecimalId::new(size).map_err(|_| ProblemCode::ValidationInvalid)?,
         })

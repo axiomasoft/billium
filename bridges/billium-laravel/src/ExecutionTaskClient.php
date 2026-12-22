@@ -22,7 +22,7 @@ final readonly class ExecutionTaskClient
     }
 
     /** @return array<string, mixed> */
-    public function paymentStatusLive(string $sellerRef, string $paymentRef, ?string $sourceAuthority = null, ?int $authorityEpoch = null): array
+    public function paymentStatusLive(string $sellerRef, string $paymentRef, int $authorityEpoch, ?string $sourceAuthority = null): array
     {
         return $this->transport->request('queries', $sellerRef, $authorityEpoch, [
             'query' => 'paymentStatus', 'selector' => compact('paymentRef', 'sourceAuthority'),
@@ -33,7 +33,7 @@ final readonly class ExecutionTaskClient
      * @param list<string> $kinds
      * @return array<string, mixed>
      */
-    public function leaseHostTasks(string $sellerRef, array $kinds, int $maxTasks, int $leaseTtlSeconds, ?int $authorityEpoch = null, ?string $commandKey = null, ?string $causationRef = null): array
+    public function leaseHostTasks(string $sellerRef, array $kinds, int $maxTasks, int $leaseTtlSeconds, int $authorityEpoch, ?string $commandKey = null, ?string $causationRef = null): array
     {
         return $this->transport->command(
             'execution-commands', $sellerRef, $authorityEpoch, $commandKey ?? bin2hex(random_bytes(16)),
@@ -42,7 +42,7 @@ final readonly class ExecutionTaskClient
     }
 
     /** @return array<string, mixed> */
-    public function heartbeatHostTask(string $sellerRef, string $taskId, string $leaseToken, ?int $authorityEpoch = null, ?string $commandKey = null, ?string $causationRef = null): array
+    public function heartbeatHostTask(string $sellerRef, string $taskId, string $leaseToken, int $authorityEpoch, ?string $commandKey = null, ?string $causationRef = null): array
     {
         return $this->transport->command(
             'execution-commands', $sellerRef, $authorityEpoch, $commandKey ?? bin2hex(random_bytes(16)),
@@ -54,7 +54,7 @@ final readonly class ExecutionTaskClient
      * @param array<string, mixed> $result
      * @return array<string, mixed>
      */
-    public function completeHostTask(string $sellerRef, string $taskId, string $leaseToken, array $result, ?int $authorityEpoch = null, ?string $commandKey = null, ?string $causationRef = null): array
+    public function completeHostTask(string $sellerRef, string $taskId, string $leaseToken, array $result, int $authorityEpoch, ?string $commandKey = null, ?string $causationRef = null): array
     {
         return $this->transport->command(
             'execution-commands', $sellerRef, $authorityEpoch, $commandKey ?? bin2hex(random_bytes(16)),

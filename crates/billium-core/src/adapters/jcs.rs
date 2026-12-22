@@ -1,6 +1,5 @@
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use super::strict_json::check_tokens;
@@ -59,7 +58,7 @@ impl StrictJson {
             }
             _ => self.canonical_bytes()?,
         };
-        Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+        Ok(crate::sha256_digest(&bytes))
     }
 
     /// Decode a typed contract after strict validation of the whole body.

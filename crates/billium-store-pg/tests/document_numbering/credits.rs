@@ -47,6 +47,13 @@ pub(super) async fn verify(
                 legal_document_ref: None,
             },
         };
+        let mut input = serde_json::to_value(&command)?;
+        assert_eq!(input["taxTreatment"], "original_rate");
+        input
+            .as_object_mut()
+            .ok_or("missing command")?
+            .remove("taxTreatment");
+        assert!(serde_json::from_value::<IssueDocumentCreditNote>(input).is_err());
         let receipt = docs
             .dispatch(
                 ctx,

@@ -21,7 +21,7 @@
 
 | Назначение | Локальный публичный путь | Контракт для потребителя |
 |---|---|---|
-| Точный денежный wire | `billium_core::{Money,WireMoney,MoneyWire,CurrencyCode}` | Signed i64 minor, строковый JSON; `parse_legacy` требует scale, `parse_finbridge` допускает точное эквивалентное представление. Потребитель самостоятельно проверяет допустимый диапазон сумм. |
+| Точный денежный wire | `billium_core::{Money,WireMoney,MoneyWire,CurrencyCode}` | Signed i64 minor, строковый JSON; `parse_fixed_scale` требует scale, `parse_finbridge` допускает точное эквивалентное представление. Потребитель самостоятельно проверяет допустимый диапазон сумм. |
 | Округление и распределение | `billium_core::{RationalRate,RoundingMode,div_rounded,apply_rational_rate,MoneyAllocation}` | Явный режим, i128 intermediate, Hamilton с сохранением суммы/знака; indexed tie-break сохраняет порядок legacy. |
 | Идентификаторы и время | `billium_core::{PrefixedUlid,MonotonicUlidGenerator,DecimalId,BusinessDate,DateRange,UtcTimestamp}` | Prefixed ULID, decimal-string counters, строгий UTC Z и до 6 знаков долей секунды; время вводится явно. |
 | Канонизация и ошибки | `billium_core::{scan_json_strict,StrictJson,ProblemCode,ProblemDetails}` | Strict duplicate/I-JSON validation, RFC 8785 bytes/digests, RFC 9457 error policy. Не заменять обычной сериализацией JSON. |
@@ -36,7 +36,7 @@
 
 ### Два случая, где общий примитив требует отдельного контракта
 
-- **Масштаб суммы.** У legacy MoneyWire правила BC-MW-03/05 требуют ровно scale знаков валюты. Для RUB `146400.0` на этом входе даёт `billium.money.scale_invalid`. Вектор FinBridge 009 принимает именно такую форму повторной доставки и нормализует её для economicContentSha256. Определить две явно именованные точки чтения поверх одной целочисленной конверсии. Производитель выводит полный scale, вход legacy сохраняет прежнюю строгость, профиль приёма FinBridge проверяет точную представимость. Digest транспорта всегда считается по полученному конверту до денежной нормализации.
+- **Масштаб суммы.** У MoneyWire правила BC-MW-03/05 требуют ровно scale знаков валюты. Для RUB `146400.0` на этом входе даёт `billium.money.scale_invalid`. Вектор FinBridge 009 принимает именно такую форму повторной доставки и нормализует её для economicContentSha256. Определить две явно именованные точки чтения поверх одной целочисленной конверсии. Производитель выводит полный scale, вход legacy сохраняет прежнюю строгость, профиль приёма FinBridge проверяет точную представимость. Digest транспорта всегда считается по полученному конверту до денежной нормализации.
 - **Равные остатки.** BC-MW-15 отдаёт оставшийся minor меньшему индексу. В Billium этот порядок реализует `MoneyAllocation::allocate_indexed`. Для legacy сохранять позицию из запроса, проверить нулевой вес, отрицательный total и веса в допустимой исходным codec разрядности. При больших весах сначала использовать точное сокращение/проверяемое расширенное целое из библиотеки, подтвердить результат на PHP Brick и на Dart. Ввести отдельное согласование только если понадобится менять существующий диапазон. Режим округления legacy wire принимает только объявленные HALF_EVEN/HALF_UP; у usage имеется собственная версия down/up/half_up/half_even.
 
 ## 3. Как добавить расширение

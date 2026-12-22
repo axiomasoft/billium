@@ -246,13 +246,14 @@ pub(super) async fn issue(
         .await
         .map_err(write_error)?;
 
-    let legacy: i64 = sqlx::query_scalar("SELECT nextval('billium_legal_doc_id')")
+    let document_id: i64 = sqlx::query_scalar("SELECT nextval('billium_legal_doc_id')")
         .fetch_one(tx.conn())
         .await
         .map_err(unavailable)?;
     let document = LegalDocument {
         status: billium_documents::LegalDocumentStatus::Issued,
-        billium_legal_doc_id: DecimalId::new(legacy).map_err(|_| ProblemCode::LookupUnavailable)?,
+        billium_legal_doc_id: DecimalId::new(document_id)
+            .map_err(|_| ProblemCode::LookupUnavailable)?,
         receipt_ref: format!("legal-issue:{}", input.legal_document_ref),
         legal_document_ref: input.legal_document_ref,
         document_type: basis.snapshot.document_type,

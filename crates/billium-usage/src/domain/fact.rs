@@ -11,7 +11,7 @@ pub struct FactKey {
     pub source: String,
     /// Stable source fact identity.
     pub fact_id: String,
-    /// Legacy I-JSON revision counter.
+    /// I-JSON revision counter.
     pub revision: i64,
     /// Metric identity.
     pub metric_ref: String,
@@ -31,18 +31,6 @@ pub struct Interval {
     pub end: UtcTimestamp,
 }
 
-/// Legacy fact semantics.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum Semantics {
-    /// An additive contribution.
-    Additive,
-    /// A sampled gauge.
-    Gauge,
-    /// A distinct membership contribution.
-    Distinct,
-}
-
 /// Collector identity and upstream reference.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -53,36 +41,8 @@ pub struct Provenance {
     pub version: String,
     /// Original source record.
     pub source_ref: String,
-    /// Digest of the source record, mandatory after enrichment.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_digest: Option<String>,
-}
-
-/// Legacy input that requires a pinned host snapshot before admission.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct FactV1 {
-    /// Source and metric identity.
-    #[serde(flatten)]
-    pub key: FactKey,
-    /// Legacy subject.
-    pub subject_ref: String,
-    /// Legacy value semantics.
-    pub semantics: Semantics,
-    /// Exact decimal from the source.
-    pub quantity: String,
-    /// Usage interval.
-    pub interval: Interval,
-    /// Event time.
-    pub event_at: UtcTimestamp,
-    /// Collector time retained with the original input.
-    pub observed_at: UtcTimestamp,
-    /// Original collector details.
-    pub provenance: Provenance,
-    /// Referenced legacy fact for a correction.
-    pub corrects_fact_id: Option<String>,
-    /// Declared input digest.
-    pub digest: String,
+    /// Digest of the source record.
+    pub source_digest: String,
 }
 
 /// Attribution carried by the fact and pinned by the host.
@@ -182,10 +142,20 @@ pub struct Correction {
     pub original_fact_digest: String,
 }
 
+/// The schema required on both incoming facts and stored normalized bodies.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum FactSchema {
+    /// Usage with complete attribution and provenance.
+    #[serde(rename = "usage.fact.v2")]
+    V2,
+}
+
 /// Enriched usage fact with complete attribution and provenance.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FactV2 {
+    /// Usage fact wire schema.
+    pub schema: FactSchema,
     /// Source and metric identity.
     #[serde(flatten)]
     pub key: FactKey,
@@ -211,7 +181,6 @@ pub struct FactV2 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub correction: Option<Correction>,
     /// Digest of this body.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub digest: String,
 }
 
@@ -220,7 +189,7 @@ impl FactV2 {
     pub fn scaled_quantity(&self) -> Result<Option<i128>, ProblemCode> {
         match &self.value {
             UsageValue::Decimal { quantity } | UsageValue::Count { quantity } => {
-                scaled_quantity(quantity, false).map(Some)
+                scaled_quantity(quantity).map(Some)
             }
             UsageValue::Members { .. } => Ok(None),
         }
@@ -240,7 +209,7 @@ pub enum MetricModel {
     ExactDistinct,
 }
 
-pub(crate) fn scaled_quantity(raw: &str, legacy: bool) -> Result<i128, ProblemCode> {
+pub(crate) fn scaled_quantity(raw: &str) -> Result<i128, ProblemCode> {
     let (whole, fraction) = match raw.split_once('.') {
         Some((whole, fraction)) if !fraction.is_empty() => (whole, fraction),
         None => (raw, ""),
@@ -256,15 +225,10 @@ pub(crate) fn scaled_quantity(raw: &str, legacy: bool) -> Result<i128, ProblemCo
     {
         return Err(ProblemCode::ValidationInvalid);
     }
-    let significant = if legacy {
-        fraction.trim_end_matches('0')
-    } else {
-        fraction
-    };
-    if significant.len() > 9 {
+    if fraction.len() > 9 {
         return Err(ProblemCode::ValidationInvalid);
     }
-    let digits = format!("{whole}{significant:0<9}");
+    let digits = format!("{whole}{fraction:0<9}");
     digits.parse().map_err(|_| ProblemCode::ValidationInvalid)
 }
 
@@ -285,17 +249,7 @@ mod tests {
                 999_999_999_999_999_999_999_999_999_999_999,
             ),
         ] {
-            assert_eq!(scaled_quantity(raw, false), Ok(scaled), "{raw}");
-            assert_eq!(scaled_quantity(raw, true), Ok(scaled), "legacy {raw}");
-        }
-    }
-
-    #[test]
-    fn only_the_legacy_codec_drops_trailing_zeros_beyond_scale_nine() {
-        assert_eq!(scaled_quantity("1.5000000000", true), Ok(1_500_000_000));
-        assert!(scaled_quantity("1.5000000000", false).is_err());
-        for legacy in [false, true] {
-            assert!(scaled_quantity("1.0000000001", legacy).is_err());
+            assert_eq!(scaled_quantity(raw), Ok(scaled), "{raw}");
         }
     }
 
@@ -317,14 +271,11 @@ mod tests {
             "0x1",
             "١",
             "1.5.0",
+            "1.5000000000",
+            "1.0000000001",
             "1000000000000000000000000",
         ] {
-            for legacy in [false, true] {
-                assert!(
-                    scaled_quantity(raw, legacy).is_err(),
-                    "{raw:?} legacy={legacy}"
-                );
-            }
+            assert!(scaled_quantity(raw).is_err(), "{raw:?}");
         }
     }
 }

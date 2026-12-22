@@ -25,7 +25,7 @@ pub struct ReduceCallback {
     pub evidence_ref: PrefixedUlid,
 }
 
-/// A successful payment operation authenticated by the qualified merchant driver.
+/// A payment operation authenticated by the qualified merchant driver.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VerifiedCharge {
@@ -42,17 +42,15 @@ pub struct VerifiedCharge {
     pub money: Money,
     /// Provider time of the effect.
     pub observed_at: UtcTimestamp,
-    /// Authenticated cumulative material; omitted only for legacy immediate charges.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub material: Option<VerifiedMaterial>,
+    /// Authenticated cumulative material, including for immediate charges.
+    pub material: VerifiedMaterial,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-/// Successful operation and its provider-ordered cumulative root snapshot.
+/// Operation state and its provider-ordered cumulative root snapshot.
 pub struct VerifiedMaterial {
-    /// Authenticated provider lifecycle state; legacy callbacks imply success.
-    #[serde(default)]
+    /// Explicit provider lifecycle state.
     pub state: CallbackState,
     /// Original action whose result was authenticated.
     pub action: super::PaymentAction,
@@ -69,46 +67,14 @@ pub struct VerifiedMaterial {
 }
 
 impl VerifiedCharge {
-    /// Tie authenticated material to the retained delivery and frozen attempt.
-    pub fn validate(
-        &self,
-        evidence: &ArchivedCallback,
-        root: &super::Reservation,
-    ) -> Result<(), ProblemCode> {
-        if self.provider_event_id != evidence.provider_event_id
-            || self.merchant_account_ref != root.admission.merchant.account_ref
-            || evidence.merchant_revision_ref != root.admission.merchant.revision_ref
-            || self.operation_ref != root.intent.operation_ref
-            || self.money != root.intent.money
-            || self.money.minor <= 0
-            || !valid_reference(&self.stable_effect_id)
-        {
-            return Err(ProblemCode::ObservationConflict);
-        }
-        Ok(())
-    }
-
-    /// Normalize legacy immediate-charge evidence to its first cumulative snapshot.
-    pub fn material(&self) -> Result<VerifiedMaterial, ProblemCode> {
-        Ok(self.material.clone().unwrap_or(VerifiedMaterial {
-            state: CallbackState::Succeeded,
-            action: super::PaymentAction::Execute,
-            provider_revision: DecimalId::new(1).map_err(|_| ProblemCode::ValidationInvalid)?,
-            authorized_total: self.money,
-            captured_total: self.money,
-            refunded_total: Money::new(0, self.money.currency),
-            voided_total: Money::new(0, self.money.currency),
-        }))
-    }
-
     /// Bind provider evidence to the exact frozen root or child attempt.
     pub fn validate_attempt(
         &self,
         evidence: &ArchivedCallback,
         attempt: &super::PaymentAttempt,
-    ) -> Result<VerifiedMaterial, ProblemCode> {
+    ) -> Result<&VerifiedMaterial, ProblemCode> {
         let root = &attempt.reservation;
-        let material = self.material()?;
+        let material = &self.material;
         if self.provider_event_id != evidence.provider_event_id
             || self.merchant_account_ref != root.admission.merchant.account_ref
             || evidence.merchant_revision_ref != root.admission.merchant.revision_ref
@@ -142,7 +108,7 @@ impl VerifiedCharge {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 /// Normalized provider material status, independent of delivery success.
 pub enum CallbackState {
@@ -151,10 +117,8 @@ pub enum CallbackState {
     /// Provider cannot yet establish an outcome.
     Unknown,
     /// Positive authenticated economic effect.
-    #[default]
     Succeeded,
     /// Terminal authenticated absence of an effect.
-    #[serde(alias = "declined", alias = "no_effect")]
     Failed,
 }
 

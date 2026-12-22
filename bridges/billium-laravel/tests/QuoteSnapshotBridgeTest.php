@@ -135,13 +135,24 @@ final class QuoteSnapshotBridgeTest extends TestCase
         self::assertStringEndsWith('/billium/v1/sellers/seller-q/quotes/'.$quoteId.'/accept', $recorded[1][0]->url());
         self::assertStringEndsWith('/billium/v1/sellers/seller-q/quotes/'.$quoteId.'/book', $recorded[3][0]->url());
         self::assertStringEndsWith('/billium/v1/sellers/seller-q/quotes/'.$quoteId.'/book', $recorded[4][0]->url());
-        foreach ([1, 2, 3, 4] as $index) {
+        foreach ([0, 1, 2, 3, 4] as $index) {
             $req = $recorded[$index][0];
             $raw = $req->body();
             $decoded = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
             self::assertIsArray($decoded);
-            self::assertSame($quoteId, $decoded['quote_id'] ?? null);
-            $this->assertClientSignatureValid($raw, $req->header('X-Axioma-Wire-Signature')[0] ?? '');
+            if ($index !== 0) {
+                self::assertSame($quoteId, $decoded['quote_id'] ?? null);
+            }
+            $frame = $this->canonical([
+                'schema' => 'billium.http.request.v1', 'method' => 'POST',
+                'tenantRef' => 'tenant', 'sellerRef' => 'seller-q', 'installationRef' => 'inst-q',
+                'environment' => 'test', 'target' => parse_url($req->url(), PHP_URL_PATH),
+                'idempotencyKey' => $req->header('Idempotency-Key')[0] ?? null,
+                'nonce' => $req->header('X-Billium-Nonce')[0],
+                'expiresAt' => $req->header('X-Billium-Expires-At')[0],
+                'requestSha256' => 'sha256:'.hash('sha256', $raw),
+            ]);
+            $this->assertClientSignatureValid($frame, $req->header('X-Axioma-Wire-Signature')[0] ?? '');
         }
         $bookNoDigestPayload = json_decode($recorded[4][0]->body(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($bookNoDigestPayload);
@@ -186,6 +197,7 @@ final class QuoteSnapshotBridgeTest extends TestCase
             str_repeat('0b', SODIUM_CRYPTO_SIGN_SEEDBYTES),
             'server',
             sodium_bin2hex(sodium_crypto_sign_publickey($this->keypair())),
+            ['tenant' => 'tenant', 'installation_ref' => 'inst-q', 'seller_ref' => 'seller-q', 'environment' => 'test'],
         );
     }
 

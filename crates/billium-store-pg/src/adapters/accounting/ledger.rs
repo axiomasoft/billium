@@ -4,6 +4,7 @@ use billium_core::{PrefixedUlid, ProblemCode};
 use billium_platform::OutboxEvent;
 use serde_json::{Value, json};
 use sqlx::Row;
+use std::collections::BTreeMap;
 
 pub(super) async fn sources(
     tx: &mut TenantTx,
@@ -82,25 +83,7 @@ pub(super) async fn sources(
 
     // Reallocation emits a batch of credit notes with the obligation as the link.
     if let Some(notes) = body["credit_notes"].as_array() {
-        for note in notes {
-            let invoice: Option<String> = sqlx::query_scalar("SELECT i.invoice_ref FROM billium_invoice i
-                JOIN billium_invoice_line l ON l.invoice_id=i.id JOIN billium_obligation o ON o.id=l.obligation_id
-                WHERE o.billing_account_ref=$1 AND o.obligation_ref=$2 AND i.status<>'draft'")
-                .bind(field(&body,"billing_account_ref")?).bind(field(note,"obligation_ref")?)
-                .fetch_optional(tx.conn()).await.map_err(unavailable)?;
-            let invoice = invoice.ok_or(ProblemCode::RecoveryRequired)?;
-            result.push(
-                receivable(
-                    tx,
-                    &body,
-                    &invoice,
-                    "credit_note.issued",
-                    field(note, "credit_note_ref")?,
-                    minor(note, "amount_minor")?,
-                )
-                .await?,
-            );
-        }
+        append_credits(tx, &body, notes, &mut result).await?;
         return Ok(result);
     }
     let invoice = field(&body, "invoice_ref")?;
@@ -130,6 +113,61 @@ pub(super) async fn sources(
         result.push(receivable(tx, &body, invoice, kind, reference, amount).await?);
     }
     Ok(result)
+}
+
+async fn append_credits(
+    tx: &mut TenantTx,
+    body: &Value,
+    notes: &[Value],
+    result: &mut Vec<Source>,
+) -> Result<(), ProblemCode> {
+    if notes.is_empty() {
+        return Ok(());
+    }
+    let refs = notes
+        .iter()
+        .map(|note| field(note, "obligation_ref"))
+        .collect::<Result<Vec<_>, _>>()?;
+    // Each obligation belongs to one invoice. Match original()'s earliest fact
+    // even during backfill, when later revisions can already be present.
+    let rows: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT o.obligation_ref, i.customer_ref, i.snapshot::text, first_issue.source_fact_ref
+         FROM billium_obligation o
+         JOIN billium_invoice_line l ON l.obligation_id=o.id
+         JOIN billium_invoice i ON i.id=l.invoice_id
+         JOIN LATERAL (
+             SELECT source_fact_ref FROM billium_accounting_fact
+             WHERE aggregate_ref=i.id AND fact_type='invoice.issued'
+             ORDER BY cursor_seq LIMIT 1
+         ) first_issue ON true
+         WHERE o.billing_account_ref=$1 AND o.obligation_ref=ANY($2) AND i.status<>'draft'",
+    )
+    .bind(field(body, "billing_account_ref")?)
+    .bind(&refs)
+    .fetch_all(tx.conn())
+    .await
+    .map_err(unavailable)?;
+    let mut invoices = BTreeMap::new();
+    for (obligation, buyer, snapshot, link) in rows {
+        let metadata = invoice_metadata(&snapshot, "credit_note.issued")?;
+        invoices.insert(obligation, (buyer, link, metadata));
+    }
+    // Repeated releases on one obligation each have their own cursor in event order.
+    for (note, obligation) in notes.iter().zip(refs) {
+        let (buyer, link, metadata) = invoices
+            .get(obligation)
+            .ok_or(ProblemCode::RecoveryRequired)?;
+        result.push(Source {
+            kind: "credit_note.issued",
+            aggregate: field(note, "credit_note_ref")?.to_owned(),
+            revision: 1,
+            buyer: buyer.clone(),
+            money: invoice_money(minor(note, "amount_minor")?, field(body, "currency")?)?,
+            original: Some(link.clone()),
+            metadata: metadata.clone(),
+        });
+    }
+    Ok(())
 }
 
 async fn receivable(
@@ -164,16 +202,7 @@ async fn receivable(
             Some(original(tx, &id, &["invoice.issued"]).await?),
         )
     };
-    let mut metadata: Value =
-        serde_json::from_str(&snapshot).map_err(|_| ProblemCode::ValidationInvalid)?;
-    if kind != "invoice.issued" {
-        // Issue-specific dates and settlement details do not describe the correction.
-        metadata = json!({"taxContext":metadata.get("taxContext")});
-        if metadata["taxContext"].is_null() {
-            metadata = json!({});
-        }
-    }
-    metadata["settlementChannel"] = json!("none");
+    let metadata = invoice_metadata(&snapshot, kind)?;
     Ok(Source {
         kind,
         aggregate,
@@ -183,4 +212,18 @@ async fn receivable(
         original: link,
         metadata,
     })
+}
+
+fn invoice_metadata(snapshot: &str, kind: &str) -> Result<Value, ProblemCode> {
+    let mut metadata: Value =
+        serde_json::from_str(snapshot).map_err(|_| ProblemCode::ValidationInvalid)?;
+    if kind != "invoice.issued" {
+        // Issue-specific dates and settlement details do not describe the correction.
+        metadata = json!({"taxContext":metadata.get("taxContext")});
+        if metadata["taxContext"].is_null() {
+            metadata = json!({});
+        }
+    }
+    metadata["settlementChannel"] = json!("none");
+    Ok(metadata)
 }

@@ -3,3 +3,4 @@ pub(crate) mod lifecycle;
 pub(crate) mod workers;
 
 pub(crate) mod cutover;
+pub(crate) mod pool;

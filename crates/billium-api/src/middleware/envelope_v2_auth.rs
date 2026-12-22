@@ -2,8 +2,10 @@
 //! for verification so absent and explicitly null optional fields stay distinct.
 use super::{
     Arc, BODY_LIMIT, BTreeMap, LedgerHost, Path, Request, Response, Router, State, Value,
-    admin_sellers, depth, get, json, post, sign_outcome, signature, to_bytes, verify_json,
+    admin_sellers, depth, get, json, post, request_auth::unique, sign_outcome, to_bytes,
+    verify_json,
 };
+pub(super) use billium_core::sha256_digest as body_digest;
 use billium_store_pg::{
     CapabilityFlags, MultiSellerScope,
     multiseller::{Error, Registry, Store},
@@ -58,6 +60,7 @@ impl Envelope {
         self.method == "GET"
             || self.path.ends_with("/receipts/find-command")
             || self.path.ends_with("/events/pull")
+            || self.path.ends_with("/queries")
             || self.path.ends_with("-queries")
     }
 }
@@ -108,9 +111,7 @@ impl LedgerHost {
             max_rps,
             counts: Mutex::default(),
         });
-        let mut router = Router::new()
-            .route("/billium/v1/capabilities.v2", get(handle))
-            .route("/billium/v1/capabilities", get(handle));
+        let mut router = Router::new().route("/billium/v1/capabilities", get(handle));
         for path in [
             "/billium/v1/admin/sellers/register",
             "/billium/v1/admin/sellers/suspend",
@@ -118,6 +119,7 @@ impl LedgerHost {
             "/billium/v1/sellers/{sellerRef}/receivable-commands",
             "/billium/v1/sellers/{sellerRef}/execution-commands",
             "/billium/v1/sellers/{sellerRef}/observations",
+            "/billium/v1/sellers/{sellerRef}/queries",
             "/billium/v1/sellers/{sellerRef}/receipts/find-command",
             "/billium/v1/sellers/{sellerRef}/usage-commands",
             "/billium/v1/sellers/{sellerRef}/usage-queries",
@@ -128,10 +130,6 @@ impl LedgerHost {
         }
         router.with_state(state)
     }
-}
-
-fn bounded(value: &str) -> bool {
-    (1..=128).contains(&value.chars().count()) && !value.contains('\0')
 }
 
 impl Auth {
@@ -148,7 +146,9 @@ impl Auth {
         } else {
             &self.trusted_host_keys
         };
-        let sig = signature(req).map_err(|_| (401, "missing_signature"))?;
+        let sig = unique(req.headers(), billium_wire::WIRE_SIGNATURE_HEADER)
+            .map_err(|_| (401, "duplicate_signature"))?
+            .ok_or((401, "missing_signature"))?;
         let (kid, doc) = verify_json(verifier, sig, raw).map_err(|_| {
             if admin {
                 (403, "admin_key_required")
@@ -195,7 +195,7 @@ impl Auth {
             )
             || ![&e.tenant, &e.installation, &e.seller_ref, &e.kid]
                 .into_iter()
-                .all(|s| bounded(s))
+                .all(|s| super::bounded_reference(s))
             || !e
                 .kid
                 .bytes()
@@ -213,7 +213,7 @@ impl Auth {
                 .command_key
                 .iter()
                 .chain(&e.causation_ref)
-                .all(|s| bounded(s))
+                .all(|s| super::bounded_reference(s))
         {
             return Err(Failure(400, "invalid_envelope"));
         }
@@ -312,11 +312,6 @@ impl Installation {
         }
         super::dynamic_request(&self.store, &session, &e, body).await
     }
-}
-
-pub(super) fn body_digest(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!("sha256:{:x}", Sha256::digest(bytes))
 }
 
 #[cfg(test)]

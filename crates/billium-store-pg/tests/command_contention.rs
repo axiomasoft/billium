@@ -24,6 +24,8 @@ mod ledger_fixture;
 mod lock_wait;
 #[path = "command_contention/metrics.rs"]
 mod metrics;
+#[path = "support/probe_report.rs"]
+mod probe_report;
 mod support;
 
 use customer_credit::{client, posting, seed};
@@ -310,7 +312,7 @@ async fn financial_commands_conserve_every_minor_under_contention() -> TestResul
     let bytes = serde_json::to_string_pretty(&report)?;
     eprintln!("{bytes}");
     if let Some(path) = &path {
-        metrics::publish(path, bytes.as_bytes())?;
+        probe_report::publish(path, bytes.as_bytes())?;
     }
     Ok(())
 }

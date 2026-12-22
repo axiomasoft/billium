@@ -1,5 +1,7 @@
 //! Recover a frozen tail through the standalone server as billium_app.
 mod http_server;
+#[path = "../../billium-api/tests/support/signed_request.rs"]
+mod signed_request;
 #[path = "../../billium-store-pg/tests/support/mod.rs"]
 mod support;
 
@@ -50,12 +52,17 @@ async fn frozen_tail_resume_and_reconcile() -> Result<(), Box<dyn Error>> {
         let (http, operator, verifier) = (&http, &operator, &verifier);
         async move {
             let input=json!({"schema":"billium.history.operation.v1","sellerRef":"seller-a","environment":"test","installationRef":"target","operation":op}).to_string();
+            let path = "/billium/v1/sellers/seller-a/history";
             let response = http
-                .post(format!("{origin}/billium/v1/sellers/seller-a/history"))
-                .header(
-                    WIRE_SIGNATURE_HEADER,
-                    sign_json(operator, input.as_bytes())?,
-                )
+                .post(format!("{origin}{path}"))
+                .headers(signed_request::headers(
+                    operator,
+                    (support::TENANT, "target", "seller-a", "test"),
+                    "POST",
+                    path,
+                    input.as_bytes(),
+                    None,
+                )?)
                 .header("content-type", "application/json")
                 .body(input)
                 .send()

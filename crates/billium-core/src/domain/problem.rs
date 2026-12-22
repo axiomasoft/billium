@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// Whether the failed operation is recorded in a legacy command receipt.
+/// Whether the failed operation is recorded in a command receipt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ReceiptPolicy {
@@ -11,7 +11,7 @@ pub enum ReceiptPolicy {
     Stored,
 }
 
-/// Legacy HTTP and receipt semantics for one Billium problem code.
+/// HTTP and receipt semantics for one Billium problem code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProblemPolicy {

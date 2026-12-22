@@ -10,7 +10,6 @@ workspace = true
 
 [dependencies]
 base64.workspace = true
-sha2.workspace = true
 billium-finbridge = { path = "../billium-finbridge" }
 axum.workspace = true
 billium-core = { path = "../billium-core" }

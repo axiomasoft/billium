@@ -23,6 +23,7 @@ async fn seller_reads_only_its_command_lease_in_configured_schema() -> Result<()
     let (pool, store) = fixture.connect().await?;
     let seller_a = TenantScope::new(TENANT, "inst", "seller-a", "test")?;
     let seller_b = TenantScope::new(TENANT, "inst", "seller-b", "test")?;
+    scoped_http_nonces(&store, &seller_a, &seller_b).await?;
     let key_a = format!("sha256:{}", "a".repeat(64));
     let key_b = format!("sha256:{}", "b".repeat(64));
 
@@ -140,6 +141,7 @@ async fn seller_reads_only_its_command_lease_in_configured_schema() -> Result<()
         "billium_financial_session",
         "billium_money_commit_log",
         "billium_idempotency_receipt",
+        "billium_http_nonce",
         "billium_opaque_receipt_lookup",
         "billium_outbox_event",
         "billium_outbox_delivery",
@@ -202,5 +204,66 @@ async fn seller_reads_only_its_command_lease_in_configured_schema() -> Result<()
         .await,
         Err(billium_store_pg::StoreError::UnsupportedVersion)
     ));
+    Ok(())
+}
+
+async fn scoped_http_nonces(
+    store: &billium_store_pg::PgStore,
+    seller: &TenantScope,
+    other: &TenantScope,
+) -> Result<(), Box<dyn Error>> {
+    use billium_ports::CommandBus;
+    use billium_store_pg::ReserveHttpNonce;
+    let key = "1234567890abcdef1234567890abcdef";
+    for scope in [seller, other] {
+        let mut tx = store.begin_write(scope).await?;
+        sqlx::query(
+            "INSERT INTO billium_http_nonce(nonce,expires_at)
+            SELECT lpad(n::text,32,'0'),statement_timestamp()-interval '1 minute'
+            FROM generate_series(1,17) n",
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+    }
+    let reserve = |expires| store.dispatch(seller, key, ReserveHttpNonce(expires));
+    for invalid in ["2010-01-01T00:00:00Z", "2099-01-01T00:00:00Z"] {
+        assert_eq!(
+            reserve(invalid.parse()?).await.err().map(|p| p.code()),
+            Some(billium_core::ProblemCode::AuthUnauthenticated)
+        );
+    }
+    let mut tx = store.begin_read(seller).await?;
+    let time: String = sqlx::query_scalar(
+        "SELECT to_char((clock_timestamp() + interval '30 seconds') AT TIME ZONE 'UTC',
+            'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    tx.commit().await?;
+    let expires = time.parse()?;
+    reserve(expires).await.map_err(|p| p.title)?;
+    assert_eq!(
+        reserve(expires).await.err().map(|p| p.code()),
+        Some(billium_core::ProblemCode::AuthUnauthenticated)
+    );
+    for (scope, expected) in [(seller, 2), (other, 17)] {
+        let mut tx = store.begin_write(scope).await?;
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM billium_http_nonce")
+            .fetch_one(tx.conn())
+            .await?;
+        assert_eq!(count, expected);
+        // The runtime role cannot evict an active nonce.
+        let deleted = sqlx::query("DELETE FROM billium_http_nonce WHERE nonce=$1")
+            .bind(key)
+            .execute(tx.conn())
+            .await?;
+        assert_eq!(deleted.rows_affected(), 0);
+        tx.commit().await?;
+    }
+    store
+        .dispatch(other, key, ReserveHttpNonce(expires))
+        .await
+        .map_err(|p| p.title)?;
     Ok(())
 }

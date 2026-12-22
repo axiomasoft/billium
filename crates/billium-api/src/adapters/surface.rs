@@ -13,12 +13,13 @@ use serde_json::{Value, json};
 
 use super::{HttpProfile, LedgerHost, Outcome, seller};
 
-/// Self-contained OpenAPI 3.1 export of the legacy route and schema catalog.
-pub const LEGACY_OPENAPI: &str = include_str!("../../../../contracts/openapi/legacy-http.json");
+/// Self-contained OpenAPI 3.1 export of the single-seller route and schema catalog.
+pub const SELLER_OPENAPI: &str = include_str!("../../../../contracts/openapi/seller-http.json");
 
 #[derive(Deserialize)]
 struct Catalog {
     paths: BTreeMap<String, BTreeMap<String, Route>>,
+    components: Value,
     #[serde(rename = "x-billium-installed-routes")]
     installed: Vec<Installed>,
 }
@@ -61,11 +62,11 @@ struct Schema {
 
 #[expect(
     clippy::expect_used,
-    reason = "The embedded route catalog is validated by php_route_matrix"
+    reason = "The embedded route catalog is validated by seller_route_matrix"
 )]
 fn catalog() -> &'static Catalog {
     static CATALOG: OnceLock<Catalog> = OnceLock::new();
-    CATALOG.get_or_init(|| serde_json::from_str(LEGACY_OPENAPI).expect("packaged legacy OpenAPI"))
+    CATALOG.get_or_init(|| serde_json::from_str(SELLER_OPENAPI).expect("packaged seller OpenAPI"))
 }
 
 fn routes() -> impl Iterator<Item = (&'static str, &'static Route)> {
@@ -84,7 +85,6 @@ fn builtin(name: &str) -> bool {
         name,
         "billium.server.live"
             | "billium.server.ready"
-            | "billium.server.capabilities"
             | "billium.server.capabilities.v2"
             | "billium.server.ledger.observations"
             | "billium.server.ledger.query"
@@ -98,16 +98,16 @@ pub(super) fn builtin_paths(profile: HttpProfile) -> impl Iterator<Item = (&'sta
         .map(|(path, route)| (path, route.schema.is_none()))
 }
 
-/// The verified, schema-checked input to a bound legacy operation.
-pub struct LegacyRequest {
-    /// Original JSON object, including its legacy scope selectors.
+/// The verified, schema-checked input to a bound seller operation.
+pub struct SellerRequest {
+    /// Original JSON object, including the scope selectors.
     pub body: JsonObject,
     /// Envelope command key or computed usage identity, when applicable.
     pub command_key: Option<String>,
 }
 
-/// A legacy response returned by the host's command or query adapter.
-pub enum LegacyResponse {
+/// Response from the host's command or query adapter.
+pub enum SellerResponse {
     /// A completed command or query.
     Ok(JsonObject),
     /// A newly admitted payment command.
@@ -116,7 +116,7 @@ pub enum LegacyResponse {
     NoContent,
 }
 
-type Dispatch = dyn for<'a> Fn(&'a ObservationContext, LegacyRequest) -> PortFuture<'a, LegacyResponse>
+type Dispatch = dyn for<'a> Fn(&'a ObservationContext, SellerRequest) -> PortFuture<'a, SellerResponse>
     + Send
     + Sync;
 struct Binding {
@@ -127,17 +127,17 @@ struct Binding {
 /// Verified transport bindings for the operations wired by a host.
 /// Each binding invokes its existing command bus or query port under the supplied scope.
 #[derive(Default)]
-pub struct LegacyBindings(BTreeMap<&'static str, Arc<Binding>>);
+pub struct SellerBindings(BTreeMap<&'static str, Arc<Binding>>);
 
-impl LegacyBindings {
-    /// Bind one optional Laravel-named operation to its production adapter.
+impl SellerBindings {
+    /// Bind one optional seller operation by its OpenAPI route name.
     pub fn bind(
         &mut self,
         name: &str,
         dispatch: impl for<'a> Fn(
             &'a ObservationContext,
-            LegacyRequest,
-        ) -> PortFuture<'a, LegacyResponse>
+            SellerRequest,
+        ) -> PortFuture<'a, SellerResponse>
         + Send
         + Sync
         + 'static,
@@ -155,11 +155,8 @@ impl LegacyBindings {
             .content["application/json"]
             .schema;
         // The bundled schemas use refs relative to the document root.
-        let mut document: Value =
-            serde_json::from_str(LEGACY_OPENAPI).map_err(|_| ProblemCode::SchemaUnsupported)?;
-        let components = document["components"].take();
         let mut schema = schema.clone();
-        schema["components"] = components;
+        schema["components"] = catalog().components.clone();
         let validate =
             jsonschema::draft202012::new(&schema).map_err(|_| ProblemCode::SchemaUnsupported)?;
         self.0.insert(
@@ -189,15 +186,15 @@ impl Endpoint {
         if !self.binding.validate.is_valid(&body) {
             return Err(ProblemCode::ValidationInvalid.into());
         }
-        let request = LegacyRequest {
+        let request = SellerRequest {
             body: JsonObject::encode(&body)?,
             command_key,
         };
         let response = (self.binding.dispatch)(context, request).await?;
         let (status, body) = match response {
-            LegacyResponse::Ok(body) => (200, json!(body)),
-            LegacyResponse::Accepted(body) => (202, json!(body)),
-            LegacyResponse::NoContent => (204, Value::Null),
+            SellerResponse::Ok(body) => (200, json!(body)),
+            SellerResponse::Accepted(body) => (202, json!(body)),
+            SellerResponse::NoContent => (204, Value::Null),
         };
         if !self.route.statuses.contains(&status)
             || self
@@ -222,11 +219,8 @@ impl Published {
         self.enabled.iter().any(|route| route.name == name)
     }
 
-    pub(super) fn add_capabilities(&self, body: &mut Value, v2: bool) {
+    pub(super) fn add_capabilities(&self, body: &mut Value) {
         for route in &self.enabled {
-            if !v2 && route.name == "billium.server.usage.accept.v2" {
-                continue;
-            }
             // Existing ledger-only responses retain their published order and wire fields.
             if builtin(&route.name) {
                 continue;
@@ -276,7 +270,7 @@ impl Published {
         ] {
             body[group][field] = json!(self.has(&format!("billium.server.execution.{suffix}")));
         }
-        if v2 && self.has("billium.server.usage.accept.v2") {
+        if self.has("billium.server.usage.accept.v2") {
             body["usageIngressSchemas"] = json!(["usage.fact.v2"]);
         }
     }
@@ -299,47 +293,11 @@ fn available(profile: HttpProfile, route: &Route, bound: impl Fn(&str) -> bool) 
     builtin(name) || bound(name)
 }
 
-/// Mount the complete ledger-only profile with a single principal's verified host grant.
-pub fn router(host: LedgerHost) -> Router {
-    assemble(
-        host,
-        HttpProfile::LedgerOnly,
-        LegacyBindings::default(),
-        super::HostOperations::default(),
-        super::HostSpi::default(),
-    )
-}
-
-/// Assemble a signed legacy HTTP profile from the operations enabled by the host.
-pub fn router_with_legacy(
-    host: LedgerHost,
-    profile: HttpProfile,
-    bindings: LegacyBindings,
-) -> Result<Router, ProblemCode> {
-    router_with_host_operations(host, profile, bindings, super::HostOperations::default())
-}
-
-/// Mount legacy routes and the explicitly granted host-only operations.
-pub fn router_with_host_operations(
-    host: LedgerHost,
-    profile: HttpProfile,
-    bindings: LegacyBindings,
-    operations: super::HostOperations,
-) -> Result<Router, ProblemCode> {
-    router_with_host_spi(
-        host,
-        profile,
-        bindings,
-        operations,
-        super::HostSpi::default(),
-    )
-}
-
 /// Mount tenant-bound execution and rendering backed by installed host drivers.
 pub fn router_with_host_spi(
     host: LedgerHost,
     profile: HttpProfile,
-    bindings: LegacyBindings,
+    bindings: SellerBindings,
     operations: super::HostOperations,
     spi: super::HostSpi,
 ) -> Result<Router, ProblemCode> {
@@ -371,7 +329,7 @@ pub fn router_with_remote_operations(
 fn assemble(
     host: LedgerHost,
     profile: HttpProfile,
-    bindings: LegacyBindings,
+    bindings: SellerBindings,
     operations: super::HostOperations,
     spi: super::HostSpi,
 ) -> Router {

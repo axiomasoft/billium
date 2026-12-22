@@ -126,16 +126,14 @@ pub struct DunningCase {
     pub step_no: u32,
     /// Anchor for the recovery horizon.
     pub eligible_at: UtcTimestamp,
-    /// Opening instant; older notification-only cases use eligibility as fallback.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub opened_at: Option<UtcTimestamp>,
+    /// Case opening instant used for grace and read-only signals.
+    pub opened_at: UtcTimestamp,
     /// Earliest instant for the current step.
     pub next_attempt_at: Option<UtcTimestamp>,
     /// Optional saved-method mandate and scheduler authority.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collection: Option<super::DunningCollection>,
     /// Number of definitive declines, independent of transport retries.
-    #[serde(default)]
     pub business_declines: u32,
 }
 

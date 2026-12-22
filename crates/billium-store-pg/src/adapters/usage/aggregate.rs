@@ -2,9 +2,8 @@ use billium_core::ProblemCode;
 use billium_platform::{CommandReceipt, JsonObject};
 use billium_ports::{CommandBus, PortFuture, SemanticQuery};
 use billium_usage::{
-    AggregateSnapshot, CompletenessFrontier, FactDocument, FactV2, FreezeAggregate,
-    FreezeAggregateInput, ReadAggregate, SourceFinalityContract, UsageAttribution,
-    aggregate_content, digest,
+    AggregateSnapshot, CompletenessFrontier, FactV2, FreezeAggregate, FreezeAggregateInput,
+    ReadAggregate, SourceFinalityContract, UsageAttribution, aggregate_content, digest,
 };
 
 use super::super::{
@@ -173,30 +172,18 @@ async fn capture(
     end: i64,
 ) -> Result<(CompletenessFrontier, Vec<FactV2>), ProblemCode> {
     // All candidate facts and source evidence come from one MVCC statement snapshot.
-    let (evidence, facts): (Vec<String>, Vec<String>) = sqlx::query_as(
-        "SELECT
-            ARRAY(SELECT e.body FROM billium_usage_source_completeness e
-                  WHERE e.source_ref=ANY($1)
-                    AND e.range_start_micros < $4
-                    AND e.range_end_micros > $5
-                  ORDER BY e.source_ref, e.evidence_seq),
-            ARRAY(SELECT DISTINCT ON (f.source,f.fact_id) f.body FROM billium_usage_fact f
-                  WHERE f.metric_ref=$2 AND f.metric_version=$3
-                    AND f.event_at < $6::text::timestamptz
-                    AND ($7 OR f.event_at >= $8::text::timestamptz)
-                  ORDER BY f.source,f.fact_id,f.revision DESC)",
-    )
-    .bind(&contract.required_sources)
-    .bind(&input.window.metric_ref)
-    .bind(&input.window.metric_version)
-    .bind(end)
-    .bind(start)
-    .bind(input.window.interval.end.to_string())
-    .bind(input.policy.gauge.is_some())
-    .bind(input.window.interval.start.to_string())
-    .fetch_one(tx.conn())
-    .await
-    .map_err(|e| tx.unavailable(e))?;
+    let (evidence, facts): (Vec<String>, Vec<String>) = sqlx::query_as(include_str!("capture.sql"))
+        .bind(&contract.required_sources)
+        .bind(&input.window.metric_ref)
+        .bind(&input.window.metric_version)
+        .bind(end)
+        .bind(start)
+        .bind(input.window.interval.end.to_string())
+        .bind(input.policy.gauge.is_some())
+        .bind(input.window.interval.start.to_string())
+        .fetch_one(tx.conn())
+        .await
+        .map_err(|e| tx.unavailable(e))?;
     let evidence = evidence
         .iter()
         .map(|s| decode(s))
@@ -210,13 +197,7 @@ async fn capture(
 }
 
 fn decode_facts(bodies: &[String]) -> Result<Vec<FactV2>, ProblemCode> {
-    bodies
-        .iter()
-        .map(|body| match decode(body)? {
-            FactDocument::V2(fact) => Ok(*fact),
-            FactDocument::V1(_) => Err(ProblemCode::LookupUnavailable),
-        })
-        .collect()
+    bodies.iter().map(|body| decode(body)).collect()
 }
 
 impl<A: UsageAttribution<TenantScope>> SemanticQuery<ReadAggregate> for PgUsage<A> {

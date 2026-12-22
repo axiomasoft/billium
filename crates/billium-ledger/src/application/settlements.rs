@@ -139,7 +139,6 @@ impl ReallocatePayment {
     /// Source-qualified refund identity from Billium's PaymentSource::identity.
     pub fn receipt_ref(&self) -> String {
         use percent_encoding::utf8_percent_encode;
-        use sha2::{Digest, Sha256};
         let encode = crate::domain::REFERENCE_ESCAPE;
         let key = format!(
             "payment:{}:{}@{}",
@@ -148,7 +147,10 @@ impl ReallocatePayment {
             self.refunded_minor
         );
         if "reallocation:".len() + key.len() + "#2147483647".len() > 200 {
-            format!("reallocation:sha256:{:x}", Sha256::digest(key))
+            format!(
+                "reallocation:{}",
+                billium_core::sha256_digest(key.as_bytes())
+            )
         } else {
             format!("reallocation:{key}")
         }

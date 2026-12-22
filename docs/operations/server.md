@@ -1,5 +1,7 @@
 # Billium server operations
 
+For a disposable local installation, follow [the first-run guide](local-stand.md). It provisions PostgreSQL and supplies a matching Laravel environment file. On a managed installation, provision the schema and grant before starting the HTTP server. A missing tenant never selects a shared account.
+
 ## Build and configure
 
 ```sh
@@ -10,15 +12,57 @@ BILLIUM_HOST_CONFIG=/etc/billium/host.json billium-server --check-config
 
 The default build starts `ledger-only` or `embedded-commerz`. PostgreSQL backs the signed ledger API. Set individual flags under `host_operations` to mount the commercial, receivable or document routes. Configure `history_import` or `accounting_subscriber` to mount the corresponding signed routes. The default build excludes the HTTP worker transport and all provider adapters. The `standalone-billium` profile has embedded delivery.
 
-The `remote` build also accepts `"profile": "remote-billium"`. It mounts only the selected interfaces and excludes external payment observation intake. Outgoing payments default to disabled and readiness reports `billium.server.outgoing_disabled`. To enable execution, set `outgoing_payments` to `true` and configure `host_spi.payment` with a writer-admission endpoint, namespace, active driver and signed driver registry. The server mounts `/billium/v1/sellers/{sellerRef}/execution-commands` and checks the execution module in readiness. Each reservation still requires a valid writer lease; driver configuration alone does not grant financial authority. A payment SPI with outgoing payments disabled is rejected in the remote profile. Legacy payment routes are advertised only when their own adapters are bound.
+The `remote` build also accepts `"profile": "remote-billium"`. It mounts only the selected interfaces and excludes external payment observation intake. Outgoing payments default to disabled and readiness reports `billium.server.outgoing_disabled`. To enable execution, set `outgoing_payments` to `true` and configure `host_spi.payment` with a writer-admission endpoint, namespace, active driver and signed driver registry. The server mounts `/billium/v1/sellers/{sellerRef}/execution-commands` and checks the execution module in readiness. Each reservation still requires a valid writer lease; driver configuration alone does not grant financial authority. A payment SPI with outgoing payments disabled is rejected in the remote profile. Payment routes are advertised only when their own adapters are bound.
 
-- Set `accounting_subscriber.seller_routes_only` to `true` for new deployments. This publishes only the signed `/billium/v1/sellers/{sellerRef}/accounting/...` routes. Existing configurations default to `false` and also expose the three compatibility paths. Embedded Rust hosts can mount `seller_accounting_router` directly. A signed GET includes its original path and query, so migrate callers before turning off the aliases.
+- Configure `accounting_subscriber` with `subscriber`, `kid` and `public_key` to publish the four [accounting endpoints](../../contracts/openapi/accounting-export.json) under `/billium/v1/sellers/{sellerRef}/accounting/`. Embedded Rust hosts mount `billium_api::accounting_router`. The server rejects unknown configuration fields. Sign the exact seller path and query for every request.
 - Set `accounting_subscriber.wakeup_url` to enable signed FinBridge wakeup hints. HTTPS requires `wakeup_ca_pem`. HTTP is restricted to loopback. A wakeup is a retryable hint. Pull and ack own the durable cursor.
 - Configure `host_spi.collection` with `namespace`, `manage`, `guard` and `notifications` endpoints to mount signed collection commands and queries. Its namespace must match `host_spi.payment`; the same consent guard runs at authorization and payment egress. The signed `collection.authority` reply carries the consent `key`, current `fence` and `active` flag. `collection.notify` receives a frozen notification and uses its `messageId` as the transport idempotency key. Acknowledge it with a signed null result; retries must not deliver the message twice. Charge workflows compose authorization, execution reserve/dispatch and reconciliation; advisory grace/read-only signals do not mutate host access.
 - Set `otlp_metrics` in the remote profile to `{"endpoint":"http://127.0.0.1:4318/v1/metrics"}` to export OTLP/HTTP JSON to a local collector. For HTTPS, supply `ca_pem`. The collector can attach deployment resource attributes before forwarding.
 - Apply the existing checksummed migrations with a separate owner connection to PostgreSQL 19. Run HTTP and workers with `billium_app`. Readiness checks role and schema permissions, the adopted financial session, and the accepting state of selected modules. Monitoring queries run through the same scoped RLS transactions as application queries.
 
+## Seller interfaces
+
+For a single seller, use [the seller API](../../contracts/openapi/seller-http.json). Read capabilities at `GET /billium/v1/capabilities/v2`. A host with usage enabled accepts complete `usage.fact.v2` documents at `POST /billium/v1/sellers/{sellerRef}/usage/facts/v2`. Each verified payment callback must supply [the authenticated state and cumulative totals](../../conformance/clients/host-spi.md). A numbered credit note requires an explicit `taxTreatment` of `original_rate` or `approved_current_rate`.
+
+For dynamic seller routing, sign Envelope V2 with the seller and current authority epoch. Read capabilities at `GET /billium/v1/capabilities`. Include the command key in the signed envelope for writes. [The Laravel clients](../../bridges/billium-laravel/README.md) accept the epoch on each call.
+
+## Single-seller request signatures
+
+Every single-seller listener and embedded router requires `billium.http.request.v1` for signed GET and POST requests, including accounting, history and signed health checks. Apply [platform migration 0047](../../migrations/platform/0047_http_nonce.sql) before starting the server. Readiness requires the nonce table, active FORCE RLS and the SELECT, INSERT and DELETE grants. All replicas must share the same platform schema and synchronized application and PostgreSQL clocks. Dynamic installations use Envelope V2. Public probes, SPI callbacks, accounting wakeups and response signatures use their own contracts.
+
+A restore to an earlier database snapshot can lose nonce reservations. Rotate ingress keys or keep traffic fenced through the lifetime of every outstanding signature before resuming.
+
+**Signing.** Send exactly one `X-Billium-Nonce` (16 fresh random bytes as 32 lowercase hex digits) and one `X-Billium-Expires-At` (UTC Z, 0–6 fractional digits, normally 30 seconds ahead). Sign the RFC 8785 bytes of the following object using the configured ingress key and the existing `X-Axioma-Wire-Signature` header format. The example uses a fixed timestamp for reproduction.
+
+```json
+{
+  "schema": "billium.http.request.v1",
+  "tenantRef": "ten_01J00000000000000000000000",
+  "installationRef": "inst-test",
+  "sellerRef": "seller-a",
+  "environment": "test",
+  "method": "GET",
+  "target": "/billium/live",
+  "idempotencyKey": null,
+  "requestSha256": "sha256:bfbeb0b6184a70da03f12337f6072c23b7cb1efdd1c98580b3ae4cd73b25618b",
+  "expiresAt": "2026-12-22T12:00:30Z",
+  "nonce": "0123456789abcdef0123456789abcdef"
+}
+```
+
+Use the four scope fields from the authenticated grant, the exact path and query including escaping, and the sole `Idempotency-Key` value or JSON null. Forward the target unchanged. For `requestSha256`, hash the JCS bytes of the request body or GET context listed below and prefix the lowercase hex digest with `sha256:`.
+
+| Request | Input to the digest |
+|---|---|
+| Metadata GET | `{"method":"GET","path":"/billium/live"}` with the actual path |
+| Accounting GET | [GetContext](../../contracts/openapi/accounting-export.json) including the subscriber and target |
+| POST | Complete original JSON request body, including any digest |
+
+GET bodies must be empty. Expiry must be strictly in the future and at most 60 seconds away. PostgreSQL rechecks expiry after any wait on the unique index. A successful reservation commits before dispatch. Invalid, missing, expired or reused credentials return HTTP 401. A store failure prevents dispatch. Each successful reservation removes at most 16 expired entries in the same scope. On a permitted retry, generate a new nonce, expiry and signature. Keep the operation, body and command key identical so a lost response can be recovered from the original receipt.
+
 ## PostgreSQL contention and deployment
+
+The optional top-level `max_connections` accepts a positive integer and defaults to 10 **per pool**. A dynamic installation has separate app and relay pools, so budget up to twice that limit per process. Both profiles check connections before reuse and reject inherited transaction or seller state. The cutover CLI keeps a separate single connection.
 
 The scoped transaction prologue caps lock waits at 2 seconds and keeps tighter settings. It sets a 30 second statement timeout when the connection has none. Explicit nonzero statement timeouts still apply. Watch lock timeouts, pool checkout failures and long transactions separately. A timed-out receipt claim returns an in-flight response. For a transient failure or a lost response, retry with the same command key and identical input under the API retry policy. External effects still require a stable idempotency key at the recipient.
 
@@ -40,7 +84,7 @@ Dynamic installation opens its pools lazily. A bound listener does not establish
 
 For the single-seller server, use `GET /health/live` for liveness and `GET /health/ready` for traffic admission. The latter returns 200 or 503 and the `X-Billium-Readiness` diagnostic. Keep traffic outside the load balancer while the remote profile is in recovery. The existing `/billium/live` and `/billium/ready` routes keep their signature requirements and empty success bodies.
 
-Remove an instance from traffic before SIGTERM. SIGTERM and SIGINT mark the process draining, stop worker polling, and allow current HTTP requests and worker rounds to complete. HTTP, workers and pool closure share one 30-second deadline. At timeout the server initiates closure of all pools and exits with a drain error even if requests still hold connections. Durable claims owned by an interrupted process retain their expiry and fencing token. A subsequent worker must respect normal lease takeover. A process drain does not transition persisted module state. Use the existing module lifecycle operations for the `accepting → draining → recovery_only → retired` transition.
+Remove an instance from traffic before SIGTERM. SIGTERM and SIGINT mark the process draining, stop worker polling, and allow current HTTP requests and worker rounds to complete. HTTP, workers and pool closure share one 30-second deadline. At timeout the server initiates closure of all pools and exits with a drain error even if requests still hold connections. The relay publishes a claim batch in `available_at, message_id` order and persists each acknowledgement separately. Concurrent workers can skip locked rows. Durable claims owned by an interrupted process retain their expiry and fencing token. A lost acknowledgement permits another delivery with the same message ID. Deduplicate at the destination even when earlier messages in the batch are already confirmed. A subsequent worker must respect normal lease takeover. A process drain does not transition persisted module state. Use the existing module lifecycle operations for the `accepting → draining → recovery_only → retired` transition.
 
 The example systemd unit reads database and signing credentials from protected files. `DATABASE_URL` and `BILLIUM_SIGNING_SEED` remain supported. Rotate credentials and trusted keys by replacing the mounted files and restarting drained instances. Bring replacements through readiness before routing traffic, and retire the old credentials after all old connections and requests have drained. Coordinate wire key IDs and trusted verifiers with clients before changing a signing key.
 
@@ -50,7 +94,7 @@ The OTLP exporter reports outbox lag in seconds, parked outbox and inbox custody
 
 The eight pool and SQLSTATE metrics are cumulative gauges for the exported `PgStore` and its clones. They grow monotonically from process startup and reset on restart. Wait totals and the high-water mark cover successful checkouts in microseconds, ending before BEGIN. Checkout timeouts are counted separately. SQLSTATE counts cover instrumented calls on that store, including receipt, admission, posting, execution locks, outbox and inbox operations. They exclude the separate dynamic registry and host task pools. `55P03` also includes NOWAIT failures and `57014` includes explicit cancellations. Use PostgreSQL logs for cause and database-wide totals.
 
-Remote execution gauges count unresolved attempts after their request window, including legacy attempts without a persisted deadline. With accounting projection enabled, the reconciliation gauge compares each stored balance checkpoint with the sum of its local journal deltas by currency. Use the FinBridge watermark and the consumer's matching checkpoint for cross-system reconciliation.
+Remote execution gauges report unresolved attempts with an expired or missing deadline. Only recorded deadlines count toward the expiry metric. With accounting projection enabled, the reconciliation gauge compares the latest stored balance in each currency with the sum of all local checkpoint deltas in that currency. Use the FinBridge watermark and the consumer's matching checkpoint for cross-system reconciliation.
 
 For a restored database, isolate egress before attaching the instance, obtain a fresh attachment generation and verify external retirement evidence before activation. Preserve the financial session and evidence history, outbox, inbox, receipts, accounting checkpoints and export cursors in the same backup. Preserve legal holds, unknown attempts and their evidence, and business identity bindings. The HTTP server schedules no automatic financial data purge.
 

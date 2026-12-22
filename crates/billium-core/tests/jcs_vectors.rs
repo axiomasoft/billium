@@ -1,7 +1,6 @@
 //! RFC 8785 reference corpus through Billium's wire ingress.
-use billium_core::{JcsError, scan_json_strict};
+use billium_core::{JcsError, scan_json_strict, sha256_digest, sha256_hex};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 const SAFE: i64 = (1 << 53) - 1;
 const SEAMS: &str =
@@ -9,6 +8,24 @@ const SEAMS: &str =
 
 fn canonical(raw: &str) -> Result<Vec<u8>, JcsError> {
     scan_json_strict(raw.as_bytes())?.canonical_bytes()
+}
+
+#[test]
+fn raw_digests_preserve_binary_bytes_and_trailing_newlines() {
+    // Independent sha256sum values for empty and non-UTF-8 documents.
+    for (bytes, expected) in [
+        (
+            b"".as_slice(),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        ),
+        (
+            b"\xff\0\x80\n",
+            "2f2e272d087efb57e3a8964f71e382d401c15c42b7a3daf3655a0861ef1754f9",
+        ),
+    ] {
+        assert_eq!(sha256_hex(bytes), expected);
+        assert_eq!(sha256_digest(bytes), format!("sha256:{expected}"));
+    }
 }
 
 #[test]
@@ -154,11 +171,7 @@ fn pinned_seam_bytes_and_digests() {
             ] {
                 let bytes = canonical(&input.to_string()).unwrap();
                 assert_eq!(bytes, v[expected].as_str().unwrap().as_bytes(), "{id}");
-                assert_eq!(
-                    format!("sha256:{:x}", Sha256::digest(bytes)),
-                    v[digest],
-                    "{id}"
-                );
+                assert_eq!(sha256_digest(&bytes), v[digest], "{id}");
             }
             continue;
         } else {
@@ -169,7 +182,7 @@ fn pinned_seam_bytes_and_digests() {
             v["expectedCanonicalJcs"].as_str().unwrap().as_bytes(),
             "{id}"
         );
-        let sha = format!("{:x}", Sha256::digest(&bytes));
+        let sha = sha256_hex(&bytes);
         assert_eq!(sha, v["expectedSha256"], "{id}");
         if let Some(key) = v.get("expectedPrefixedIdempotencyKey") {
             assert_eq!(format!("agt_step_{sha}"), *key);

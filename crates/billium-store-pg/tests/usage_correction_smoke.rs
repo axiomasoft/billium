@@ -44,7 +44,7 @@ use billium_schedule::{
 use billium_store_pg::{PgPricing, PgSchedule, PgUsage, TenantScope, UsageContext};
 use billium_testkit::TestPg19;
 use billium_usage::{
-    AggregateWindow, AggregationPolicy, CompletenessStatus, FactDocument, FreezeAggregate,
+    AggregateWindow, AggregationPolicy, CompletenessStatus, FactV2, FreezeAggregate,
     FreezeAggregateInput, LatePolicy, RecordUsageSource, ReducerVersion, SourceCompleteness,
     SourceFinalityContract, SourceRecord, SubmitUsage, UsageRounding, digest,
 };
@@ -65,9 +65,7 @@ async fn late_usage_books_original_period_delta_once() -> Result<(), Box<dyn Err
     let fixture = support::Fixture::install(pg).await?;
     let (store, scope) = correction_fixture::install(pg, &fixture).await?;
     let ctx = ledger::context(&scope)?;
-    let FactDocument::V2(fact) = serde_json::from_slice(FACT)? else {
-        return Err("missing usage fact fixture".into());
-    };
+    let fact: FactV2 = serde_json::from_slice(FACT)?;
     let usage = PgUsage::new(store.clone(), Host);
     let usage_ctx = UsageContext {
         scope: scope.clone(),
@@ -158,7 +156,7 @@ async fn late_usage_books_original_period_delta_once() -> Result<(), Box<dyn Err
     let schedule =
         PgSchedule::new(store.clone()).with_event_destinations(vec!["billing".into()])?;
     let (price, occurrence) =
-        correction_period::book(&pricing, &schedule, &ctx, *fact, original_pin.clone()).await?;
+        correction_period::book(&pricing, &schedule, &ctx, fact, original_pin.clone()).await?;
     assert_eq!(occurrence.gross.minor, 10_000);
 
     usage

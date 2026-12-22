@@ -112,7 +112,7 @@ impl Mutation for DunningAction {
                     status: DunningStatus::Open,
                     step_no: 1,
                     eligible_at: debt.eligible_at,
-                    opened_at: Some(now),
+                    opened_at: now,
                     next_attempt_at,
                     collection: input.collection,
                     business_declines: 0,

@@ -32,44 +32,11 @@ pub(super) struct HostRoute {
 
 impl HostRoute {
     pub(super) async fn dispatch(&self, host: &LedgerHost, body: Value) -> Outcome {
-        if self.command
-            && let Some(code) = crate::application::legacy_hash_profile::write_error(&body)
-        {
-            return Ok(conflict(code));
-        }
         (self.dispatch)(host, body).await
     }
 }
 
-// The v1 field whitelist rejects a root specHash before dispatch. Preserve
-// its authentication and scope errors, translating only a signed conflict.
-async fn host_request(
-    state: axum::extract::State<Arc<LedgerHost>>,
-    path: axum::extract::Path<std::collections::BTreeMap<String, String>>,
-    Extension(route): Extension<HostRoute>,
-    req: axum::extract::Request,
-) -> Response {
-    if !route.command || super::signature(&req).is_err() {
-        return seller(state, path, None, None, None, req).await;
-    }
-    let (parts, body) = req.into_parts();
-    let Ok(bytes) = super::to_bytes(body, crate::application::BODY_LIMIT).await else {
-        return super::signed_response(&state.0, Err(ProblemCode::ValidationInvalid.into()));
-    };
-    let request = axum::extract::Request::from_parts(parts, axum::body::Body::from(bytes.clone()));
-    let response = seller(state.clone(), path, None, None, None, request).await;
-    if response.status() == axum::http::StatusCode::BAD_REQUEST
-        && let Ok(document) = billium_core::scan_json_strict(&bytes)
-        && let Ok(body) = document.decode::<Value>()
-        && body.get("specHash").is_some()
-        && let Some(code) = profile::write_error(&body)
-    {
-        return super::signed_response(&state.0, Ok(conflict(code)));
-    }
-    response
-}
-
-fn conflict(code: &str) -> (u16, Value) {
+pub(super) fn conflict(code: &str) -> (u16, Value) {
     (
         409,
         json!({"code":code,"title":code,"status":409,"retryable":false,"sameKey":false}),
@@ -88,7 +55,7 @@ fn mount(
 ) -> Router<Arc<LedgerHost>> {
     router.route(
         path,
-        post(host_request)
+        post(seller)
             .route_layer(axum::middleware::map_response(problem_media_type))
             .layer(Extension(HostRoute {
                 schema,

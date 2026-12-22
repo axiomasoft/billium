@@ -10,7 +10,7 @@ use std::{
 fn binary_exports_the_pinned_http_contract_without_a_database() -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
     for (argument, expected) in [
-        ("--openapi", billium_api::LEGACY_OPENAPI),
+        ("--openapi", billium_api::SELLER_OPENAPI),
         ("--host-openapi", billium_api::HOST_OPERATIONS_OPENAPI),
     ] {
         let export = || {
@@ -25,6 +25,28 @@ fn binary_exports_the_pinned_http_contract_without_a_database() -> Result<(), Bo
         assert_eq!(first.stdout, expected.as_bytes());
         let artifact: serde_json::Value = serde_json::from_slice(&first.stdout)?;
         assert_eq!(artifact["openapi"], "3.1.0");
+        if argument == "--openapi" {
+            let paths = artifact["paths"].as_object().ok_or("missing paths")?;
+            for (active, retired) in [
+                ("/billium/v1/capabilities/v2", "/billium/v1/capabilities"),
+                (
+                    "/billium/v1/sellers/{sellerRef}/usage/facts/v2",
+                    "/billium/v1/sellers/{sellerRef}/usage/facts",
+                ),
+            ] {
+                assert!(paths.contains_key(active));
+                assert!(!paths.contains_key(retired));
+            }
+        }
+        let schemes = &artifact["components"]["securitySchemes"];
+        assert_eq!(schemes["requestNonce"]["name"], "X-Billium-Nonce");
+        assert_eq!(schemes["requestExpiry"]["name"], "X-Billium-Expires-At");
+        assert_eq!(
+            artifact["security"],
+            serde_json::json!([{
+                "wireSignature":[],"requestNonce":[],"requestExpiry":[]
+            }])
+        );
     }
     assert!(start.elapsed() < Duration::from_secs(5));
     Ok(())

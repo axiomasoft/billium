@@ -1,0 +1,115 @@
+name: Quality reports
+on:
+  schedule:
+    - cron: "37 3 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+  PG19_IMAGE: postgres:19.0-trixie
+  PG19_DIGEST: sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+  PG17_IMAGE: postgres:17
+  PG17_DIGEST: sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+
+jobs:
+  coverage:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [domain, storage]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-rust
+        with:
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+        with:
+          tool: cargo-llvm-cov@0.9.4
+      - if: matrix.shard == 'storage'
+        run: bash .github/scripts/pull-postgres.sh --with-upgrade
+      - name: Measure the same packages as the test shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          shard_args=$(.github/scripts/rust-test-shard.sh "$SHARD")
+          read -r -a args <<< "$shard_args"
+          report="$RUNNER_TEMP/$SHARD.lcov"
+          cargo llvm-cov --locked --no-fail-fast "${args[@]}" --lcov --output-path "$report"
+          python3 -B .github/scripts/reports.py lcov "$report" "${args[@]}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lcov-${{ matrix.shard }}
+          path: ${{ runner.temp }}/${{ matrix.shard }}.lcov
+          retention-days: 30
+          overwrite: true
+          if-no-files-found: error
+
+  parity:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-rust
+      - run: cargo build --locked -p billium-testkit --bin billium-conformance
+      - id: pin
+        run: |
+          sha=$(jq -er '.commit | select(test("^[a-f0-9]{40}$"))' contracts/reference/billium/manifest.json)
+          echo "commit=$sha" >> "$GITHUB_OUTPUT"
+      # The PHP project moved to billium-old. Keep both checkouts under ignored
+      # tmp/ so the release runner can enforce a clean candidate checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: axiomasoft/billium-old
+          ref: ${{ steps.pin.outputs.commit }}
+          path: tmp/donor
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: axiomasoft/packman
+          ref: d4eaf2ad01d22a822368765d154ae51ff70981f2 # v0.1.2, sibling path in composer.lock
+          path: tmp/packman
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: "8.6"
+          extensions: bcmath, intl, gmp, mbstring, pcntl, zip, pdo_pgsql, pdo_sqlite
+          tools: composer:2.11.3
+          coverage: none
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15.2"
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: "3.14.1"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            tmp/donor/vendor
+            ~/.pub-cache
+          key: parity-${{ runner.os }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('conformance/donor-pubspec.lock', '.github/workflows/quality-reports.yml') }}
+      - name: Install pinned adapter dependencies
+        run: |
+          python3 -m pip install -r tmp/donor/docker/toolchain/requirements.txt
+          composer install --working-dir=tmp/donor --no-interaction --no-progress --prefer-dist --no-plugins --no-scripts
+          cp conformance/donor-pubspec.lock tmp/donor/conformance/adapters/dart/pubspec.lock
+          (cd tmp/donor/conformance/adapters/dart && dart pub get --enforce-lockfile)
+      - id: replay
+        name: Compare PHP, Dart and Rust and verify CT-01 through CT-20
+        run: bash .github/scripts/donor-parity.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.replay.outcome != 'skipped' }}
+        with:
+          name: donor-parity
+          path: ${{ runner.temp }}/parity/
+          retention-days: 30
+          overwrite: true
+          if-no-files-found: error

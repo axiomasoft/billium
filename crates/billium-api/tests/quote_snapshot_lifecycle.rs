@@ -9,7 +9,7 @@ use billium_ports::{CommandBus, SemanticQuery};
 use billium_rating::{DraftQuoteInput, QuoteCommand, QuoteOp, QuoteSnapshot, ReadQuote};
 use billium_store_pg::{FinancialContext, ObservationContext, PgPricing, TenantScope};
 use billium_testkit::TestPg19;
-use billium_wire::{Ed25519Signer, Ed25519Verifier, WIRE_SIGNATURE_HEADER, sign_json, verify_json};
+use billium_wire::{Ed25519Signer, Ed25519Verifier, WIRE_SIGNATURE_HEADER, verify_json};
 use ed25519_dalek::SigningKey;
 use serde_json::{Value, json};
 use std::{collections::HashMap, error::Error};
@@ -17,6 +17,8 @@ use tower::ServiceExt;
 
 #[path = "../../billium-store-pg/tests/support/isolation.rs"]
 mod isolation;
+#[path = "support/signed_request.rs"]
+mod signed_request;
 #[path = "../../billium-store-pg/tests/support/mod.rs"]
 mod support;
 
@@ -49,12 +51,18 @@ impl Api {
             o.insert("commandKey".into(), json!(key));
         }
         let raw = scan_json_strict(body.to_string().as_bytes())?.canonical_bytes()?;
-        let sig = sign_json(&self.1, &raw)?;
-        let req = Request::post(path)
+        let headers = signed_request::headers(
+            &self.1,
+            (support::TENANT, "inst-q", "seller-q", "test"),
+            "POST",
+            path,
+            &raw,
+            Some(key),
+        )?;
+        let mut req = Request::post(path)
             .header(header::CONTENT_TYPE, "application/json")
-            .header(WIRE_SIGNATURE_HEADER, sig)
-            .header("Idempotency-Key", key)
             .body(Body::from(raw))?;
+        req.headers_mut().extend(headers);
         let resp = self.0.clone().oneshot(req).await?;
         assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store");
         let st = resp.status().as_u16();
@@ -120,11 +128,12 @@ async fn draft_accept_book_lifecycle_enforces_digest_i128_and_rls() -> Res<()> {
         ..Default::default()
     };
     let api = Api(
-        router_with_host_operations(
+        router_with_host_spi(
             host,
             HttpProfile::LedgerOnly,
-            LegacyBindings::default(),
+            SellerBindings::default(),
             ops,
+            HostSpi::default(),
         )?,
         sign,
         ver,

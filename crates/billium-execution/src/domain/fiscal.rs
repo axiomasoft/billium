@@ -185,7 +185,7 @@ pub struct FiscalActualEffect {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FiscalIntent {
-    /// Stable external correction basis, absent for legacy numbered corrections.
+    /// Stable external correction basis, absent for explicitly numbered corrections.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub correction_basis_ref: Option<String>,
     /// Independently evaluated correction policy, without changing the frozen route.

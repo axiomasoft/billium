@@ -18,16 +18,14 @@ async fn amounts_at(
     currency: CurrencyCode,
     through: i64,
 ) -> Result<BalanceAmounts, ProblemCode> {
-    let (mut after, ar, cash, exposure): (i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT cursor_seq,open_ar,unapplied_cash,open_exposure FROM billium_balance_checkpoint
-         WHERE currency=$1 AND cursor_seq <= $2 ORDER BY cursor_seq DESC LIMIT 1",
-    )
-    .bind(currency.as_str())
-    .bind(through)
-    .fetch_optional(tx.conn())
-    .await
-    .map_err(unavailable)?
-    .unwrap_or_default();
+    let (mut after, ar, cash, exposure): (i64, i64, i64, i64) =
+        sqlx::query_as(include_str!("checkpoint.sql"))
+            .bind(currency.as_str())
+            .bind(through)
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(unavailable)?
+            .unwrap_or_default();
     let mut amounts = BalanceAmounts::new(ar, cash, exposure);
     // Older producer versions wrote only facts. Fold any uncheckpointed tail in
     // bounded pages, also during rolling upgrades with both versions writing.

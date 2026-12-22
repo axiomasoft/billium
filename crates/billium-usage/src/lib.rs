@@ -6,7 +6,7 @@ mod application;
 mod domain;
 mod ports;
 
-pub use adapters::{FactDocument, FactIdentity, FactSchema, digest, fact_receipt};
-pub use application::{MetricReducerRegistry, aggregate_content, normalize};
+pub use adapters::{FactIdentity, digest, fact_receipt};
+pub use application::{MetricReducerRegistry, aggregate_content, validate_fact};
 pub use domain::*;
 pub use ports::*;

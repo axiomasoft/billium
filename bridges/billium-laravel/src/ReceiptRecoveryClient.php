@@ -11,7 +11,7 @@ final readonly class ReceiptRecoveryClient
     public function __construct(private SignedTransport $transport) {}
 
     /** @return array<string, mixed>|null */
-    public function findCommandReceipt(string $sellerRef, string $commandKey, ?int $authorityEpoch = null): ?array
+    public function findCommandReceipt(string $sellerRef, string $commandKey, int $authorityEpoch): ?array
     {
         $response = $this->transport->request('receipts/find-command', $sellerRef, $authorityEpoch, [
             'query' => __FUNCTION__, 'commandKey' => $commandKey,
@@ -21,7 +21,7 @@ final readonly class ReceiptRecoveryClient
     }
 
     /** @return list<array<string, mixed>> */
-    public function listByCausation(string $sellerRef, string $causationRef, ?int $authorityEpoch = null): array
+    public function listByCausation(string $sellerRef, string $causationRef, int $authorityEpoch): array
     {
         $response = $this->transport->request('receipts/find-command', $sellerRef, $authorityEpoch, [
             'query' => __FUNCTION__, 'causationRef' => $causationRef,
@@ -31,7 +31,7 @@ final readonly class ReceiptRecoveryClient
     }
 
     /** @return array<string, mixed>|null */
-    public function verifyLegacyReceipt(string $sellerRef, string $opaqueDigest, ?int $authorityEpoch = null): ?array
+    public function verifyLegacyReceipt(string $sellerRef, string $opaqueDigest, int $authorityEpoch): ?array
     {
         $response = $this->transport->request('receipts/find-command', $sellerRef, $authorityEpoch, [
             'query' => __FUNCTION__, 'opaqueDigest' => $opaqueDigest,

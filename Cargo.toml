@@ -48,8 +48,8 @@ sea-query = { version = "1.0.2", default-features = false, features = ["backend-
 sea-query-sqlx = { version = "0.9.1", default-features = false, features = ["sqlx-postgres"] }
 serde_json_canonicalizer = "=0.4.1"
 jsonschema = { version = "0.29", default-features = false }
-ed25519-dalek = { version = "2.1", default-features = false, features = ["std"] }
-sha2 = "0.10"
+ed25519-dalek = { version = "3", default-features = false }
+sha2 = "0.11"
 hex = "0.4"
 base64 = "0.22"
 thiserror = "2.0"

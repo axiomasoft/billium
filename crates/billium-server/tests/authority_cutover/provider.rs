@@ -45,7 +45,7 @@ impl Provider {
         let body = json!({"providerEventId":event,"stableEffectId":format!("cash-{operation}"),
             "operationRef":operation,"merchantAccountRef":"account-v1",
             "money":money(if refund {"3000"} else {"12000"}),"observedAt":"2026-12-09T00:00:00Z",
-            "material":{"action":if refund {"refund"} else {"execute"},
+            "material":{"state":"succeeded","action":if refund {"refund"} else {"execute"},
                 "providerRevision":if refund {"2"} else {"1"},"authorizedTotal":money("12000"),
                 "capturedTotal":money("12000"),"refundedTotal":money(if refund {"3000"} else {"0"}),
                 "voidedTotal":money("0")}});

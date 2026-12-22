@@ -2,7 +2,7 @@
 //! a currency-tagged total and the original ordered list of weights.
 //!
 //! Pass the original transport body to [`scan_json_strict`] before digest
-//! verification or typed decoding. [`MoneyWire::parse_legacy`] checks the
+//! verification or typed decoding. [`MoneyWire::parse_fixed_scale`] checks the
 //! producer's fixed-scale form. [`MoneyWire::parse_finbridge`] accepts exact
 //! major-unit values for the consumer's economic projection.
 #![forbid(unsafe_code)]
@@ -17,5 +17,6 @@ pub use adapters::{
 pub use domain::{
     AllocationError, BusinessDate, CurrencyCode, DateRange, Money, MoneyAllocation, MoneyError,
     MonotonicUlidGenerator, PrefixedUlid, ProblemCode, ProblemPolicy, RationalRate, ReceiptPolicy,
-    RoundingMode, UlidError, UtcTimestamp, apply_rational_rate, div_rounded,
+    RoundingMode, UlidError, UtcTimestamp, apply_rational_rate, div_rounded, sha256_digest,
+    sha256_hex,
 };

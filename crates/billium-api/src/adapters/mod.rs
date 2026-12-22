@@ -1,9 +1,11 @@
+mod request_auth;
+use request_auth::{Input, authenticate};
 mod history;
 pub use history::history_router;
 mod accounting;
-pub use accounting::{AccountingSubscriber, seller_accounting_router};
+pub use accounting::{AccountingSubscriber, accounting_router};
 mod integrations;
-pub use integrations::{HttpProfile, accounting_router};
+pub use integrations::HttpProfile;
 mod documents;
 mod fiscal;
 mod host;
@@ -11,8 +13,7 @@ pub use host::{HostOperations, HostSpi, module_lifecycle_routes};
 mod reallocations;
 mod surface;
 pub use surface::{
-    LEGACY_OPENAPI, LegacyBindings, LegacyRequest, LegacyResponse, router,
-    router_with_host_operations, router_with_host_spi, router_with_legacy,
+    SELLER_OPENAPI, SellerBindings, SellerRequest, SellerResponse, router_with_host_spi,
     router_with_remote_operations,
 };
 
@@ -66,7 +67,12 @@ fn ledger_routes(profile: HttpProfile) -> Router<Arc<LedgerHost>> {
 type Outcome = Result<(u16, Value), ProblemDetails>;
 
 fn signed_response(host: &LedgerHost, outcome: Outcome) -> Response {
-    sign_outcome(&host.signer, outcome)
+    let mut response = sign_outcome(&host.signer, outcome);
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    response
 }
 
 fn sign_outcome(signer: &billium_wire::Ed25519Signer, outcome: Outcome) -> Response {
@@ -103,18 +109,6 @@ fn sign_outcome(signer: &billium_wire::Ed25519Signer, outcome: Outcome) -> Respo
         .into_response()
 }
 
-fn signature(req: &Request) -> Result<&str, ProblemCode> {
-    let mut values = req.headers().get_all(WIRE_SIGNATURE_HEADER).iter();
-    let value = values
-        .next()
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ProblemCode::AuthUnauthenticated)?;
-    if values.next().is_some() {
-        return Err(ProblemCode::AuthUnauthenticated);
-    }
-    Ok(value)
-}
-
 async fn metadata(
     State(host): State<Arc<LedgerHost>>,
     published: Option<Extension<Arc<Published>>>,
@@ -122,13 +116,16 @@ async fn metadata(
 ) -> Response {
     let path = req.uri().path().to_owned();
     let message = json!({"method":"GET","path":path}).to_string();
-    let verified = signature(&req).and_then(|header| {
-        verify_json(&host.verifier, header, message.as_bytes())
-            .map(|_| ())
-            .map_err(|_| ProblemCode::AuthUnauthenticated)
-    });
-    if let Err(code) = verified {
-        return signed_response(&host, Err(code.into()));
+    if let Err(problem) = authenticate(
+        req,
+        &host.verifier,
+        &host.context.financial.scope,
+        &host.store,
+        Input::Get(message),
+    )
+    .await
+    {
+        return signed_response(&host, Err(problem));
     }
     match path.as_str() {
         "/billium/live" => (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")]).into_response(),
@@ -143,10 +140,9 @@ async fn metadata(
         _ => signed_response(
             &host,
             async {
-                let v2 = path.ends_with("/v2");
-                let mut body = host.capabilities(v2).await?;
+                let mut body = host.capabilities().await?;
                 if let Some(Extension(published)) = published {
-                    published.add_capabilities(&mut body, v2);
+                    published.add_capabilities(&mut body);
                 }
                 Ok((200, crate::application::digest(body)?))
             }
@@ -173,13 +169,6 @@ async fn seller(
 ) -> Response {
     let documents = documents.as_ref().map(|extension| extension.0.as_ref());
     let fiscal = fiscal.as_ref().map(|extension| extension.0.as_ref());
-    let private = documents.is_some()
-        || fiscal.is_some()
-        || req
-            .extensions()
-            .get::<Arc<documents::RenderReader>>()
-            .is_some()
-        || req.extensions().get::<host::HostRoute>().is_some();
     let outcome = handle(
         &host,
         &selectors,
@@ -187,14 +176,7 @@ async fn seller(
         req,
     )
     .await;
-    let mut response = signed_response(&host, outcome);
-    if private {
-        response.headers_mut().insert(
-            header::CACHE_CONTROL,
-            header::HeaderValue::from_static("no-store"),
-        );
-    }
-    response
+    signed_response(&host, outcome)
 }
 
 async fn handle(
@@ -212,11 +194,8 @@ async fn handle(
         .extensions()
         .get::<Arc<documents::RenderReader>>()
         .cloned();
-    let sig = signature(&req)?.to_owned();
     let (_, installation, authorized, env) = host.context.financial.scope.parts();
-    let mut keys = req.headers().get_all("idempotency-key").iter();
-    let first_key = keys.next().cloned();
-    let duplicate_key = keys.next().is_some();
+    let first_key = req.headers().get("idempotency-key").cloned();
     let json_type = req
         .headers()
         .get(header::CONTENT_TYPE)
@@ -235,13 +214,14 @@ async fn handle(
             Some("queries") => "billium.query.v1",
             _ => "receipt.find.v1",
         });
-    let bytes = to_bytes(req.into_body(), BODY_LIMIT)
-        .await
-        .map_err(|_| ProblemCode::ValidationInvalid)?;
-    let (_, doc) = verify_json(&host.verifier, &sig, &bytes).map_err(|err| match err {
-        billium_wire::WireError::Json(_) => ProblemCode::ValidationInvalid,
-        _ => ProblemCode::AuthUnauthenticated,
-    })?;
+    let doc = authenticate(
+        req,
+        &host.verifier,
+        &host.context.financial.scope,
+        &host.store,
+        Input::Post(BODY_LIMIT),
+    )
+    .await?;
     let canonical = doc
         .canonical_bytes()
         .map_err(|_| ProblemCode::ValidationInvalid)?;
@@ -249,7 +229,7 @@ async fn handle(
         .envelope_digest("digest")
         .map_err(|_| ProblemCode::ValidationInvalid)?;
     let body: Value = doc.decode().map_err(|_| ProblemCode::ValidationInvalid)?;
-    let usage = matches!(expected, "usage.fact.v1" | "usage.fact.v2");
+    let usage = expected == "usage.fact.v2";
     let feed = expected == "billium.feed.open.v1";
     let quote_route = host_route
         .as_ref()
@@ -287,21 +267,24 @@ async fn handle(
         return Err(ProblemCode::ValidationInvalid.into());
     }
     let command_key = command_key(expected, &body);
-    if duplicate_key
-        || first_key.is_some_and(|key| {
-            !(endpoint.is_some_and(|endpoint| endpoint.route.idempotency_header)
-                || host_route.as_ref().is_some_and(|route| route.command))
-                || key
-                    .to_str()
-                    .ok()
-                    .zip(command_key.as_deref())
-                    .is_none_or(|(header, body)| header != body)
-        })
-    {
+    if first_key.is_some_and(|key| {
+        !(endpoint.is_some_and(|endpoint| endpoint.route.idempotency_header)
+            || host_route.as_ref().is_some_and(|route| route.command))
+            || key
+                .to_str()
+                .ok()
+                .zip(command_key.as_deref())
+                .is_none_or(|(header, body)| header != body)
+    }) {
         return Err(ProblemCode::ValidationInvalid.into());
     }
     if let Some(endpoint) = endpoint {
         return endpoint.dispatch(&host.context, body, command_key).await;
+    }
+    if host_route.as_ref().is_some_and(|route| route.command)
+        && let Some(code) = crate::application::legacy_hash_profile::write_error(&body)
+    {
+        return Ok(host::conflict(code));
     }
     if let Some(fields) = body.as_object() {
         let specific: Option<&[&str]> =
@@ -404,10 +387,14 @@ mod host_tasks;
 mod receipt_lookup;
 use billium_store_pg::{Admission, CommandIdentity, multiseller::ScopedTx};
 
+fn bounded_reference(value: &str) -> bool {
+    (1..=128).contains(&value.chars().count()) && !value.contains('\0')
+}
+
 fn required_text<'a>(input: &'a Value, name: &str) -> DynamicResult<&'a str> {
     input[name]
         .as_str()
-        .filter(|v| (1..=128).contains(&v.chars().count()) && !v.contains('\0'))
+        .filter(|v| bounded_reference(v))
         .ok_or((400, "invalid_reference").into())
 }
 

@@ -4,7 +4,7 @@
 use billium_core::scan_json_strict;
 use billium_store_pg::TenantScope;
 use billium_testkit::TestPg19;
-use billium_wire::{Ed25519Signer, Ed25519Verifier, WIRE_SIGNATURE_HEADER, sign_json, verify_json};
+use billium_wire::{Ed25519Signer, Ed25519Verifier, WIRE_SIGNATURE_HEADER, verify_json};
 use ed25519_dalek::SigningKey;
 use serde_json::{Value, json};
 use std::{
@@ -19,6 +19,11 @@ mod active_session;
 mod support;
 
 mod http_server;
+#[path = "http_server/ledger.rs"]
+mod ledger;
+#[path = "../../billium-api/tests/support/signed_request.rs"]
+mod signed_request;
+const SCOPE: (&str, &str, &str, &str) = (support::TENANT, "inst-test", "seller-a", "test");
 
 #[tokio::test]
 async fn signed_observation_status_and_recovery() -> Result<(), Box<dyn Error>> {
@@ -37,15 +42,11 @@ async fn signed_observation_status_and_recovery() -> Result<(), Box<dyn Error>> 
     let start = Instant::now();
     let client_key = SigningKey::from_bytes(&[11; 32]);
     let server_key = SigningKey::from_bytes(&[23; 32]);
-    let config = json!({"listen":"127.0.0.1:0","schema":"billing_test","tenant":support::TENANT,
-        "installation":"inst-test","seller":"seller-a","environment":"test","client_kid":"client",
-        "client_key":hex::encode(client_key.verifying_key().as_bytes()),"server_kid":"server",
-        "source":"embedded-commerz","lineage":"L1","partition":"part-1","owner_session_ref":"owner-1",
-        "deployment_generation":1,"attachment_generation":1,"authority_epoch":1,"epoch":1,
-        "certificate":"certificate:1","expires_at":"2099-12-01T00:00:00Z",
-        "host_operations":{"commercial":true}});
+    let laravel = std::env::var("BILLIUM_LEDGER_SMOKE_CLIENT").as_deref() == Ok("laravel");
+    let mut config = ledger::config(&scope, &client_key);
+    config["host_operations"] = json!({"commercial":true});
     let (_server, origin) = http_server::start(pg, &config, &server_key)?;
-    if std::env::var("BILLIUM_LEDGER_SMOKE_CLIENT").as_deref() == Ok("laravel") {
+    if laravel {
         let smoke = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../bridges/billium-laravel/tests/smoke.php"
@@ -55,19 +56,12 @@ async fn signed_observation_status_and_recovery() -> Result<(), Box<dyn Error>> 
             "/../billium-store-pg/tests/fixtures/apply-gap-parked-then-drained.jsonl"
         );
         let mut php = Command::new("php");
-        php.arg(smoke)
-            .arg(observation)
-            .env("BILLIUM_ORIGIN", &origin)
-            .env("BILLIUM_CLIENT_KID", "client")
-            .env("BILLIUM_CLIENT_SEED", hex::encode(client_key.to_bytes()))
-            .env("BILLIUM_SERVER_KID", "server")
-            .env(
-                "BILLIUM_SERVER_PUBLIC_KEY",
-                hex::encode(server_key.verifying_key().as_bytes()),
-            )
-            .env("BILLIUM_INSTALLATION_REF", "inst-test")
-            .env("BILLIUM_ENVIRONMENT", "test")
-            .env("BILLIUM_SELLER_REF", "seller-a");
+        php.arg(smoke).arg(observation).envs(ledger::client_env(
+            &scope,
+            &origin,
+            &client_key,
+            &server_key,
+        ));
         let lost = php.env("BILLIUM_DROP_RESPONSE", "1").output()?;
         assert!(
             lost.status.success(),
@@ -114,7 +108,14 @@ async fn signed_observation_status_and_recovery() -> Result<(), Box<dyn Error>> 
                 http.get(url)
             };
             let response = request
-                .header(WIRE_SIGNATURE_HEADER, sign_json(signer, input.as_bytes())?)
+                .headers(signed_request::headers(
+                    signer,
+                    SCOPE,
+                    if body.is_some() { "POST" } else { "GET" },
+                    &path,
+                    input.as_bytes(),
+                    None,
+                )?)
                 .send()
                 .await?;
             let status = response.status();
@@ -134,7 +135,8 @@ async fn signed_observation_status_and_recovery() -> Result<(), Box<dyn Error>> 
             Ok::<_, Box<dyn Error>>((status.as_u16(), v))
         }
     };
-    let (status, caps) = call("/billium/v1/capabilities".into(), None).await?;
+    let (status, caps) = call("/billium/v1/capabilities/v2".into(), None).await?;
+    assert_eq!(caps["schema"], "billium.capabilities.v2");
     assert_eq!((status, &caps["features"]["receipt"]), (200, &json!(true)));
     let observation: Value = serde_json::from_str(
         include_str!("../../billium-store-pg/tests/fixtures/apply-gap-parked-then-drained.jsonl")

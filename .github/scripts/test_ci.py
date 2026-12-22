@@ -86,6 +86,8 @@ class Routing(unittest.TestCase):
         self.assertEqual(probes.cases("rust"), ["schema", "smoke-spread", "smoke-tenants"])
         deep = probes.cases("deep")
         self.assertEqual(len(set(deep)), len(deep))
+        self.assertIn("hot-queries", deep)
+        self.assertCountEqual(probes.targets("hot-queries"), ["query_plans", "hot_queries"])
         for mode in ("hot", "spread", "tenants"):
             for width in (1, 10, 20):
                 self.assertIn(f"load-{mode}-{width}", deep)
@@ -132,7 +134,23 @@ class Evidence(unittest.TestCase):
                     for k in ("committed", "replays", "conflicts")
                 },
             }
+        if case == "hot-queries":
+            data["metrics"] = {
+                "scenario": "balance_drift", "rows": 1_000_000, "samples": 20,
+                "p50_us": 10, "p95_us": 20, "p99_us": 25,
+            }
         return data
+
+    def test_balance_report_requires_full_cardinality_and_ordered_samples(self):
+        for key, wrong in (
+            ("rows", 8192), ("samples", 1), ("scenario", "spread"),
+            ("p50_us", True), ("p95_us", 26), ("p99_us", 0),
+        ):
+            with self.subTest(key=key):
+                data = self.report("hot-queries")
+                data["metrics"][key] = wrong
+                with self.assertRaises(ValueError):
+                    probes.check_report("hot-queries", data)
 
     def test_all_reports_are_required(self):
         with tempfile.TemporaryDirectory() as work, redirect_stdout(io.StringIO()):

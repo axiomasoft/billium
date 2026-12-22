@@ -19,8 +19,8 @@ pub(super) fn exception(
     root: &Reservation,
     requested: i64,
     outcome: Option<&str>,
-) -> Result<Option<Exception>, ProblemCode> {
-    let material = charge.material()?;
+) -> Option<Exception> {
+    let material = &charge.material;
     let authorized = material.authorized_total.minor.min(root.intent.money.minor);
     let available = authorized
         .saturating_sub(material.voided_total.minor)
@@ -50,7 +50,7 @@ pub(super) fn exception(
     } else {
         None
     };
-    Ok(exception.map(|(reason, amount)| Exception { reason, amount }))
+    exception.map(|(reason, amount)| Exception { reason, amount })
 }
 
 pub(super) fn annotate(
@@ -86,7 +86,7 @@ pub(super) async fn finish(
     prior: Option<&str>,
     hold: bool,
 ) -> Result<(), ProblemCode> {
-    let material = charge.material()?;
+    let material = &charge.material;
     if hold {
         sqlx::query("UPDATE billium_execution_capacity SET financial_hold=true WHERE namespace=$1")
             .bind(namespace)

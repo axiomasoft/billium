@@ -36,11 +36,14 @@ final class HostSpiTest extends TestCase
         };
         $container->instance('payments-v1', $selected);
         $scope = ['tenantRef' => 'tenant', 'installationRef' => 'inst', 'sellerRef' => 'seller', 'environment' => 'test'];
-        $config = new Repository(['billium' => ['spi' => [
-            'tenant_ref' => 'tenant', 'installation_ref' => 'inst', 'seller_ref' => 'seller', 'environment' => 'test',
-            'namespace' => 'checkout', 'kid' => 'host', 'seed' => $hostSeed, 'rust_kid' => 'rust', 'rust_public_key' => $rustKey,
-            'bindings' => ['v1' => ['payment.find' => 'payments-v1']],
-        ]]]);
+        $config = new Repository(['billium' => [
+            'tenant_id' => 'tenant', 'installation_ref' => 'inst', 'seller_ref' => 'seller', 'environment' => 'test',
+            'server_kid' => 'rust', 'server_public_key' => $rustKey,
+            'spi' => [
+                'namespace' => 'checkout', 'kid' => 'host', 'seed' => $hostSeed,
+                'bindings' => ['v1' => ['payment.find' => 'payments-v1']],
+            ],
+        ]]);
         $endpoint = new Endpoint($config, $container);
         $body = (new JCS)->canonicalizeValue([
             'schema' => 'billium.host.spi.request.v1', 'nonce' => str_repeat('a', 32),
@@ -90,16 +93,16 @@ final class HostSpiTest extends TestCase
         $config->set('billium.spi.bindings', ['v1' => ['payment.find' => 'payments-v1']]);
 
         $nextSeed = str_repeat('24', SODIUM_CRYPTO_SIGN_SEEDBYTES);
-        $config->set('billium.spi.rust_kid', 'successor');
-        $config->set('billium.spi.rust_public_key', self::publicKey($nextSeed));
+        $config->set('billium.server_kid', 'successor');
+        $config->set('billium.server_public_key', self::publicKey($nextSeed));
         self::assertSame(403, $endpoint($request)->getStatusCode());
 
         $next = new SignatureKeys('successor', $nextSeed, 'host', $hostKey, 'response');
         $request->headers->set(SignatureKeys::HEADER, $next->sign($body));
         self::assertSame(200, $endpoint($request)->getStatusCode());
-        $config->set('billium.spi.tenant_ref', 'other');
+        $config->set('billium.tenant_id', 'other');
         self::assertSame(403, $endpoint($request)->getStatusCode());
-        $config->set('billium.spi.tenant_ref', 'tenant');
+        $config->set('billium.tenant_id', 'tenant');
         $config->set('billium.spi.bindings', []);
         self::assertSame(404, $endpoint($request)->getStatusCode());
         self::assertCount(4, $selected->calls);

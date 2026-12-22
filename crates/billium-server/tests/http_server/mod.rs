@@ -1,19 +1,10 @@
 use billium_testkit::TestPg19;
 use ed25519_dalek::SigningKey;
 use serde_json::Value;
-use std::{
-    error::Error,
-    io::{BufRead, BufReader},
-    process::{Child, Command, Stdio},
-};
+use std::error::Error;
 
-pub(super) struct Server(pub(super) Child);
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
+mod process;
+pub(super) use process::Server;
 
 pub(super) fn start(
     pg: &TestPg19,
@@ -28,30 +19,20 @@ pub(super) fn start_at(
     config: &Value,
     server_key: &SigningKey,
 ) -> Result<(Server, String), Box<dyn Error>> {
-    let file = tempfile::NamedTempFile::new()?;
-    std::fs::write(file.path(), config.to_string())?;
-    let mut url = reqwest::Url::parse(database)?;
-    url.set_username("billium_app")
-        .map_err(|_| "invalid PG URL")?;
-    url.set_password(Some("fixture"))
-        .map_err(|_| "invalid PG URL")?;
-    let mut command = Command::new(env!("CARGO_BIN_EXE_billium-server"));
-    command
-        .env("DATABASE_URL", url.as_str())
-        .env("BILLIUM_HOST_CONFIG", file.path())
-        .env("BILLIUM_SIGNING_SEED", hex::encode(server_key.to_bytes()))
-        .stdout(Stdio::piped());
-    if config["seller_routing"]["mode"] == "dynamic_installation" {
-        url.set_username("billium_relay")
-            .map_err(|_| "invalid relay URL")?;
-        command
-            .env("BILLIUM_RELAY_DATABASE_URL", url.as_str())
-            .stderr(Stdio::piped());
-    }
-    let mut server = Server(command.spawn()?);
-    let mut addr = String::new();
-    BufReader::new(server.0.stdout.take().ok_or("missing listener address")?)
-        .read_line(&mut addr)?;
-    let origin = format!("http://{}", addr.trim());
-    Ok((server, origin))
+    start_process(database, config, server_key, None)
+}
+
+pub(super) fn start_process(
+    database: &str,
+    config: &Value,
+    server_key: &SigningKey,
+    image: Option<&str>,
+) -> Result<(Server, String), Box<dyn Error>> {
+    process::launch(
+        std::path::Path::new(env!("CARGO_BIN_EXE_billium-server")),
+        database,
+        config,
+        server_key,
+        image,
+    )
 }

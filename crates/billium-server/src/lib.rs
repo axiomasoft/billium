@@ -14,10 +14,11 @@ use adapters::lifecycle::{self, Readiness};
 use application::Composition;
 #[path = "adapters/host_spi/mod.rs"]
 mod host_spi;
+use adapters::pool::{default_connections, pool_options};
 use billium_api::{
-    AccountingSubscriber, HOST_OPERATIONS_OPENAPI, HostOperations, HttpProfile, LEGACY_OPENAPI,
-    LedgerHost, accounting_router, ledger_bindings, router_with_host_spi,
-    router_with_remote_operations, seller_accounting_router,
+    AccountingSubscriber, HOST_OPERATIONS_OPENAPI, HostOperations, HttpProfile, LedgerHost,
+    SELLER_OPENAPI, accounting_router, ledger_bindings, router_with_host_spi,
+    router_with_remote_operations,
 };
 use billium_core::UtcTimestamp;
 use billium_platform::ObservationGrant;
@@ -31,10 +32,9 @@ use billium_store_pg::{
 use billium_wire::{Ed25519Signer, Ed25519Verifier};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use serde::Deserialize;
-use sqlx::Connection;
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::sync::{Arc, atomic::AtomicBool};
-use std::time::Duration;
 use std::{collections::HashMap, env, error::Error, fs, net::SocketAddr};
 use tokio::{sync::watch, task::JoinSet};
 
@@ -42,6 +42,8 @@ use tokio::{sync::watch, task::JoinSet};
 #[serde(deny_unknown_fields)]
 struct HostConfig {
     listen: SocketAddr,
+    #[serde(default = "default_connections")]
+    max_connections: NonZeroU32,
     #[serde(default)]
     profile: HttpProfile,
     history_import: Option<history::HistoryConfig>,
@@ -90,7 +92,7 @@ fn credential(name: &str, file_var: &str) -> Result<String, Box<dyn Error>> {
             .trim_end_matches(['\r', '\n'])
             .to_owned());
     }
-    Ok(env::var(name)?)
+    env::var(name).map_err(|_| format!("missing or invalid {name} (or {file_var})").into())
 }
 
 fn key(hex: &str) -> Result<[u8; 32], hex::FromHexError> {
@@ -120,7 +122,7 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
             return cutover_cli::run(packet.as_ref()).await;
         }
         Some("--openapi") => {
-            print!("{LEGACY_OPENAPI}");
+            print!("{SELLER_OPENAPI}");
             return Ok(());
         }
         Some("--host-openapi") => {
@@ -129,40 +131,14 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
         }
         _ => {}
     }
-    let raw = fs::read(env::var("BILLIUM_HOST_CONFIG")?)?;
-    let mut fields: serde_json::Value = serde_json::from_slice(&raw)?;
+    let raw = fs::read(env::var_os("BILLIUM_HOST_CONFIG").ok_or("missing BILLIUM_HOST_CONFIG")?)?;
+    let fields: serde_json::Value = serde_json::from_slice(&raw)?;
     if fields.get("seller_routing").is_some() {
-        let routing = serde_json::from_value(fields["seller_routing"].take())?;
-        fields
-            .as_object_mut()
-            .ok_or("expected host configuration")?
-            .remove("seller_routing");
-        match routing {
-            SellerRoutingConfig::DynamicInstallation {
-                trusted_host_keys,
-                admin_keys,
-                max_rps_per_seller,
-            } => {
-                return run_dynamic(
-                    serde_json::from_value(fields)?,
-                    trusted_host_keys,
-                    admin_keys,
-                    max_rps_per_seller,
-                    argument.as_deref() == Some(std::ffi::OsStr::new("--check-config")),
-                )
-                .await;
-            }
-            SellerRoutingConfig::SingleSeller {
-                seller,
-                authority_epoch,
-            } => {
-                if fields.get("seller").is_some() || fields.get("authority_epoch").is_some() {
-                    return Err("duplicate single seller configuration".into());
-                }
-                fields["seller"] = seller.into();
-                fields["authority_epoch"] = authority_epoch.into();
-            }
-        }
+        return run_dynamic(
+            serde_json::from_value(fields)?,
+            argument.as_deref() == Some(std::ffi::OsStr::new("--check-config")),
+        )
+        .await;
     }
     let config: HostConfig = serde_json::from_value(fields)?;
     let composition = Composition::from_config(&config)?;
@@ -173,7 +149,8 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
         &config.installation,
         &config.seller,
         &config.environment,
-    )?;
+    )
+    .map_err(|_| "invalid single-seller scope: expected tenant ten_<ULID>, installation, seller and environment (test or live)")?;
     let session = AdoptedSession {
         scope: scope.clone(),
         owner_session_ref: config.owner_session_ref,
@@ -202,7 +179,7 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
         "BILLIUM_SIGNING_SEED",
         "BILLIUM_SIGNING_SEED_FILE",
     )?)?;
-    let pool = pool_options()
+    let pool = pool_options(config.max_connections)
         .connect_lazy(&credential("DATABASE_URL", "BILLIUM_DATABASE_URL_FILE")?)
         .map_err(|_| "invalid PostgreSQL runtime connection settings")?;
     let mut store = PgStore::new(pool.clone(), schema);
@@ -230,11 +207,7 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
         if composition.accounting_wakeup {
             wakeup_subscriber = Some(subscriber.clone());
         }
-        export = if settings.seller_routes_only {
-            seller_accounting_router(subscriber)
-        } else {
-            accounting_router(subscriber)
-        };
+        export = accounting_router(subscriber);
     }
     if let Some(settings) = config.history_import {
         export = export.merge(settings.router(
@@ -304,10 +277,6 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
 #[derive(Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 enum SellerRoutingConfig {
-    SingleSeller {
-        seller: String,
-        authority_epoch: i64,
-    },
     DynamicInstallation {
         trusted_host_keys: HashMap<String, String>,
         admin_keys: HashMap<String, String>,
@@ -318,7 +287,10 @@ enum SellerRoutingConfig {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DynamicConfig {
+    seller_routing: SellerRoutingConfig,
     listen: SocketAddr,
+    #[serde(default = "default_connections")]
+    max_connections: NonZeroU32,
     tenant: String,
     installation: String,
     environment: String,
@@ -326,26 +298,6 @@ struct DynamicConfig {
     schema: String,
     #[serde(default)]
     capabilities: CapabilityFlags,
-}
-
-fn pool_options() -> sqlx::postgres::PgPoolOptions {
-    sqlx::postgres::PgPoolOptions::new()
-        .acquire_timeout(Duration::from_secs(2))
-        .before_acquire(|conn, _| {
-            Box::pin(async move {
-                if conn.is_in_transaction() {
-                    return Ok(false);
-                }
-                sqlx::query_scalar(
-                    "SELECT NULLIF(current_setting('app.seller_ref',true),'') IS NULL
-                AND NULLIF(current_setting('app.tenant_id',true),'') IS NULL
-                AND NULLIF(current_setting('app.installation_ref',true),'') IS NULL
-                AND NULLIF(current_setting('app.environment',true),'') IS NULL",
-                )
-                .fetch_one(conn)
-                .await
-            })
-        })
 }
 
 fn verification_keys(
@@ -370,13 +322,12 @@ fn verification_keys(
         .collect()
 }
 
-async fn run_dynamic(
-    config: DynamicConfig,
-    hosts: HashMap<String, String>,
-    admins: HashMap<String, String>,
-    max_rps: u32,
-    check: bool,
-) -> Result<(), Box<dyn Error>> {
+async fn run_dynamic(config: DynamicConfig, check: bool) -> Result<(), Box<dyn Error>> {
+    let SellerRoutingConfig::DynamicInstallation {
+        trusted_host_keys: hosts,
+        admin_keys: admins,
+        max_rps_per_seller: max_rps,
+    } = config.seller_routing;
     config.capabilities.validate(true)?;
     let hosts = verification_keys(hosts)?;
     let admins = verification_keys(admins)?;
@@ -408,9 +359,10 @@ async fn run_dynamic(
     )?)?;
     let pool = |url: String| -> Result<_, Box<dyn Error>> {
         let opts = url
-            .parse::<sqlx::postgres::PgConnectOptions>()?
+            .parse::<sqlx::postgres::PgConnectOptions>()
+            .map_err(|_| "invalid PostgreSQL runtime connection settings")?
             .options([("search_path", config.schema.as_str())]);
-        Ok(pool_options().connect_lazy_with(opts))
+        Ok(pool_options(config.max_connections).connect_lazy_with(opts))
     };
     let app = pool(credential("DATABASE_URL", "BILLIUM_DATABASE_URL_FILE")?)?;
     let relay = pool(credential(

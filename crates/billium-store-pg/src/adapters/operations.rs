@@ -21,6 +21,13 @@ impl SemanticQuery<CheckServerAdmission> for PgStore {
             let mut tx = self.begin_write(&ctx.scope).await.map_err(problem)?;
             let writable: bool = sqlx::query_scalar(
                 "SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off'
+                 AND EXISTS (
+                    SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                    WHERE n.nspname::text=$1 AND c.relname='billium_http_nonce'
+                      AND c.relforcerowsecurity AND row_security_active(c.oid)
+                      AND has_table_privilege(c.oid,'SELECT')
+                      AND has_table_privilege(c.oid,'INSERT')
+                      AND has_table_privilege(c.oid,'DELETE'))
                  AND NOT EXISTS (SELECT FROM pg_roles WHERE pg_has_role(current_user, oid, 'MEMBER')
                     AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
                          OR rolname IN ('pg_read_all_data', 'pg_write_all_data')))

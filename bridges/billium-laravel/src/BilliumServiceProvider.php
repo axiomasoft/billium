@@ -28,10 +28,10 @@ final class BilliumServiceProvider extends ServiceProvider
                 self::configString($config, 'server_kid'),
                 self::configString($config, 'server_public_key'),
                 [
-                    'tenant' => $config->get('billium.tenant', $config->get('billium.tenant_id')),
-                    'installation_ref' => $config->get('billium.installation_ref'),
-                    'environment' => $config->get('billium.environment'),
-                    'resolve_epoch' => $config->get('billium.resolve_epoch'),
+                    'seller_ref' => $config->get('billium.seller_ref'),
+                    'tenant' => self::configString($config, 'tenant_id'),
+                    'installation_ref' => self::configString($config, 'installation_ref'),
+                    'environment' => self::configString($config, 'environment'),
                     'ca_pem' => $config->get('billium.ca_pem'),
                     'client_cert_pem' => $config->get('billium.client_cert_pem'),
                     'client_key_pem' => $config->get('billium.client_key_pem'),
@@ -65,8 +65,9 @@ final class BilliumServiceProvider extends ServiceProvider
     private static function configString(Repository $config, string $key): string
     {
         $value = $config->get('billium.'.$key);
-        if (!is_string($value) || $value === '') {
-            throw new InvalidArgumentException("Missing Billium configuration billium.{$key}.");
+        if (!is_string($value) || trim($value) === '') {
+            $variable = 'BILLIUM_'.strtoupper($key);
+            throw new InvalidArgumentException("Missing Billium configuration billium.{$key}. Set {$variable} from the server grant.");
         }
 
         return $value;

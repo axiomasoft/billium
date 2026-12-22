@@ -1,21 +1,20 @@
-//! S03.02 §2: pull after 10400 and acknowledge 10450 after losing the wakeup.
+//! Pull after 10400 and acknowledge 10450 after losing the wakeup.
 use axum::{
     Router,
     body::{Body, to_bytes},
     http::Request,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use billium_api::{AccountingSubscriber, accounting_router, seller_accounting_router};
+use billium_api::{AccountingSubscriber, accounting_router};
 use billium_core::PrefixedUlid;
 use billium_core::scan_json_strict;
 use billium_finbridge::FactProjector;
 use billium_platform::{FinancialTransaction, JsonObject, OutboxEvent};
 use billium_store_pg::TenantScope;
 use billium_testkit::TestPg19;
-use billium_wire::{Ed25519Signer, Ed25519Verifier, WIRE_SIGNATURE_HEADER, sign_json, verify_json};
+use billium_wire::{Ed25519Signer, Ed25519Verifier, WIRE_SIGNATURE_HEADER, verify_json};
 use ed25519_dalek::SigningKey;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     error::Error,
@@ -26,11 +25,20 @@ use tower::ServiceExt;
 
 #[path = "../../billium-finbridge/tests/support/inbox.rs"]
 mod inbox;
+#[path = "support/signed_request.rs"]
+mod signed_request;
 
 #[path = "../../billium-store-pg/tests/support/mod.rs"]
 mod support;
 #[path = "support/wakeup_fact.rs"]
 mod wakeup_fact;
+
+const SCOPE: (&str, &str, &str, &str) = (
+    support::TENANT,
+    "inst_axioma_cloud_ru1",
+    "seller_axioma_ooo",
+    "test",
+);
 
 fn keypair(seed: u8) -> (Ed25519Signer, Ed25519Verifier) {
     let key = SigningKey::from_bytes(&[seed; 32]);
@@ -46,17 +54,45 @@ async fn call(
     post: bool,
 ) -> Result<axum::response::Response, Box<dyn Error>> {
     let input = context.to_string();
-    let request = Request::builder()
-        .method(if post { "POST" } else { "GET" })
+    let method = if post { "POST" } else { "GET" };
+    let headers = signed_request::headers(signer, SCOPE, method, path, input.as_bytes(), None)?;
+    let mut request = Request::builder()
+        .method(method)
         .uri(path)
         .header("content-type", "application/json")
-        .header(WIRE_SIGNATURE_HEADER, sign_json(signer, input.as_bytes())?)
         .body(if post {
             Body::from(input)
         } else {
             Body::empty()
         })?;
+    request.headers_mut().extend(headers);
     Ok(app.clone().oneshot(request).await?)
+}
+
+#[test]
+fn accounting_contract_requires_a_seller_on_every_route() -> Result<(), Box<dyn Error>> {
+    let contract: Value = serde_json::from_str(include_str!(
+        "../../../contracts/openapi/accounting-export.json"
+    ))?;
+    let paths = contract["paths"].as_object().ok_or("missing paths")?;
+    assert_eq!(paths.len(), 4);
+    for (method, endpoint) in [
+        ("get", "facts"),
+        ("get", "facts.jcs.ndjson"),
+        ("get", "reconciliation/subledger-balance"),
+        ("post", "cursors/ack"),
+    ] {
+        let path = format!("/billium/v1/sellers/{{sellerRef}}/accounting/{endpoint}");
+        let parameters = paths[&path][method]["parameters"]
+            .as_array()
+            .ok_or("missing parameters")?;
+        assert!(
+            parameters.iter().any(|p| {
+                p["name"] == "sellerRef" && p["in"] == "path" && p["required"] == true
+            })
+        );
+    }
+    Ok(())
 }
 
 #[tokio::test]
@@ -65,12 +101,8 @@ async fn missed_wakeup_pull_ack_and_archive() -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
     let fixture = support::Fixture::install(pg).await?;
     let (_, store) = fixture.connect().await?;
-    let scope = TenantScope::new(
-        support::TENANT,
-        "inst_axioma_cloud_ru1",
-        "seller_axioma_ooo",
-        "test",
-    )?;
+    let (tenant, installation, seller, environment) = SCOPE;
+    let scope = TenantScope::new(tenant, installation, seller, environment)?;
     let store = store.with_accounting_export(
         scope.clone(),
         JsonObject::encode(&json!({"taxabilityClass":"STANDARD_TAXABLE","priceIncludesVat":true}))?,
@@ -107,8 +139,7 @@ async fn missed_wakeup_pull_ack_and_archive() -> Result<(), Box<dyn Error>> {
         golden["idempotencyKey"]
     );
     let app = accounting_router(service.clone());
-    let scoped = seller_accounting_router(service.clone());
-    let context = |schema: &str| json!({"schema":schema,"tenantRef":support::TENANT,"installationRef":"inst_axioma_cloud_ru1","sellerRef":"seller_axioma_ooo","subscriberRef":"books","environment":"test"});
+    let context = |schema: &str| json!({"schema":schema,"tenantRef":tenant,"installationRef":installation,"sellerRef":seller,"subscriberRef":"books","environment":environment});
     let request = |path: &str| {
         let mut value = context("billium.accounting.request.v1");
         value["target"] = json!(path);
@@ -116,36 +147,46 @@ async fn missed_wakeup_pull_ack_and_archive() -> Result<(), Box<dyn Error>> {
         value
     };
     let get = |path: &str| format!("{path}?afterCursor=10400&limit=100");
-    let alias = get("/api/v1/aifina/facts");
-    let root = "/billium/v1/sellers/seller_axioma_ooo/accounting";
-    let neutral = get(&format!("{root}/facts"));
-    let ack_alias = "/api/v1/aifina/cursors/ack";
-    let ack_neutral = format!("{root}/cursors/ack");
+    let root = format!("/billium/v1/sellers/{seller}/accounting");
+    let path = get(&format!("{root}/facts"));
+    let ack_path = format!("{root}/cursors/ack");
     let mut ack = context("billium.accounting.ack.v1");
     ack["ackedCursorSeq"] = json!("10450");
-    for (path, body, post) in [
-        (alias.as_str(), request(&alias), false),
-        (ack_alias, ack.clone(), true),
-        (
-            "/api/v1/aifina/reconciliation/account-62",
-            Value::Null,
-            false,
-        ),
+    for (method, removed) in [
+        ("GET", "/api/v1/aifina/facts"),
+        ("POST", "/api/v1/aifina/cursors/ack"),
+        ("GET", "/api/v1/aifina/reconciliation/account-62"),
     ] {
-        assert_eq!(
-            call(&scoped, path, &body, &client, post).await?.status(),
-            404
-        );
+        let req = Request::builder()
+            .method(method)
+            .uri(removed)
+            .body(Body::empty())?;
+        assert_eq!(app.clone().oneshot(req).await?.status(), 404);
     }
+    // A valid subscriber signature cannot authorize a different seller in the path.
+    let other = path.replace(seller, "other-seller");
     assert_eq!(
-        call(&scoped, &neutral, &request(&neutral), &client, false)
+        call(&app, &other, &request(&other), &client, false)
             .await?
             .status(),
-        200
+        403
+    );
+    assert_eq!(
+        call(
+            &app,
+            &ack_path.replace(seller, "other-seller"),
+            &ack,
+            &client,
+            true
+        )
+        .await?
+        .status(),
+        403
     );
     let mut pages = Vec::new();
-    for (path, ack_path) in [(&alias, ack_alias), (&neutral, ack_neutral.as_str())] {
-        let response = call(&app, path, &request(path), &client, false).await?;
+    // Pull and acknowledge again after a lost response, signing each attempt anew.
+    for _ in 0..2 {
+        let response = call(&app, &path, &request(&path), &client, false).await?;
         assert_eq!(response.status(), 200);
         let sig = response.headers()[WIRE_SIGNATURE_HEADER]
             .to_str()?
@@ -162,7 +203,7 @@ async fn missed_wakeup_pull_ack_and_archive() -> Result<(), Box<dyn Error>> {
             expected
         );
         pages.push(body);
-        let receipt = call(&app, ack_path, &ack, &client, true).await?;
+        let receipt = call(&app, &ack_path, &ack, &client, true).await?;
         assert_eq!(receipt.status(), 200);
         let sig = receipt.headers()[WIRE_SIGNATURE_HEADER]
             .to_str()?
@@ -174,8 +215,8 @@ async fn missed_wakeup_pull_ack_and_archive() -> Result<(), Box<dyn Error>> {
         );
     }
     assert_eq!(pages[0], pages[1]);
-    let path = get(&format!("{root}/facts.jcs.ndjson"));
-    let archive = call(&app, &path, &request(&path), &client, false).await?;
+    let archive_path = get(&format!("{root}/facts.jcs.ndjson"));
+    let archive = call(&app, &archive_path, &request(&archive_path), &client, false).await?;
     assert_eq!(archive.status(), 200);
     let manifest = URL_SAFE_NO_PAD.decode(archive.headers()["x-billium-manifest"].as_bytes())?;
     let manifest: Value = verify_json(
@@ -187,9 +228,10 @@ async fn missed_wakeup_pull_ack_and_archive() -> Result<(), Box<dyn Error>> {
     .decode()?;
     let bytes = to_bytes(archive.into_body(), 65536).await?;
     assert_eq!(bytes.as_ref(), [expected.as_slice(), b"\n"].concat());
+    // Independent SHA-256 of vector 009 reissued for "test", including the final LF.
     assert_eq!(
         manifest["sha256"],
-        format!("sha256:{:x}", Sha256::digest(&bytes))
+        "sha256:1a05746c78f29c8a9720869c756a2446b270ede95969f9fcbaa21b5f335fa533"
     );
     let mut inbox = inbox::Inbox::default();
     let projector = FactProjector::new()?;
@@ -205,7 +247,7 @@ async fn missed_wakeup_pull_ack_and_archive() -> Result<(), Box<dyn Error>> {
     assert_eq!(inbox.accepted.len(), 1);
     assert!(inbox.quarantine.is_empty());
     assert_eq!(
-        call(&app, &neutral, &request(&alias), &client, false)
+        call(&app, &path, &request(&archive_path), &client, false)
             .await?
             .status(),
         401
@@ -247,17 +289,6 @@ async fn missed_wakeup_pull_ack_and_archive() -> Result<(), Box<dyn Error>> {
     );
     assert_eq!(snapshot(0).await?, zero);
     assert_eq!(snapshot(10450).await?, invoice);
-    let alias = "/api/v1/aifina/reconciliation/account-62?atCursorSeq=10450&currency=RUB";
-    let response = call(&app, alias, &request(alias), &client, false).await?;
-    assert_eq!(response.status(), 200);
-    let sig = response.headers()[WIRE_SIGNATURE_HEADER]
-        .to_str()?
-        .to_owned();
-    let bytes = to_bytes(response.into_body(), 65536).await?;
-    assert_eq!(
-        verify_json(&verify, &sig, &bytes)?.1.decode::<Value>()?,
-        invoice
-    );
     let receipt = PrefixedUlid::from_parts("cmd", 0, 0, 2)?;
     let mut tx = store.begin_write(&scope).await?;
     sqlx::query("INSERT INTO billium_idempotency_receipt (id,command_kind,command_key,digest) VALUES ($1,'payment.captured','paid',$2)")

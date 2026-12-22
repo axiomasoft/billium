@@ -19,7 +19,7 @@ impl Composition {
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let profile = match config.profile {
             HttpProfile::LedgerOnly => "ledger-only",
-            HttpProfile::EMBEDDED => billium_platform::EMBEDDED_PROFILE,
+            HttpProfile::Embedded => billium_platform::EMBEDDED_PROFILE,
             HttpProfile::RemoteBillium if cfg!(feature = "remote") => "remote-billium",
             _ => return Err("billium.server.composition_unavailable".into()),
         };

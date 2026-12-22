@@ -21,6 +21,12 @@ use serde_json::{Value, json};
 mod material;
 mod transition;
 
+pub(super) fn stored_charge(raw: &str) -> Result<VerifiedCharge, ProblemCode> {
+    JsonObject::parse(raw.as_bytes())
+        .and_then(|doc| doc.decode())
+        .map_err(|_| ProblemCode::LookupUnavailable)
+}
+
 impl CommandBus<ExecutionCommand<ArchivedCallback>> for PgExecution {
     type Context = ExecutionContext;
     type Receipt = CommandReceipt;
@@ -170,7 +176,7 @@ fn observation(
     let source = &root.admission.merchant.route.executor_ref;
     let lineage = &emission.lineage;
     let partition = partition_ref(scope, source, lineage, &root.intent.operation_ref)?;
-    let snapshot = effect.material()?;
+    let snapshot = &effect.material;
     let refund = snapshot.action == PaymentAction::Refund;
     let mut body = json!({"schema":"payment.observation.v1","eventId":&cmd.id().as_str()[4..],
         "sourceAuthority":source,"sourceLineage":lineage,"partitionRef":partition,"sourceSequence":emission.sequence,
@@ -228,7 +234,7 @@ impl FinancialOperation<TenantTx> for Reduce<'_> {
             },
         )?;
         if let Some(prior) =
-            material::prior(tx, &self.ctx.namespace, charge, &snapshot, &work).await?
+            material::prior(tx, &self.ctx.namespace, charge, snapshot, &work).await?
         {
             return Ok(applied(
                 cmd,
@@ -247,7 +253,7 @@ impl FinancialOperation<TenantTx> for Reduce<'_> {
         {
             return Err(ProblemCode::ObservationConflict.into());
         }
-        let emission = material::next(tx, self.ctx, &root, charge, &snapshot).await?;
+        let emission = material::next(tx, self.ctx, &root, charge, snapshot).await?;
         let child = matches!(action, PaymentAction::Capture | PaymentAction::Void);
         let payload = if child {
             material::effect(self, &root, charge, &work, emission.revision)?
@@ -263,7 +269,7 @@ impl FinancialOperation<TenantTx> for Reduce<'_> {
             )?
         };
         let exception =
-            transition::exception(charge, &root, minor, outcome.as_deref())?.or_else(|| {
+            transition::exception(charge, &root, minor, outcome.as_deref()).or_else(|| {
                 emission
                     .contradictory
                     .then(transition::Exception::contradictory)

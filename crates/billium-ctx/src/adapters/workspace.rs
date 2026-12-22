@@ -53,7 +53,7 @@ impl SourceTree {
             tree.update(hash);
             tree.update(b"\n");
         }
-        format!("{:x}", tree.finalize())
+        hex::encode(tree.finalize())
     }
 }
 

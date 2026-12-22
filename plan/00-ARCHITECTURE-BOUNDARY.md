@@ -62,7 +62,7 @@ X-Axioma-Wire-Signature: ed25519;kid=<key_id>;sig=<base64url>
 ### 3.3 Подписки и лимиты использования
 
 - Billium принимает версию коммерческих условий и выставляет обязательства. Внешний хост управляет доступом, лицензиями и квотами.
-- Хост проверяет согласованные возможности через `GET /billium/v1/capabilities` и `GET /billium/v1/capabilities/v2`. Для тарификации превышения квоты токенов нужны `per_unit@2` и целочисленная величина потребления по `BC-ENV-45`.
+- Для одного продавца хост запрашивает `GET /billium/v1/capabilities/v2`, для динамической маршрутизации продавцов — `GET /billium/v1/capabilities`. Оба маршрута возвращают `billium.capabilities.v2`. Для тарификации превышения квоты токенов нужны `per_unit@2` и целочисленная величина потребления по `BC-ENV-45`.
 - Модели `direct`, `self_pay` и `hybrid_partner_sponsored` используют стандартные обязательства, расписания и платежи. [Требования к интеграции](materials/03-commercial-host-contracts.md).
 
 ---
@@ -75,7 +75,7 @@ X-Axioma-Wire-Signature: ed25519;kid=<key_id>;sig=<base64url>
 | **Округление и распределение** | `RationalRate (num, den)` + явный `RoundingMode` (без `Default`) + `MoneyAllocation` (метод наибольших остатков Хамильтона). |
 | **Идентификаторы** | `PrefixedUlid` (`^[a-z]{3,4}_[0-7][0-9A-HJKMNP-TV-Z]{25}$`, `TEXT COLLATE "C"`). Для legacy `BIGINT` (`billiumLegalDocId`, `cursorSeq`) на JSON wire — строго десятичная строка `^[1-9][0-9]{0,18}$`. |
 | **Время** | `jiff 0.2` (`chrono` запрещён), строгий формат `UTC Z`, `BusinessDate` (`YYYY-MM-DD`), `DateRange`. |
-| **Канонизация и подписи** | `serde_json_canonicalizer =0.4.1` (RFC 8785 JCS, 440 векторов, `serde_jcs 0.1` запрещён) + `scan_json_strict` + `ed25519-dalek 2.1`. |
+| **Канонизация и подписи** | `serde_json_canonicalizer =0.4.1` (RFC 8785 JCS, 440 векторов, `serde_jcs 0.1` запрещён) + `scan_json_strict` + `ed25519-dalek 3.0`. |
 | **Ошибки** | RFC 9457 `ProblemDetails` (`application/problem+json`) с полями `type`, `title`, `status`, `detail`, `code`, `category`, `retryable`, `sameKey`, `receipt`, `hint`, `violations`. |
 | **Стек Rust** | Rust Edition 2024, `rustc >= 1.99.1`, `#![forbid(unsafe_code)]` в доменных крейтах, `sqlx 0.9.1`, `sea-query 1.0.2`, `axum 0.8.9`, `utoipa 6.0` + `utoipa-axum 0.3`. |
 
@@ -99,4 +99,4 @@ X-Axioma-Wire-Signature: ed25519;kid=<key_id>;sig=<base64url>
 ## 6. Правило чистоты наименований (`ADR-008`)
 
 - Публичные JSON-схемы (`billium.accounting.fact.v1`, `billium.reconciliation.subledger_balance.v1`, `payment.observation.v1`), OpenAPI-контракты и доменные крейты `billium-core` / `billium-ledger` / `billium-finbridge` **не содержат жёсткой привязки к продуктовым именам потребителей** в `$id` схем (`urn:billium:spec:2027-01:accounting/fact.v1.json`) и в доменных структурах.
-- Унаследованные алиасы FinBridge изолированы в HTTP-роутере `billium-api`. Основные маршруты, требования к приёму и сверке описаны в [инструкции интегратора](accounting-integration.md).
+- Для экспорта FinBridge `billium-api` публикует только маршруты продавца `/billium/v1/sellers/{sellerRef}/accounting/…`. Требования к приёму и сверке описаны в [инструкции интегратора](accounting-integration.md).

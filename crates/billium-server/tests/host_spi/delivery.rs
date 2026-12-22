@@ -1,4 +1,4 @@
-use billium_wire::{WIRE_SIGNATURE_HEADER, sign_json, verify_json};
+use billium_wire::{WIRE_SIGNATURE_HEADER, verify_json};
 use serde_json::{Value, json};
 
 use super::Client;
@@ -41,16 +41,24 @@ pub(super) async fn verify(client: &Client, render: &Value) {
             "schema":"documents.legal.query.v1", "installationRef":"inst-test", "environment":"test", "sellerRef":"seller-a",
             "query":{"operation":"readDeliveryHistory", "input":{"attemptRef":attempt["attemptRef"]}},
         }).to_string();
-        let signature = sign_json(&client.signer, request.as_bytes()).unwrap();
-        let url = format!(
-            "{}/billium/v1/sellers/seller-a/legal-document-queries",
-            client.origin
-        );
+        let path = "/billium/v1/sellers/seller-a/legal-document-queries";
+        let url = format!("{}{path}", client.origin);
+        let headers = || {
+            super::signed_request::headers(
+                &client.signer,
+                super::SCOPE,
+                "POST",
+                path,
+                request.as_bytes(),
+                None,
+            )
+            .unwrap()
+        };
         let response = client
             .http
             .post(&url)
             .header("Content-Type", "application/json")
-            .header(WIRE_SIGNATURE_HEADER, &signature)
+            .headers(headers())
             .body(request.clone())
             .send()
             .await
@@ -73,7 +81,7 @@ pub(super) async fn verify(client: &Client, render: &Value) {
             .http
             .post(url)
             .header("Content-Type", "application/json")
-            .header(WIRE_SIGNATURE_HEADER, signature)
+            .headers(headers())
             .body(tampered)
             .send()
             .await

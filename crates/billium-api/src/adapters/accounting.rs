@@ -1,7 +1,6 @@
-use super::{BODY_LIMIT, sign_outcome, signature};
+use super::{BODY_LIMIT, Input, authenticate, sign_outcome};
 use axum::{
     Extension, Router,
-    body::to_bytes,
     extract::{Path, Query, Request, State},
     http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Response},
@@ -12,13 +11,12 @@ use billium_core::{DecimalId, ProblemCode, ProblemDetails, scan_json_strict};
 use billium_finbridge::{AckFacts, FactPage, FactWatermark, ReadBalance, ReadFacts};
 use billium_ports::{CommandBus, SemanticQuery, WireSigner};
 use billium_store_pg::{PgStore, TenantScope};
-use billium_wire::{Ed25519Signer, Ed25519Verifier, WIRE_SIGNATURE_HEADER, sign_json, verify_json};
+use billium_wire::{Ed25519Signer, Ed25519Verifier, WIRE_SIGNATURE_HEADER, sign_json};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
-/// Host-provisioned exporter grant shared by the compatibility and neutral routes.
+/// Host-provisioned exporter grant for a single seller and subscriber.
 pub struct AccountingSubscriber {
     store: PgStore,
     scope: TenantScope,
@@ -90,7 +88,7 @@ impl AccountingSubscriber {
             HeaderValue::from_str(&signature).map_err(|_| ProblemCode::LookupUnavailable)?,
         );
         // The canonical hint identifies the source cursor within its installation and subscription.
-        let key = format!("{:x}", Sha256::digest(&bytes));
+        let key = billium_core::sha256_hex(&bytes);
         headers.insert(
             "Idempotency-Key",
             HeaderValue::from_str(&key).map_err(|_| ProblemCode::LookupUnavailable)?,
@@ -113,7 +111,7 @@ impl AccountingSubscriber {
         }
         let mut manifest = range;
         manifest["schema"] = json!("billium.accounting.archive.v1");
-        manifest["sha256"] = json!(format!("sha256:{:x}", Sha256::digest(&bytes)));
+        manifest["sha256"] = json!(billium_core::sha256_digest(&bytes));
         let (canonical, sig) = self.signed(&manifest)?;
         Ok((
             [
@@ -134,14 +132,14 @@ fn canonical_body(body: &Value) -> Result<Vec<u8>, ProblemCode> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum View {
+enum View {
     Facts,
     Archive,
     Balance,
 }
 
 /// Signed, seller-scoped accounting endpoints for independent hosts.
-pub fn seller_accounting_router(service: Arc<AccountingSubscriber>) -> Router {
+pub fn accounting_router(service: Arc<AccountingSubscriber>) -> Router {
     Router::new()
         .route(
             "/billium/v1/sellers/{sellerRef}/accounting/reconciliation/subledger-balance",
@@ -162,22 +160,17 @@ pub fn seller_accounting_router(service: Arc<AccountingSubscriber>) -> Router {
         .with_state(service)
 }
 
-type Seller = Path<HashMap<String, String>>;
-
-fn check_seller(service: &AccountingSubscriber, seller: &Seller) -> Result<(), ProblemCode> {
-    if seller
-        .get("sellerRef")
-        .is_some_and(|s| s != service.scope.parts().2)
-    {
+fn check_seller(service: &AccountingSubscriber, seller: &str) -> Result<(), ProblemCode> {
+    if seller != service.scope.parts().2 {
         return Err(ProblemCode::AuthDenied);
     }
     Ok(())
 }
 
-pub(super) async fn read(
+async fn read(
     Extension(view): Extension<View>,
     State(service): State<Arc<AccountingSubscriber>>,
-    seller: Seller,
+    Path(seller): Path<String>,
     req: Request,
 ) -> Response {
     let outcome = read_page(&service, &seller, view, req).await;
@@ -191,29 +184,31 @@ pub(super) async fn read(
 
 async fn read_page(
     service: &AccountingSubscriber,
-    seller: &Seller,
+    seller: &str,
     view: View,
     req: Request,
 ) -> Result<Response, ProblemDetails> {
-    let uri = req.uri();
+    let uri = req.uri().clone();
     let mut context = service.envelope("billium.accounting.request.v1");
     context["method"] = json!("GET");
     context["target"] = json!(uri.path_and_query().map(|pq| pq.as_str()));
-    verify_json(
+    authenticate(
+        req,
         &service.verifier,
-        signature(&req)?,
-        context.to_string().as_bytes(),
+        &service.scope,
+        &service.store,
+        Input::Get(context.to_string()),
     )
-    .map_err(|_| ProblemCode::AuthUnauthenticated)?;
+    .await?;
     check_seller(service, seller)?;
     if matches!(view, View::Balance) {
         let Query(query) =
-            Query::<ReadBalance>::try_from_uri(uri).map_err(|_| ProblemCode::ValidationInvalid)?;
+            Query::<ReadBalance>::try_from_uri(&uri).map_err(|_| ProblemCode::ValidationInvalid)?;
         let snapshot = service.store.execute(&service.scope, query).await?;
         return Ok(sign_outcome(&service.signer, Ok((200, json!(snapshot)))));
     }
     let Query(query) =
-        Query::<ReadFacts>::try_from_uri(uri).map_err(|_| ProblemCode::ValidationInvalid)?;
+        Query::<ReadFacts>::try_from_uri(&uri).map_err(|_| ProblemCode::ValidationInvalid)?;
     let page = service.store.execute(&service.scope, query).await?;
     let mut response = service.envelope("billium.accounting.page.v1");
     response["afterCursor"] = json!(query.after_cursor.to_string());
@@ -244,18 +239,20 @@ struct Ack {
     acked_cursor_seq: DecimalId,
 }
 
-pub(super) async fn ack(
+async fn ack(
     State(service): State<Arc<AccountingSubscriber>>,
-    seller: Seller,
+    Path(seller): Path<String>,
     req: Request,
 ) -> Response {
     let outcome = async {
-        let sig = signature(&req)?.to_owned();
-        let body = to_bytes(req.into_body(), BODY_LIMIT)
-            .await
-            .map_err(|_| ProblemCode::ValidationInvalid)?;
-        let (_, doc) = verify_json(&service.verifier, &sig, &body)
-            .map_err(|_| ProblemCode::AuthUnauthenticated)?;
+        let doc = authenticate(
+            req,
+            &service.verifier,
+            &service.scope,
+            &service.store,
+            Input::Post(BODY_LIMIT),
+        )
+        .await?;
         check_seller(&service, &seller)?;
         let ack: Ack = doc.decode().map_err(|_| ProblemCode::ValidationInvalid)?;
         if (

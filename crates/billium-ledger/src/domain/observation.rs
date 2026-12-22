@@ -5,7 +5,6 @@ use billium_platform::{JsonObject, valid_reference};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Deserializer};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 pub(crate) const REFERENCE_ESCAPE: &percent_encoding::AsciiSet = &NON_ALPHANUMERIC
@@ -186,8 +185,8 @@ impl PaymentObservation {
             reference
         } else {
             format!(
-                "{prefix}:sha256:{:x}#{}",
-                Sha256::digest(identity.as_bytes()),
+                "{prefix}:{}#{}",
+                billium_core::sha256_digest(identity.as_bytes()),
                 self.operation_revision
             )
         }

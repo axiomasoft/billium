@@ -3,6 +3,9 @@
 #[path = "../../billium-store-pg/tests/support/active_session.rs"]
 mod active_session;
 mod http_server;
+#[path = "../../billium-api/tests/support/signed_request.rs"]
+mod signed_request;
+const SCOPE: (&str, &str, &str, &str) = (support::TENANT, "inst-test", "seller-a", "test");
 #[path = "authority_cutover/payment_cycle.rs"]
 mod payment_cycle;
 #[path = "../../billium-store-pg/tests/support/mod.rs"]
@@ -83,13 +86,18 @@ async fn receivable_command(
         "schema":"ledger.receivable.command.v1","sellerRef":"seller-a","environment":"test","installationRef":"inst-test",
         "commandKey":command_key,"command":command
     }).to_string();
+    let path = "/billium/v1/sellers/seller-a/receivable-commands";
     let response = http
-        .post(format!(
-            "{origin}/billium/v1/sellers/seller-a/receivable-commands"
-        ))
+        .post(format!("{origin}{path}"))
         .header("content-type", "application/json")
-        .header("Idempotency-Key", command_key)
-        .header(WIRE_SIGNATURE_HEADER, sign_json(signer, input.as_bytes())?)
+        .headers(signed_request::headers(
+            signer,
+            SCOPE,
+            "POST",
+            path,
+            input.as_bytes(),
+            Some(command_key),
+        )?)
         .body(input)
         .send()
         .await?;

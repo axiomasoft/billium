@@ -243,9 +243,31 @@ async fn financial_command_survives_runner_restart() -> Result<(), Box<dyn Error
         },
     );
     let competitor = PgFinancialRunner::new(other_store, Effect::ReplayOnly);
+    let (impatient, waiter) = fixture.connect().await?;
+    let impatient_runner = PgFinancialRunner::new(waiter.clone(), Effect::ReplayOnly);
+    let before: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&impatient)
+        .await?;
+    sqlx::query("SET lock_timeout='50ms'")
+        .execute(&impatient)
+        .await?;
     let mut observer = PgConnection::connect(&pg.admin_url()).await?;
     let contend = async {
         entered.notified().await;
+        // The winning INSERT still owns the unique index entry. A timed-out
+        // loser must leave the same pooled session usable with its original limit.
+        let error = impatient_runner
+            .dispatch(&ctx, "k-restart", command(5, b"{}").unwrap())
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), ProblemCode::IdempotencyInFlight);
+        assert_eq!(waiter.metrics().lock_timeouts, 1);
+        let restored: (i32, String) =
+            sqlx::query_as("SELECT pg_backend_pid(),current_setting('lock_timeout')")
+                .fetch_one(&impatient)
+                .await
+                .unwrap();
+        assert_eq!(restored, (before, "50ms".into()));
         let release = async {
             lock_wait::blocked_writer(&mut observer).await.unwrap();
             resume.notify_one();

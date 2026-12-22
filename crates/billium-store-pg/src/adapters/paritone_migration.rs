@@ -1,9 +1,8 @@
-use super::migration::{build_legacy_migration, legacy_scripts};
+use super::migration::{platform_scripts, sqlx_migration};
 use super::{BillingSchema, StoreError};
+use billium_core::sha256_hex;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use sqlx::{AssertSqlSafe, Connection, PgConnection};
-use std::fmt::Write as _;
 
 const MANIFEST_JSON: &str = include_str!("../../../../migrations/manifest.json");
 const DRIFT: &str = "RECONCILIATION_REQUIRED";
@@ -73,14 +72,6 @@ fn drift(code: &str) -> StoreError {
     StoreError::MigrationDrift(code.to_owned())
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(64);
-    for byte in Sha256::digest(bytes) {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
-}
-
 fn validate_prefixes(prefixes: &[String], others: &[String]) -> Result<(), StoreError> {
     if prefixes.is_empty() {
         return Err(drift("INVALID_PREFIX"));
@@ -109,7 +100,7 @@ fn load_verified_plan(schema: &str) -> Result<(Manifest, Vec<VerifiedStep>), Sto
     let m: Manifest = serde_json::from_str(MANIFEST_JSON)
         .map_err(|err| StoreError::MigrationDrift(format!("INVALID_MANIFEST: {err}")))?;
     validate_prefixes(&m.owned_prefixes, &[])?;
-    let scripts = legacy_scripts();
+    let scripts = platform_scripts();
     if m.format != "paritone-migrations.v1"
         || m.dialect != "pg19"
         || m.owner_runtime != "rust"
@@ -258,27 +249,28 @@ pub async fn migrate_platform_paritone(
         return Err(drift(DRIFT));
     }
 
-    let has_legacy: bool = sqlx::query_scalar("SELECT pg_catalog.to_regclass($1) IS NOT NULL")
-        .bind(format!("{quoted}._billium_platform_migrations"))
-        .fetch_one(&mut *tx)
-        .await?;
+    let has_sqlx_history: bool =
+        sqlx::query_scalar("SELECT pg_catalog.to_regclass($1) IS NOT NULL")
+            .bind(format!("{quoted}._billium_platform_migrations"))
+            .fetch_one(&mut *tx)
+            .await?;
     let mut adopted = 0_usize;
-    if has_legacy {
+    if has_sqlx_history {
         let q = format!(
             "SELECT version, success, checksum FROM {quoted}._billium_platform_migrations ORDER BY version"
         );
-        let legacy: Vec<(i64, bool, Vec<u8>)> =
+        let sqlx_history: Vec<(i64, bool, Vec<u8>)> =
             sqlx::query_as(AssertSqlSafe(q)).fetch_all(&mut *tx).await?;
-        if legacy.len() > steps.len() {
+        if sqlx_history.len() > steps.len() {
             return Err(drift(DRIFT));
         }
-        for (s, (v, ok, csum)) in steps.iter().zip(&legacy) {
-            let exp = build_legacy_migration(s.version, s.description, s.template_sql, &quoted);
+        for (s, (v, ok, csum)) in steps.iter().zip(&sqlx_history) {
+            let exp = sqlx_migration(s.version, s.description, s.template_sql, &quoted);
             if !*ok || *v != s.version || csum.as_slice() != exp.checksum.as_ref() {
                 return Err(drift(DRIFT));
             }
         }
-        for step in &steps[history.len()..legacy.len().max(history.len())] {
+        for step in &steps[history.len()..sqlx_history.len().max(history.len())] {
             record_step(&mut tx, ns, &m, step, "legacy_adopt").await?;
             adopted += 1;
         }
@@ -326,7 +318,7 @@ mod tests {
         );
         assert_eq!(
             (ma.owned_prefixes.as_slice(), sa.len(), sb.len()),
-            (&["billium_".to_owned()][..], 46, 46)
+            (&["billium_".to_owned()][..], 47, 47)
         );
         assert_eq!(sa[0].template_sha256, sb[0].template_sha256);
         assert_ne!(sa[0].rendered_sha256, sb[0].rendered_sha256);

@@ -7,7 +7,7 @@ pub use documents::{ConfiguredRender, PgDocumentRendering, PgDocuments, RenderCo
 mod observations;
 pub use observations::*;
 mod receivables;
-pub use receivables::{LegacyReallocation, ReadReallocationReceipt, ReceivableHandler};
+pub use receivables::{PaymentReallocation, ReadReallocationReceipt, ReceivableHandler};
 mod accounting;
 mod authority;
 mod control_receipt;
@@ -29,9 +29,11 @@ mod paritone_migration;
 pub use operations::{
     BalanceDelta, CheckServerAdmission, OperationalMetrics, ReadOperationalMetrics,
 };
+mod http_nonce;
 mod publication;
 mod query;
 mod receipt;
+pub use http_nonce::ReserveHttpNonce;
 mod relay;
 mod retention;
 mod tenant_tx;

@@ -1,5 +1,5 @@
 use super::*;
-use billium_execution::{ResolveExecutionHold, VerifiedCharge};
+use billium_execution::ResolveExecutionHold;
 use billium_platform::OperationClass;
 use serde_json::json;
 
@@ -91,9 +91,8 @@ impl FinancialOperation<TenantTx> for Resolve<'_> {
             return Err(ProblemCode::ObservationConflict.into());
         }
         for (_, material) in &rows {
-            let effect: VerifiedCharge = JsonObject::parse(material.as_bytes())?.decode()?;
             if matches!(
-                effect.material()?.state,
+                callback::stored_charge(material)?.material.state,
                 billium_execution::CallbackState::Pending
                     | billium_execution::CallbackState::Unknown
             ) {

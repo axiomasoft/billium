@@ -2,8 +2,8 @@ use billium_core::ProblemCode;
 use billium_platform::{FinancialCommand, ReceiptResult, valid_reference};
 use billium_ports::{CommandBus, PortFuture, SemanticQuery};
 use billium_usage::{
-    AttributionSnapshot, FactDocument, FactIdentity, FactSchema, FactV2, ReadUsageFact,
-    StoredUsageFact, SubmitUsage, UsageAttribution, UsageReceipt, digest, fact_receipt, normalize,
+    AttributionSnapshot, FactIdentity, FactV2, ReadUsageFact, StoredUsageFact, SubmitUsage,
+    UsageAttribution, UsageReceipt, digest, fact_receipt, validate_fact,
 };
 
 use super::super::{
@@ -40,19 +40,7 @@ impl<A: UsageAttribution<TenantScope>> CommandBus<SubmitUsage> for PgUsage<A> {
                 &(&scope.installation, &id.source, &id.fact_id, id.revision),
                 "digest",
             )?;
-            let (mut tx, replay) = match self.claim(scope, KIND, &key, &claimant).await {
-                Err(error)
-                    if id.schema == FactSchema::V1
-                        && error == ProblemCode::IdempotencyConflict.into() =>
-                {
-                    let body = fact_receipt(&id, &scope.environment, "conflict", "")?;
-                    return Ok(UsageReceipt {
-                        replayed: false,
-                        body,
-                    });
-                }
-                claim => claim?,
-            };
+            let (mut tx, replay) = self.claim(scope, KIND, &key, &claimant).await?;
             let receipt = if let Some(replay) = replay {
                 replay
             } else {
@@ -63,30 +51,24 @@ impl<A: UsageAttribution<TenantScope>> CommandBus<SubmitUsage> for PgUsage<A> {
                     .execute(tx.conn())
                     .await
                     .map_err(unavailable)?;
-                let input: FactDocument = claimant.input().decode()?;
+                let fact: FactV2 = claimant.input().decode()?;
                 let prior = load(&mut tx, &id.source, &id.fact_id).await?;
-                let evidence = self.attribution.resolve(scope, input.source_fact()).await?;
-                let (fact, snapshot, normalized) = normalize(
-                    input,
-                    evidence,
+                let evidence = self.attribution.resolve(scope, &fact).await?;
+                validate_fact(
+                    &fact,
+                    &evidence,
                     prior.as_ref().map(|p| (&p.normalized, &p.snapshot)),
-                    command.received_at,
                 )?;
-                let body = if id.schema == FactSchema::V2 {
-                    claimant.input()
-                } else {
-                    &normalized
-                };
                 persist(
                     &mut tx,
                     &claimant,
                     &fact,
-                    &snapshot,
-                    &body.canonical()?,
+                    &evidence.snapshot,
+                    &claimant.input().canonical()?,
                     &command.original,
                 )
                 .await?;
-                let body = fact_receipt(&id, &scope.environment, "accepted", &fact.digest)?;
+                let body = fact_receipt(&id, &scope.environment)?;
                 record(
                     &mut tx,
                     &claimant,
@@ -98,11 +80,6 @@ impl<A: UsageAttribution<TenantScope>> CommandBus<SubmitUsage> for PgUsage<A> {
             };
             tx.commit().await.map_err(problem)?;
             let body = match receipt.result {
-                ReceiptResult::Accepted { .. }
-                    if receipt.replayed && id.schema == FactSchema::V1 =>
-                {
-                    fact_receipt(&id, &scope.environment, "duplicate", "")?
-                }
                 ReceiptResult::Accepted { body, .. } => body,
                 ReceiptResult::Refused(error) => return Err(error.into()),
             };
@@ -168,12 +145,9 @@ async fn load(
     .await
     .map_err(unavailable)?;
     row.map(|(original, body, snapshot, quantity)| {
-        let FactDocument::V2(normalized) = super::decode(&body)? else {
-            return Err(ProblemCode::LookupUnavailable);
-        };
         Ok(StoredUsageFact {
             original,
-            normalized: *normalized,
+            normalized: super::decode(&body)?,
             scaled_quantity: quantity
                 .map(|value| value.parse())
                 .transpose()

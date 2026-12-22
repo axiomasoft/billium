@@ -1,4 +1,4 @@
-use billium_core::{DecimalId, PrefixedUlid, ProblemCode, UtcTimestamp};
+use billium_core::{DecimalId, ProblemCode, UtcTimestamp};
 use billium_documents::{
     DocumentCommand, ReadRender, RecordDocumentDeliveryAttempt, RenderDocument, RenderSelector,
     RequestRender,
@@ -74,60 +74,14 @@ pub(super) type RenderReader = dyn SemanticQuery<
         Output = Option<billium_documents::ReadRenderResult>,
     >;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct LegacySelector {
-    document_ref: Option<PrefixedUlid>,
-    legal_document_ref: Option<PrefixedUlid>,
-    template_id: Option<String>,
-    locale: Option<String>,
-    ttl_seconds: Option<Value>,
-    render_request_ref: Option<PrefixedUlid>,
-}
-
-impl TryFrom<LegacySelector> for RenderSelector {
-    type Error = ProblemCode;
-
-    fn try_from(selector: LegacySelector) -> Result<Self, ProblemCode> {
-        let ttl_seconds = selector
-            .ttl_seconds
-            .map(|value| {
-                let value = value.as_i64().or_else(|| {
-                    let text = value.as_str()?;
-                    if text.bytes().all(|byte| byte.is_ascii_digit()) {
-                        text.parse().ok()
-                    } else {
-                        None
-                    }
-                });
-                value
-                    .filter(|value| (1..=900).contains(value))
-                    .and_then(|value| DecimalId::new(value).ok())
-                    .ok_or(ProblemCode::ValidationInvalid)
-            })
-            .transpose()?;
-        Ok(Self {
-            document_ref: selector
-                .document_ref
-                .or(selector.legal_document_ref)
-                .ok_or(ProblemCode::ValidationInvalid)?,
-            template_id: selector.template_id.unwrap_or_else(|| "default".into()),
-            locale: selector.locale.unwrap_or_else(|| "en-US".into()),
-            ttl_seconds,
-            render_request_ref: selector.render_request_ref,
-        })
-    }
-}
-
 pub(super) async fn read(
     host: &LedgerHost,
     reader: Option<&RenderReader>,
     body: &Value,
 ) -> Outcome {
     let docs = reader.ok_or(ProblemCode::SchemaUnsupported)?;
-    let selector: LegacySelector = serde_json::from_value(body["selector"].clone())
+    let selector: RenderSelector = serde_json::from_value(body["selector"].clone())
         .map_err(|_| ProblemCode::ValidationInvalid)?;
-    let selector = selector.try_into()?;
     let query = ReadRender {
         selector,
         at: timestamp(jiff::Timestamp::now())?,
