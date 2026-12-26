@@ -204,6 +204,7 @@ async fn read_page(
     if matches!(view, View::Balance) {
         let Query(query) =
             Query::<ReadBalance>::try_from_uri(&uri).map_err(|_| ProblemCode::ValidationInvalid)?;
+        let query = query.validate()?;
         let snapshot = service.store.execute(&service.scope, query).await?;
         return Ok(sign_outcome(&service.signer, Ok((200, json!(snapshot)))));
     }
