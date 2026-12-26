@@ -54,6 +54,7 @@
     {"version": 44, "file": "0044_quote_snapshots.sql", "sha256": "ea26b2c25b079043ed669a797cb1af83007422af4d15454e8084fcd005d5f0ad"},
     {"version": 45, "file": "0045_usage_fact_event_at.sql", "sha256": "54d76c3e9b8a8360535a9bf6fbeb0249694e2e4fc5b018357734e7c659359508"},
     {"version": 46, "file": "0046_usage_completeness_range.sql", "sha256": "d76cc711c92470965bbb62d69857e0e1392ddbd62ddbbce3dd0b39f9393f793c"},
-    {"version": 47, "file": "0047_http_nonce.sql", "sha256": "3b1e5611ef51042a8191752b26924f7748aa36f5cfe250b364a1edf9d2fb8689"}
+    {"version": 47, "file": "0047_http_nonce.sql", "sha256": "3b1e5611ef51042a8191752b26924f7748aa36f5cfe250b364a1edf9d2fb8689"},
+    {"version": 48, "file": "0048_accounting_ack_admission.sql", "sha256": "949deb626d0b328c3daa70cc7d4ed398285ca5928a1be007e6afa4fef7290a81"}
   ]
 }

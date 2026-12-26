@@ -9,6 +9,11 @@ pub use observations::*;
 mod receivables;
 pub use receivables::{PaymentReallocation, ReadReallocationReceipt, ReceivableHandler};
 mod accounting;
+pub use accounting::{
+    AckAdmission, AckAdmissionAction, AckAdmissionState, AckReceipt, AckState,
+    AckTransitionCommand, AckTransitionRecord, AdmittedAckFacts, ReadAckAttempt, ReadAckState,
+    ReadAckTransition,
+};
 mod authority;
 mod control_receipt;
 mod module_lifecycle;

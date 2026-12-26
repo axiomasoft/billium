@@ -1,9 +1,16 @@
 //! Transactional producer for the seller's enabled accounting export.
+mod admission;
 mod backfill;
 mod balance;
 mod cursors;
 mod ledger;
 mod payments;
+
+pub use admission::{
+    AckAdmission, AckAdmissionAction, AckAdmissionState, AckTransitionCommand, AckTransitionRecord,
+    ReadAckTransition,
+};
+pub use cursors::{AckReceipt, AckState, AdmittedAckFacts, ReadAckAttempt, ReadAckState};
 
 use super::receipt::unavailable;
 use crate::{TenantScope, TenantTx};
