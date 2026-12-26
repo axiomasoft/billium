@@ -35,6 +35,7 @@ pub(super) fn signer_for(kid: &str, seed: u8) -> (Ed25519Signer, VerifyingKey) {
     (Ed25519Signer::new(kid.into(), key), vk)
 }
 
+#[allow(dead_code)]
 pub(super) fn ack_v1(sub: &str, seq: &str) -> Value {
     let (t, i, s, e) = SCOPE;
     json!({"schema":"billium.accounting.ack.v1","tenantRef":t,"installationRef":i,"sellerRef":s,"environment":e,"subscriberRef":sub,"ackedCursorSeq":seq})
@@ -233,6 +234,7 @@ pub(super) async fn reach_active_generation(
     Ok(())
 }
 
+#[allow(dead_code)]
 pub(super) async fn outcome(
     store: &PgStore,
     scope: &TenantScope,
@@ -246,6 +248,7 @@ pub(super) async fn outcome(
     Ok(store.execute(scope, q).await.map_err(|p| p.title)?)
 }
 
+#[allow(dead_code)]
 pub(super) async fn receipt_count(store: &PgStore, scope: &TenantScope, sub: &str) -> Result<i64> {
     let mut tx = store.begin_read(scope).await?;
     let n: i64 = sqlx::query_scalar(
@@ -276,6 +279,7 @@ pub(super) async fn wait_blocked(admin: &mut PgConnection, blocker: i32, waiter:
     Ok(())
 }
 
+#[allow(dead_code)]
 pub(super) fn assert_frozen(o: &AckOutcome, expected_gen: i64) {
     assert_eq!(
         o.admission.as_ref().map(|a| (a.state, a.generation)),

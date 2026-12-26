@@ -3,6 +3,7 @@ use request_auth::{Input, authenticate};
 mod history;
 pub use history::history_router;
 mod accounting;
+mod accounting_outcome;
 pub use accounting::{AccountingSubscriber, accounting_router};
 mod integrations;
 pub use integrations::HttpProfile;
