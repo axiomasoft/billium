@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use super::FactType;
 
 /// Inclusive seller watermark and currency of a reconciliation request.
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReadBalance {
     #[serde(with = "billium_core::decimal_i64")]
@@ -80,6 +80,32 @@ pub struct BalanceSnapshot {
 }
 
 impl ReadBalance {
+    /// Enforce non-negative cursor sequence on both local and HTTP calls.
+    pub fn validate(self) -> Result<Self, ProblemCode> {
+        if self.at_cursor_seq < 0 {
+            return Err(ProblemCode::ValidationInvalid);
+        }
+        Ok(self)
+    }
+
+    /// Require cursor zero or an actually committed positive position.
+    pub fn validate_committed(self, committed_cursors: &[i64]) -> Result<Self, ProblemCode> {
+        let query = self.validate()?;
+        if query.at_cursor_seq != 0 && !committed_cursors.contains(&query.at_cursor_seq) {
+            return Err(ProblemCode::ValidationInvalid);
+        }
+        Ok(query)
+    }
+
+    /// Produce the canonical opening balance snapshot (three zeros) at cursor zero.
+    pub fn zero_snapshot(currency: CurrencyCode) -> Result<BalanceSnapshot, ProblemCode> {
+        Self {
+            at_cursor_seq: 0,
+            currency,
+        }
+        .snapshot(BalanceAmounts::default())
+    }
+
     /// Seal the historical amounts with their canonical envelope digest.
     pub fn snapshot(self, amounts: BalanceAmounts) -> Result<BalanceSnapshot, ProblemCode> {
         let mut snapshot = BalanceSnapshot {

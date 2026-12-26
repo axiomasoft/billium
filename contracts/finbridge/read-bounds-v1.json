@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:billium:spec:2027-01:accounting/read_bounds.v1.json",
+  "title": "AccountingReadBoundsV1",
+  "description": "Strict contract for H03 local read boundaries: page size 1..=100, non-negative exclusive afterCursor, empty page retaining afterCursor as throughCursor, cursor-zero opening balance (0,0,0), rejection of missing positive positions and truncated NDJSON archives, and ACK restricted to a committed gap-free prefix.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "minPageLimit",
+    "maxPageLimit",
+    "emptyPagePreservesAfterCursor",
+    "zeroBalanceReturnsThreeZeros",
+    "rejectsMissingPositiveBalanceCursor",
+    "archiveRequiresTrailingLf",
+    "ackRequiresCommittedContiguousPrefix"
+  ],
+  "properties": {
+    "schema": {
+      "const": "billium.accounting.read_bounds.v1"
+    },
+    "minPageLimit": {
+      "const": 1
+    },
+    "maxPageLimit": {
+      "const": 100
+    },
+    "emptyPagePreservesAfterCursor": {
+      "const": true
+    },
+    "zeroBalanceReturnsThreeZeros": {
+      "const": true
+    },
+    "rejectsMissingPositiveBalanceCursor": {
+      "const": true
+    },
+    "archiveRequiresTrailingLf": {
+      "const": true
+    },
+    "ackRequiresCommittedContiguousPrefix": {
+      "const": true
+    }
+  }
+}
