@@ -218,7 +218,7 @@ async fn j7_subscriber_ack_preserves_max_and_isolates_subscribers() -> Result<()
         assert_eq!(body["code"], "billium.validation.invalid");
     }
     let mut bad_schema = ack_body("books", "2");
-    bad_schema["schema"] = json!("billium.accounting.ack.v2");
+    bad_schema["schema"] = json!("billium.accounting.ack.v99");
     let (status, body, _) = post_ack(
         &books_app,
         &ack_path,
