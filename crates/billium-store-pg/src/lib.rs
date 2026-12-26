@@ -7,6 +7,11 @@ mod domain;
 mod ports;
 
 pub use adapters::{
+    AckAdmission, AckAdmissionAction, AckAdmissionState, AckReceipt, AckState,
+    AckTransitionCommand, AckTransitionRecord, AdmittedAckFacts, ReadAckAttempt, ReadAckState,
+    ReadAckTransition,
+};
+pub use adapters::{
     BackfillReceiptLookup, BillingSchema, InboxQuery, ObservationContext, ObservationProof,
     OutboxWatermark, ParitoneMigrationReport, PaymentObservationContext, PgFeed, PgFinancialRunner,
     PgInbox, PgPaymentObservations, PgRelay, PgStore, PruneEvents, ReadOutboxWatermark,

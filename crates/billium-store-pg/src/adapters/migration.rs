@@ -4,7 +4,7 @@ use sqlx_core::migrate::{Migration, MigrationType, Migrator};
 
 const PLATFORM: &str = include_str!("../../../../migrations/platform/0001_installation_state.sql");
 
-pub(super) fn platform_scripts() -> [(i64, &'static str, &'static str); 47] {
+pub(super) fn platform_scripts() -> [(i64, &'static str, &'static str); 48] {
     [
         (1, "installation state", PLATFORM),
         (
@@ -236,6 +236,11 @@ pub(super) fn platform_scripts() -> [(i64, &'static str, &'static str); 47] {
             47,
             "single-seller HTTP nonce reservations",
             include_str!("../../../../migrations/platform/0047_http_nonce.sql"),
+        ),
+        (
+            48,
+            "accounting ACK admission state and owner generation",
+            include_str!("../../../../migrations/finbridge/0048_accounting_ack_admission.sql"),
         ),
     ]
 }
