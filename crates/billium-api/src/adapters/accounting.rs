@@ -282,10 +282,18 @@ async fn ack(
                 },
             )
             .await?;
+        if through.get() < ack.acked_cursor_seq.get() {
+            return Err(ProblemCode::LookupUnavailable.into());
+        }
         let mut receipt = service.envelope("billium.accounting.ack_receipt.v1");
         receipt["ackedCursorSeq"] = json!(through);
         Ok((200, receipt))
     }
     .await;
-    sign_outcome(&service.signer, outcome)
+    let mut response = sign_outcome(&service.signer, outcome);
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    response
 }
