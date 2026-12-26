@@ -20,11 +20,11 @@ use std::{collections::BTreeMap, sync::Arc};
 
 /// Host-provisioned exporter grant for a single seller and subscriber.
 pub struct AccountingSubscriber {
-    store: PgStore,
-    scope: TenantScope,
-    subscriber: String,
-    verifier: Ed25519Verifier,
-    signer: Ed25519Signer,
+    pub(super) store: PgStore,
+    pub(super) scope: TenantScope,
+    pub(super) subscriber: String,
+    pub(super) verifier: Ed25519Verifier,
+    pub(super) signer: Ed25519Signer,
     owner_keys: BTreeMap<String, String>,
 }
 
@@ -74,7 +74,7 @@ impl AccountingSubscriber {
         Ok(self)
     }
 
-    fn envelope(&self, schema: &str) -> Value {
+    pub(super) fn envelope(&self, schema: &str) -> Value {
         let (tenant, installation, seller, environment) = self.scope.parts();
         json!({"schema":schema,"tenantRef":tenant,"installationRef":installation,"sellerRef":seller,"environment":environment,"subscriberRef":self.subscriber})
     }
@@ -185,10 +185,17 @@ pub fn accounting_router(service: Arc<AccountingSubscriber>) -> Router {
             "/billium/v1/sellers/{sellerRef}/accounting/cursors/ack",
             post(ack),
         )
+        .route(
+            "/billium/v1/sellers/{sellerRef}/accounting/cursors/ack/outcome",
+            get(super::accounting_outcome::read_outcome),
+        )
         .with_state(service)
 }
 
-fn check_seller(service: &AccountingSubscriber, seller: &str) -> Result<(), ProblemCode> {
+pub(super) fn check_seller(
+    service: &AccountingSubscriber,
+    seller: &str,
+) -> Result<(), ProblemCode> {
     if seller != service.scope.parts().2 {
         return Err(ProblemCode::AuthDenied);
     }
