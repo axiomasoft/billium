@@ -10,6 +10,10 @@ pub use adapters::FactProjector;
 pub use application::ProjectedFact;
 pub use domain::balance::{BalanceAmounts, BalanceSnapshot, ReadBalance};
 pub use domain::export::{AckFacts, BackfillAccountingEvent, FactPage, FactWatermark, ReadFacts};
+pub use domain::subscription::{
+    RecipientTarget, SUBSCRIPTION_SCHEMA_V1, SubscriptionCoordinates, SubscriptionCoverage,
+    SubscriptionOperation, SubscriptionPermissions, SubscriptionScope,
+};
 pub use domain::{FactError, FactType};
 
 #[cfg(test)]

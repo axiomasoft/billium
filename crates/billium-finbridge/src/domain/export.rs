@@ -31,6 +31,7 @@ pub struct FactPage {
 }
 
 /// A subscriber acknowledges this inclusive, committed position.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AckFacts {
     /// Stable host-admitted subscriber identity, independent of key rotation.
     pub subscriber: String,
