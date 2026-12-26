@@ -209,7 +209,9 @@ async fn read_page(
     }
     let Query(query) =
         Query::<ReadFacts>::try_from_uri(&uri).map_err(|_| ProblemCode::ValidationInvalid)?;
+    let query = query.validate()?;
     let page = service.store.execute(&service.scope, query).await?;
+    page.validate(query)?;
     let mut response = service.envelope("billium.accounting.page.v1");
     response["afterCursor"] = json!(query.after_cursor.to_string());
     response["throughCursor"] = json!(page.through.to_string());

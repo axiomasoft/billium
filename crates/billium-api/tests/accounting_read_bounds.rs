@@ -4,6 +4,7 @@ use axum::{
     body::{Body, to_bytes},
     http::Request,
 };
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use billium_api::{AccountingSubscriber, accounting_router};
 use billium_core::ProblemCode;
 use billium_finbridge::{ReadBalance, ReadFacts, parse_archive_ndjson};
@@ -114,7 +115,7 @@ async fn j4_and_j5_local_pg_and_http_match_and_reject_invalid_bounds() -> Result
     let app = accounting_router(service);
     let root = format!("/billium/v1/sellers/{seller}/accounting");
 
-    // J4: valid reads match across local PgStore and HTTP (limit 1, limit 100, empty page).
+    // J4: valid reads match across local PgStore, HTTP JSON page, and HTTP NDJSON archive.
     for (after, limit, expected_through, expected_count) in [
         (0_i64, 1_u16, 1_i64, 1_usize),
         (0, 100, 2, 2),
@@ -144,6 +145,32 @@ async fn j4_and_j5_local_pg_and_http_match_and_reject_invalid_bounds() -> Result
             let local_val: Value = serde_json::from_slice(local_bytes)?;
             assert_eq!(&local_val, http_fact);
         }
+
+        let arch_path = format!("{root}/facts.jcs.ndjson?afterCursor={after}&limit={limit}");
+        let arch_resp = get_signed(&app, &arch_path, &client).await?;
+        assert_eq!(arch_resp.status(), 200);
+        assert_eq!(
+            arch_resp.headers()["content-type"].to_str()?,
+            "application/x-ndjson"
+        );
+        let manifest_raw =
+            URL_SAFE_NO_PAD.decode(arch_resp.headers()["x-billium-manifest"].as_bytes())?;
+        let manifest: Value = verify_json(
+            &verify,
+            arch_resp.headers()[WIRE_SIGNATURE_HEADER].to_str()?,
+            &manifest_raw,
+        )?
+        .1
+        .decode()?;
+        assert_eq!(manifest["schema"], "billium.accounting.archive.v1");
+        assert_eq!(manifest["afterCursor"], after.to_string());
+        assert_eq!(manifest["throughCursor"], expected_through.to_string());
+        assert_eq!(manifest["limit"], limit);
+        assert_eq!(manifest["count"], expected_count);
+        let manifest_sha = manifest["sha256"].as_str().ok_or("missing sha256")?;
+        let arch_bytes = to_bytes(arch_resp.into_body(), 65536).await?;
+        let parsed = parse_archive_ndjson(query, &arch_bytes, Some(manifest_sha))?;
+        assert_eq!(parsed, local);
     }
 
     // J4: invalid cursor (-1) and limits (0, 101) rejected on both local and HTTP ports.
@@ -234,21 +261,93 @@ async fn j4_and_j5_local_pg_and_http_match_and_reject_invalid_bounds() -> Result
         assert_eq!(resp.status(), 400);
     }
 
-    // J5: archive truncated mid-line rejected; full retry succeeds.
+    // J5: archive truncated mid-line or missing trailing LF rejected; full retry succeeds.
     let archive_path = format!("{root}/facts.jcs.ndjson?afterCursor=0&limit=100");
     let archive_resp = get_signed(&app, &archive_path, &client).await?;
     assert_eq!(archive_resp.status(), 200);
+    let manifest_raw =
+        URL_SAFE_NO_PAD.decode(archive_resp.headers()["x-billium-manifest"].as_bytes())?;
+    let manifest: Value = verify_json(
+        &verify,
+        archive_resp.headers()[WIRE_SIGNATURE_HEADER].to_str()?,
+        &manifest_raw,
+    )?
+    .1
+    .decode()?;
+    let manifest_sha = manifest["sha256"].as_str().ok_or("missing sha256")?;
     let archive_bytes = to_bytes(archive_resp.into_body(), 65536).await?;
     let query = ReadFacts {
         after_cursor: 0,
         limit: 100,
     };
+    let mid_line = &archive_bytes[..archive_bytes.len() - 10];
+    let missing_lf = &archive_bytes[..archive_bytes.len() - 1];
     assert_eq!(
-        parse_archive_ndjson(query, &archive_bytes[..archive_bytes.len() - 10], None),
+        parse_archive_ndjson(query, mid_line, None),
         Err(ProblemCode::ValidationInvalid)
     );
-    let retried = parse_archive_ndjson(query, &archive_bytes, None)?;
+    assert_eq!(
+        parse_archive_ndjson(query, mid_line, Some(manifest_sha)),
+        Err(ProblemCode::ValidationInvalid)
+    );
+    assert_eq!(
+        parse_archive_ndjson(query, missing_lf, None),
+        Err(ProblemCode::ValidationInvalid)
+    );
+    assert_eq!(
+        parse_archive_ndjson(query, missing_lf, Some(manifest_sha)),
+        Err(ProblemCode::ValidationInvalid)
+    );
+    let retried = parse_archive_ndjson(query, &archive_bytes, Some(manifest_sha))?;
     assert_eq!(retried.through, 2);
     assert_eq!(retried.envelopes.len(), 2);
+
+    // Mismatched seller (403) and mismatched subscriber (401) are rejected on both views.
+    let other_root = "/billium/v1/sellers/other-seller/accounting";
+    for suffix in [
+        "facts?afterCursor=0&limit=100",
+        "facts.jcs.ndjson?afterCursor=0&limit=100",
+    ] {
+        let wrong_seller = format!("{other_root}/{suffix}");
+        assert_eq!(
+            get_signed(&app, &wrong_seller, &client).await?.status(),
+            403
+        );
+        let right_path = format!("{root}/{suffix}");
+        let wrong_sub = json!({
+            "schema": "billium.accounting.request.v1",
+            "tenantRef": tenant,
+            "installationRef": installation,
+            "sellerRef": seller,
+            "environment": environment,
+            "subscriberRef": "other-subscriber",
+            "method": "GET",
+            "target": right_path,
+        })
+        .to_string();
+        let headers = signed_request::headers(
+            &client,
+            SCOPE,
+            "GET",
+            &right_path,
+            wrong_sub.as_bytes(),
+            None,
+        )?;
+        let mut req = Request::builder()
+            .method("GET")
+            .uri(&right_path)
+            .body(Body::empty())?;
+        req.headers_mut().extend(headers);
+        assert_eq!(app.clone().oneshot(req).await?.status(), 401);
+        assert_eq!(get_signed(&app, &right_path, &client).await?.status(), 200);
+    }
+
+    // Read-only B3 comparison writes zero ACKs.
+    let mut rtx = store.begin_read(&scope).await?;
+    let ack_count: i64 = sqlx::query_scalar("SELECT count(*) FROM billium_accounting_ack")
+        .fetch_one(rtx.conn())
+        .await?;
+    rtx.commit().await?;
+    assert_eq!(ack_count, 0);
     Ok(())
 }
