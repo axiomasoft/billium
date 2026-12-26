@@ -65,6 +65,26 @@ pub struct ReadAckAttempt {
     pub attempt_ref: String,
 }
 
+/// Atomic read-only snapshot of one attempt's receipt alongside the current watermark.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AckOutcome {
+    /// Committed receipt for the queried `attempt_ref`, or `None` when no proof exists.
+    pub receipt: Option<AckReceipt>,
+    /// Current durable watermark (`A`), independent of `receipt.accepted_seq`.
+    pub current_through_seq: Option<i64>,
+    /// Current admission gate state (`None` when the subscriber is still in legacy mode).
+    pub admission: Option<AckAdmission>,
+}
+
+/// Read an attempt's outcome and the current durable watermark in one consistent snapshot.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadAckOutcome {
+    /// Host-admitted subscriber identifier.
+    pub subscriber: String,
+    /// Attempt identifier to inspect without advancing the watermark.
+    pub attempt_ref: String,
+}
+
 async fn watermark(tx: &mut TenantTx) -> Result<i64, ProblemCode> {
     sqlx::query_scalar("SELECT coalesce(max(cursor_seq),0) FROM billium_accounting_fact")
         .fetch_one(tx.conn())
@@ -207,6 +227,39 @@ impl SemanticQuery<ReadAckAttempt> for PgStore {
             let receipt = find_attempt(&mut tx, &query.subscriber, &query.attempt_ref).await?;
             tx.commit().await.map_err(problem)?;
             Ok(receipt)
+        })
+    }
+}
+
+impl SemanticQuery<ReadAckOutcome> for PgStore {
+    type Context = TenantScope;
+    type Output = AckOutcome;
+
+    fn execute<'a>(
+        &'a self,
+        ctx: &'a TenantScope,
+        query: ReadAckOutcome,
+    ) -> PortFuture<'a, Self::Output> {
+        Box::pin(async move {
+            if !valid_reference(&query.subscriber) || !valid_reference(&query.attempt_ref) {
+                return Err(ProblemCode::ValidationInvalid.into());
+            }
+            let mut tx = self.begin_read(ctx).await.map_err(problem)?;
+            let receipt = find_attempt(&mut tx, &query.subscriber, &query.attempt_ref).await?;
+            let current_through_seq: Option<i64> = sqlx::query_scalar(
+                "SELECT through_seq FROM billium_accounting_ack WHERE subscriber = $1",
+            )
+            .bind(&query.subscriber)
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(unavailable)?;
+            let admission = read_admission(&mut tx, &query.subscriber).await?;
+            tx.commit().await.map_err(problem)?;
+            Ok(AckOutcome {
+                receipt,
+                current_through_seq,
+                admission,
+            })
         })
     }
 }

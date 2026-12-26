@@ -7,9 +7,9 @@ mod domain;
 mod ports;
 
 pub use adapters::{
-    AckAdmission, AckAdmissionAction, AckAdmissionState, AckReceipt, AckState,
-    AckTransitionCommand, AckTransitionRecord, AdmittedAckFacts, ReadAckAttempt, ReadAckState,
-    ReadAckTransition,
+    AckAdmission, AckAdmissionAction, AckAdmissionState, AckOutcome, AckReceipt, AckState,
+    AckTransitionCommand, AckTransitionRecord, AdmittedAckFacts, ReadAckAttempt, ReadAckOutcome,
+    ReadAckState, ReadAckTransition,
 };
 pub use adapters::{
     BackfillReceiptLookup, BillingSchema, InboxQuery, ObservationContext, ObservationProof,
