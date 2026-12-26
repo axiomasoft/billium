@@ -1,5 +1,6 @@
 pub(crate) mod balance;
 pub(crate) mod export;
+pub(crate) mod subscription;
 use billium_core::{BusinessDate, DateRange, DecimalId, JcsError, MoneyWire, UtcTimestamp};
 use serde::Deserialize;
 use thiserror::Error;

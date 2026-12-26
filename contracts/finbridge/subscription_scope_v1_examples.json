@@ -1,0 +1,127 @@
+{
+  "contract": "billium.accounting.subscription.v1",
+  "backwardCompatibleWith": [
+    "billium.accounting.fact.v1",
+    "billium.accounting.page.v1",
+    "billium.accounting.ack.v1",
+    "billium.accounting.ack_receipt.v1",
+    "billium.reconciliation.subledger_balance.v1"
+  ],
+  "valid": [
+    {
+      "id": "multi_org_multi_currency_full",
+      "binding": {
+        "schema": "billium.accounting.subscription.v1",
+        "tenantRef": "ten_01J00000000000000000000000",
+        "installationRef": "inst_cloud_ru1",
+        "sellerRef": "seller_example_ooo",
+        "environment": "test",
+        "subscriberRef": "books-main",
+        "recipientRef": "recipient_books",
+        "bookRef": "book_main_ar",
+        "permissions": { "read": true, "post": true, "ack": true },
+        "coverage": {
+          "organizations": ["org_alpha", "org_beta"],
+          "currencies": ["EUR", "RUB"]
+        }
+      }
+    },
+    {
+      "id": "comparison_read_only_b3",
+      "binding": {
+        "schema": "billium.accounting.subscription.v1",
+        "tenantRef": "ten_01J00000000000000000000000",
+        "installationRef": "inst_cloud_ru1",
+        "sellerRef": "seller_example_ooo",
+        "environment": "test",
+        "subscriberRef": "books-shadow",
+        "recipientRef": "recipient_compare",
+        "bookRef": "book_shadow_b3",
+        "permissions": { "read": true, "post": false, "ack": false },
+        "coverage": {
+          "organizations": ["org_alpha", "org_beta"],
+          "currencies": ["EUR", "RUB"]
+        }
+      }
+    },
+    {
+      "id": "independent_eur_subscription",
+      "binding": {
+        "schema": "billium.accounting.subscription.v1",
+        "tenantRef": "ten_01J00000000000000000000000",
+        "installationRef": "inst_cloud_ru1",
+        "sellerRef": "seller_example_ooo",
+        "environment": "test",
+        "subscriberRef": "books-eur-org-beta",
+        "recipientRef": "recipient_books_eur",
+        "bookRef": "book_eur_ar",
+        "permissions": { "read": true, "post": true, "ack": true },
+        "coverage": {
+          "organizations": ["org_beta"],
+          "currencies": ["EUR"]
+        }
+      }
+    }
+  ],
+  "rejected": [
+    {
+      "id": "wrong_installation",
+      "reason": "billium.auth.denied",
+      "mutatedField": "installationRef",
+      "value": "inst_other"
+    },
+    {
+      "id": "wrong_seller",
+      "reason": "billium.auth.denied",
+      "mutatedField": "sellerRef",
+      "value": "seller_other"
+    },
+    {
+      "id": "wrong_environment",
+      "reason": "billium.auth.denied",
+      "mutatedField": "environment",
+      "value": "live"
+    },
+    {
+      "id": "wrong_tenant",
+      "reason": "billium.auth.denied",
+      "mutatedField": "tenantRef",
+      "value": "ten_01J00000000000000000000001"
+    },
+    {
+      "id": "wrong_subscriber",
+      "reason": "billium.auth.denied",
+      "mutatedField": "subscriberRef",
+      "value": "books-other"
+    },
+    {
+      "id": "wrong_recipient",
+      "reason": "billium.auth.denied",
+      "mutatedField": "recipientRef",
+      "value": "recipient_other"
+    },
+    {
+      "id": "wrong_book",
+      "reason": "billium.auth.denied",
+      "mutatedField": "bookRef",
+      "value": "book_other"
+    },
+    {
+      "id": "partial_currency_ack",
+      "reason": "billium.auth.denied",
+      "verifiedOrganizations": ["org_alpha", "org_beta"],
+      "verifiedCurrencies": ["RUB"]
+    },
+    {
+      "id": "partial_organization_ack",
+      "reason": "billium.auth.denied",
+      "verifiedOrganizations": ["org_alpha"],
+      "verifiedCurrencies": ["EUR", "RUB"]
+    },
+    {
+      "id": "incompatible_schema",
+      "reason": "billium.schema.unsupported",
+      "schema": "billium.accounting.subscription.v99"
+    }
+  ]
+}

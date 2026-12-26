@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:billium:spec:2027-01:accounting/subscription.v1.json",
+  "title": "AccountingSubscriptionV1",
+  "description": "Strict JSON Schema Draft 2020-12 binding a Billium accounting export five-tuple (tenant, installation, seller, environment, subscriber) to a consumer recipient and ledger book, with separated read/post/ack permissions and explicit full cursor coverage.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "tenantRef",
+    "installationRef",
+    "sellerRef",
+    "environment",
+    "subscriberRef",
+    "recipientRef",
+    "bookRef",
+    "permissions",
+    "coverage"
+  ],
+  "properties": {
+    "schema": {
+      "const": "billium.accounting.subscription.v1"
+    },
+    "tenantRef": {
+      "type": "string",
+      "pattern": "^ten_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    },
+    "installationRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "sellerRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "environment": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "subscriberRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "recipientRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "bookRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["read", "post", "ack"],
+      "properties": {
+        "read": { "type": "boolean" },
+        "post": { "type": "boolean" },
+        "ack": { "type": "boolean" }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["organizations", "currencies"],
+      "properties": {
+        "organizations": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "currencies": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          }
+        }
+      }
+    }
+  }
+}
