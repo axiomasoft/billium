@@ -1,0 +1,50 @@
+{
+  "contract": {
+    "schema": "billium.accounting.read_bounds.v1",
+    "minPageLimit": 1,
+    "maxPageLimit": 100,
+    "emptyPagePreservesAfterCursor": true,
+    "zeroBalanceReturnsThreeZeros": true,
+    "rejectsMissingPositiveBalanceCursor": true,
+    "archiveRequiresTrailingLf": true,
+    "ackRequiresCommittedContiguousPrefix": true
+  },
+  "backwardCompatibleWith": [
+    "billium.accounting.fact.v1",
+    "billium.accounting.page.v1",
+    "billium.accounting.archive.v1",
+    "billium.accounting.ack.v1",
+    "billium.reconciliation.subledger_balance.v1"
+  ],
+  "pageBounds": {
+    "valid": [
+      { "afterCursor": "0", "limit": 1 },
+      { "afterCursor": "0", "limit": 100 },
+      { "afterCursor": "10450", "limit": 1 },
+      { "afterCursor": "9223372036854775807", "limit": 100 }
+    ],
+    "rejected": [
+      { "afterCursor": "-1", "limit": 1, "reason": "billium.validation.invalid" },
+      { "afterCursor": "0", "limit": 0, "reason": "billium.validation.invalid" },
+      { "afterCursor": "0", "limit": 101, "reason": "billium.validation.invalid" },
+      { "afterCursor": "01", "limit": 1, "reason": "billium.validation.invalid" }
+    ]
+  },
+  "balanceCursorZero": {
+    "schema": "billium.reconciliation.subledger_balance.v1",
+    "currency": "RUB",
+    "atCursorSeq": "0",
+    "openReceivablesMinor": "0",
+    "unappliedCashMinor": "0",
+    "openExposuresMinor": "0",
+    "digest": "sha256:cacac1004bb0f31466790b8c75fbd8add1fa2aa0aede9bd681178952e7365408"
+  },
+  "rejectedExamples": [
+    { "id": "missing_positive_balance_cursor", "atCursorSeq": "99999", "reason": "billium.validation.invalid" },
+    { "id": "negative_balance_cursor", "atCursorSeq": "-1", "reason": "billium.validation.invalid" },
+    { "id": "truncated_ndjson_line", "reason": "billium.validation.invalid" },
+    { "id": "gapped_ack_prefix", "committed": [10, 11, 13], "requested": "13", "reason": "billium.validation.invalid" },
+    { "id": "missing_ack_position", "committed": [10448, 10449], "requested": "10447", "reason": "billium.validation.invalid" },
+    { "id": "empty_page_moved_through", "afterCursor": "10", "throughCursor": "11", "reason": "billium.validation.invalid" }
+  ]
+}
