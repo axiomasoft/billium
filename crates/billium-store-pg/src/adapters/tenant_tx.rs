@@ -42,28 +42,24 @@ impl PgStore {
 
     /// Starts a read-only repeatable snapshot under the caller's RLS scope.
     pub async fn begin_read(&self, scope: &TenantScope) -> Result<TenantTx, StoreError> {
-        self.begin_observation(scope, "", false).await
+        self.begin_profile(scope, TxProfile::SellerRead).await
     }
 
     /// Starts the transaction shared by all participants of a root command.
     pub async fn begin_write(&self, scope: &TenantScope) -> Result<TenantTx, StoreError> {
-        self.begin_observation(scope, "", true).await
+        self.begin_profile(scope, TxProfile::SellerWrite).await
     }
 
     /// Starts a financial-session control transaction on the dedicated billium_cutover pool.
     pub async fn begin_cutover(&self, scope: &TenantScope) -> Result<TenantTx, StoreError> {
-        self.begin_scoped(scope, "", "", true, "billium_cutover")
-            .await
+        self.begin_profile(scope, TxProfile::CutoverWrite).await
     }
 
     pub(super) async fn begin_feed_snapshot(
         &self,
         scope: &TenantScope,
     ) -> Result<TenantTx, StoreError> {
-        let tx = self
-            .acquire_tx("BEGIN ISOLATION LEVEL REPEATABLE READ")
-            .await?;
-        self.bind_scope(tx, scope, "", "", "billium_app").await
+        self.begin_profile(scope, TxProfile::FeedSnapshot).await
     }
 
     pub(super) async fn begin_observation(
@@ -72,8 +68,14 @@ impl PgStore {
         observation: &str,
         write: bool,
     ) -> Result<TenantTx, StoreError> {
-        self.begin_scoped(scope, observation, "", write, "billium_app")
-            .await
+        self.begin_profile(
+            scope,
+            TxProfile::Observation {
+                scope: observation,
+                write,
+            },
+        )
+        .await
     }
 
     pub(super) async fn begin_routing(
@@ -82,26 +84,26 @@ impl PgStore {
         namespace: &str,
         write: bool,
     ) -> Result<TenantTx, StoreError> {
-        self.begin_scoped(scope, "", namespace, write, "billium_app")
+        self.begin_profile(scope, TxProfile::IntentRouting { namespace, write })
             .await
     }
 
-    async fn begin_scoped(
+    async fn begin_profile(
         &self,
         scope: &TenantScope,
-        observation: &str,
-        namespace: &str,
-        write: bool,
-        role: &str,
+        profile: TxProfile<'_>,
     ) -> Result<TenantTx, StoreError> {
-        let begin_sql = if write {
-            "BEGIN ISOLATION LEVEL READ COMMITTED"
-        } else {
-            "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
-        };
-        let tx = self.acquire_tx(begin_sql).await?;
-        self.bind_scope(tx, scope, observation, namespace, role)
-            .await
+        let (observation, namespace) = profile.scoped_parameters()?;
+        let tx = self.acquire_tx(profile.begin_sql()).await?;
+        self.bind_scope(
+            tx,
+            scope,
+            observation,
+            namespace,
+            profile.role(),
+            profile.expected_read_only(),
+        )
+        .await
     }
 
     async fn acquire_tx(
@@ -133,6 +135,7 @@ impl PgStore {
         observation: &str,
         namespace: &str,
         role: &str,
+        expected_read_only: &str,
     ) -> Result<TenantTx, StoreError> {
         // First statement after BEGIN. Every setting is transaction-local, including
         // the search path. Put pg_temp last so temp relations cannot shadow our schema.
@@ -142,6 +145,7 @@ impl PgStore {
                     EXISTS (SELECT FROM pg_catalog.pg_namespace
                              WHERE nspname::text = $5 AND pg_catalog.has_schema_privilege(oid, 'USAGE')
                                AND NOT pg_catalog.has_schema_privilege(oid, 'CREATE')),
+                    pg_catalog.current_setting('transaction_read_only') = $9,
                     pg_catalog.set_config('billium.tenant_id', $1, true),
                     pg_catalog.set_config('billium.installation_ref', $2, true),
                     pg_catalog.set_config('billium.seller_ref', $3, true),
@@ -161,13 +165,14 @@ impl PgStore {
         .bind(observation)
         .bind(namespace)
         .bind(role)
+        .bind(expected_read_only)
         .fetch_one(&mut *tx)
         .await
         .inspect_err(|error| self.metrics.observe_error(error))?;
         if settings.try_get::<i32, _>(0)? != 19 {
             return Err(StoreError::UnsupportedVersion);
         }
-        if !settings.try_get::<bool, _>(1)? {
+        if !settings.try_get::<bool, _>(1)? || !settings.try_get::<bool, _>(3)? {
             return Err(StoreError::RuntimeRole);
         }
         if !settings.try_get::<bool, _>(2)? {
@@ -175,15 +180,93 @@ impl PgStore {
         }
         Ok(TenantTx {
             tx,
-            accounting: self
-                .accounting
-                .as_ref()
-                .filter(|export| &export.scope == scope)
-                .cloned(),
+            accounting: if expected_read_only == "off" {
+                self.accounting
+                    .as_ref()
+                    .filter(|export| &export.scope == scope)
+                    .cloned()
+            } else {
+                None
+            },
             metrics: self.metrics.clone(),
             event_destinations: Vec::new(),
         })
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TxProfile<'a> {
+    SellerRead,
+    SellerWrite,
+    CutoverWrite,
+    FeedSnapshot,
+    Observation { scope: &'a str, write: bool },
+    IntentRouting { namespace: &'a str, write: bool },
+}
+
+impl<'a> TxProfile<'a> {
+    fn begin_sql(self) -> &'static str {
+        match self {
+            Self::SellerRead
+            | Self::Observation { write: false, .. }
+            | Self::IntentRouting { write: false, .. } => {
+                "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
+            }
+            Self::FeedSnapshot => "BEGIN ISOLATION LEVEL REPEATABLE READ",
+            Self::SellerWrite
+            | Self::CutoverWrite
+            | Self::Observation { write: true, .. }
+            | Self::IntentRouting { write: true, .. } => "BEGIN ISOLATION LEVEL READ COMMITTED",
+        }
+    }
+
+    fn expected_read_only(self) -> &'static str {
+        match self {
+            Self::SellerRead
+            | Self::Observation { write: false, .. }
+            | Self::IntentRouting { write: false, .. } => "on",
+            Self::SellerWrite
+            | Self::CutoverWrite
+            | Self::FeedSnapshot
+            | Self::Observation { write: true, .. }
+            | Self::IntentRouting { write: true, .. } => "off",
+        }
+    }
+
+    fn role(self) -> &'static str {
+        match self {
+            Self::CutoverWrite => "billium_cutover",
+            _ => "billium_app",
+        }
+    }
+
+    fn scoped_parameters(self) -> Result<(&'a str, &'a str), StoreError> {
+        let (observation, namespace) = match self {
+            Self::SellerRead | Self::SellerWrite | Self::CutoverWrite | Self::FeedSnapshot => {
+                ("", "")
+            }
+            Self::Observation { scope, .. } => {
+                if !is_valid_scope_parameter(scope) {
+                    return Err(StoreError::RuntimeRole);
+                }
+                (scope, "")
+            }
+            Self::IntentRouting { namespace, .. } => {
+                if !is_valid_scope_parameter(namespace) {
+                    return Err(StoreError::RuntimeRole);
+                }
+                ("", namespace)
+            }
+        };
+        if !observation.is_empty() && !namespace.is_empty() {
+            return Err(StoreError::RuntimeRole);
+        }
+        Ok((observation, namespace))
+    }
+}
+
+fn is_valid_scope_parameter(value: &str) -> bool {
+    !value.is_empty() && !value.trim().is_empty() && !value.contains('\0')
 }
 
 /// Active, scoped transaction. Dropping it without committing rolls it back.
@@ -221,10 +304,147 @@ impl TenantTx {
 
     /// Explicitly discards every participant's writes.
     pub async fn rollback(self) -> Result<(), StoreError> {
+        let metrics = self.metrics;
         self.tx
             .rollback()
             .await
-            .inspect_err(|error| self.metrics.observe_error(error))
+            .inspect_err(|error| metrics.observe_error(error))
             .map_err(Into::into)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profile_separates_read_write_observation_and_intent_modes() {
+        let cases = [
+            (TxProfile::SellerRead, ("", ""), "on", "billium_app", true),
+            (
+                TxProfile::SellerWrite,
+                ("", ""),
+                "off",
+                "billium_app",
+                false,
+            ),
+            (
+                TxProfile::CutoverWrite,
+                ("", ""),
+                "off",
+                "billium_cutover",
+                false,
+            ),
+            (
+                TxProfile::FeedSnapshot,
+                ("", ""),
+                "off",
+                "billium_app",
+                false,
+            ),
+            (
+                TxProfile::Observation {
+                    scope: "payment.observation|src|L1|p1",
+                    write: false,
+                },
+                ("payment.observation|src|L1|p1", ""),
+                "on",
+                "billium_app",
+                true,
+            ),
+            (
+                TxProfile::Observation {
+                    scope: "payment.observation|src|L1|p1",
+                    write: true,
+                },
+                ("payment.observation|src|L1|p1", ""),
+                "off",
+                "billium_app",
+                false,
+            ),
+            (
+                TxProfile::IntentRouting {
+                    namespace: "intent-service",
+                    write: false,
+                },
+                ("", "intent-service"),
+                "on",
+                "billium_app",
+                true,
+            ),
+            (
+                TxProfile::IntentRouting {
+                    namespace: "intent-service",
+                    write: true,
+                },
+                ("", "intent-service"),
+                "off",
+                "billium_app",
+                false,
+            ),
+        ];
+        for (profile, params, ro, role, sql_ro) in cases {
+            assert_eq!(profile.scoped_parameters().ok(), Some(params));
+            assert_eq!(profile.expected_read_only(), ro);
+            assert_eq!(profile.role(), role);
+            assert_eq!(profile.begin_sql().ends_with("READ ONLY"), sql_ro);
+        }
+
+        for invalid in ["", "   ", "\t\n", "bad\0scope"] {
+            for write in [false, true] {
+                assert!(matches!(
+                    TxProfile::Observation {
+                        scope: invalid,
+                        write
+                    }
+                    .scoped_parameters(),
+                    Err(StoreError::RuntimeRole)
+                ));
+                assert!(matches!(
+                    TxProfile::IntentRouting {
+                        namespace: invalid,
+                        write
+                    }
+                    .scoped_parameters(),
+                    Err(StoreError::RuntimeRole)
+                ));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_empty_observation_or_routing_profile_before_checkout() {
+        let Ok(pool) = PgPool::connect_lazy("postgres://127.0.0.1:1/unused") else {
+            panic!("lazy pool creation must succeed");
+        };
+        let Ok(schema) = BillingSchema::new("billing_test") else {
+            panic!("valid schema must parse");
+        };
+        let store = PgStore::new(pool, schema);
+        let Ok(scope) = TenantScope::new(
+            "ten_01J00000000000000000000000",
+            "inst-s",
+            "seller-s",
+            "test",
+        ) else {
+            panic!("valid scope must parse");
+        };
+
+        assert!(matches!(
+            store.begin_observation(&scope, "", false).await,
+            Err(StoreError::RuntimeRole)
+        ));
+        assert!(matches!(
+            store.begin_observation(&scope, "  ", true).await,
+            Err(StoreError::RuntimeRole)
+        ));
+        assert!(matches!(
+            store.begin_routing(&scope, "", false).await,
+            Err(StoreError::RuntimeRole)
+        ));
+        assert!(matches!(
+            store.begin_routing(&scope, "bad\0ns", true).await,
+            Err(StoreError::RuntimeRole)
+        ));
     }
 }
