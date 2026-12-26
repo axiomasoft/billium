@@ -1,3 +1,4 @@
+use super::request_auth::{authenticate_with_kid, unique};
 use super::{BODY_LIMIT, Input, authenticate, sign_outcome};
 use axum::{
     Extension, Router,
@@ -9,12 +10,13 @@ use axum::{
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use billium_core::{DecimalId, ProblemCode, ProblemDetails, scan_json_strict};
 use billium_finbridge::{AckFacts, FactPage, FactWatermark, ReadBalance, ReadFacts};
+use billium_platform::valid_reference;
 use billium_ports::{CommandBus, SemanticQuery, WireSigner};
-use billium_store_pg::{PgStore, TenantScope};
+use billium_store_pg::{AdmittedAckFacts, PgStore, TenantScope};
 use billium_wire::{Ed25519Signer, Ed25519Verifier, WIRE_SIGNATURE_HEADER, sign_json};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 /// Host-provisioned exporter grant for a single seller and subscriber.
 pub struct AccountingSubscriber {
@@ -23,6 +25,7 @@ pub struct AccountingSubscriber {
     subscriber: String,
     verifier: Ed25519Verifier,
     signer: Ed25519Signer,
+    owner_keys: BTreeMap<String, String>,
 }
 
 impl AccountingSubscriber {
@@ -43,7 +46,32 @@ impl AccountingSubscriber {
             subscriber,
             verifier,
             signer,
+            owner_keys: BTreeMap::new(),
         })
+    }
+
+    /// Bind verified Ed25519 key identifiers (`kid`) to authenticated ACK owner references.
+    /// Each `kid` maps to at most one owner; multiple `kid`s may share an owner for rotation.
+    pub fn with_owner_keys(
+        mut self,
+        bindings: impl IntoIterator<Item = (String, String)>,
+    ) -> Result<Self, ProblemCode> {
+        for (kid, owner) in bindings {
+            if kid.is_empty()
+                || !kid.bytes().all(|b| b.is_ascii_graphic() && b != b';')
+                || !valid_reference(&owner)
+            {
+                return Err(ProblemCode::ValidationInvalid);
+            }
+            match self.owner_keys.get(&kid) {
+                Some(existing) if existing != &owner => return Err(ProblemCode::ValidationInvalid),
+                Some(_) => {}
+                None => {
+                    self.owner_keys.insert(kid, owner);
+                }
+            }
+        }
+        Ok(self)
     }
 
     fn envelope(&self, schema: &str) -> Value {
@@ -232,7 +260,11 @@ async fn read_page(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Ack {
+struct AckV1 {
+    #[expect(
+        dead_code,
+        reason = "validated by schema discriminator before decoding"
+    )]
     schema: String,
     tenant_ref: String,
     installation_ref: String,
@@ -242,13 +274,49 @@ struct Ack {
     acked_cursor_seq: DecimalId,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AckV2 {
+    #[expect(
+        dead_code,
+        reason = "validated by schema discriminator before decoding"
+    )]
+    schema: String,
+    tenant_ref: String,
+    installation_ref: String,
+    seller_ref: String,
+    environment: String,
+    subscriber_ref: String,
+    owner_ref: String,
+    generation: DecimalId,
+    attempt_ref: String,
+    acked_cursor_seq: DecimalId,
+}
+
+fn check_ack_scope(
+    service: &AccountingSubscriber,
+    tenant: &str,
+    installation: &str,
+    seller: &str,
+    environment: &str,
+    subscriber: &str,
+) -> Result<(), ProblemCode> {
+    if (tenant, installation, seller, environment) != service.scope.parts()
+        || subscriber != service.subscriber
+    {
+        return Err(ProblemCode::AuthDenied);
+    }
+    Ok(())
+}
+
 async fn ack(
     State(service): State<Arc<AccountingSubscriber>>,
     Path(seller): Path<String>,
     req: Request,
 ) -> Response {
     let outcome = async {
-        let doc = authenticate(
+        let idempotency_header = unique(req.headers(), "idempotency-key")?.map(str::to_owned);
+        let (kid, doc) = authenticate_with_kid(
             req,
             &service.verifier,
             &service.scope,
@@ -257,37 +325,88 @@ async fn ack(
         )
         .await?;
         check_seller(&service, &seller)?;
-        let ack: Ack = doc.decode().map_err(|_| ProblemCode::ValidationInvalid)?;
-        if (
-            ack.tenant_ref.as_str(),
-            ack.installation_ref.as_str(),
-            ack.seller_ref.as_str(),
-            ack.environment.as_str(),
-        ) != service.scope.parts()
-            || ack.subscriber_ref != service.subscriber
-        {
-            return Err(ProblemCode::AuthDenied.into());
+        let raw: Value = doc.decode().map_err(|_| ProblemCode::ValidationInvalid)?;
+        let schema = raw
+            .get("schema")
+            .and_then(Value::as_str)
+            .ok_or(ProblemCode::ValidationInvalid)?;
+        match schema {
+            "billium.accounting.ack.v1" => {
+                let ack: AckV1 =
+                    serde_json::from_value(raw).map_err(|_| ProblemCode::ValidationInvalid)?;
+                check_ack_scope(
+                    &service,
+                    &ack.tenant_ref,
+                    &ack.installation_ref,
+                    &ack.seller_ref,
+                    &ack.environment,
+                    &ack.subscriber_ref,
+                )?;
+                let through = service
+                    .store
+                    .dispatch(
+                        &service.scope,
+                        &ack.acked_cursor_seq.to_string(),
+                        AckFacts {
+                            subscriber: ack.subscriber_ref,
+                            through: ack.acked_cursor_seq,
+                        },
+                    )
+                    .await?;
+                if through.get() < ack.acked_cursor_seq.get() {
+                    return Err(ProblemCode::LookupUnavailable.into());
+                }
+                let mut receipt = service.envelope("billium.accounting.ack_receipt.v1");
+                receipt["ackedCursorSeq"] = json!(through);
+                Ok((200, receipt))
+            }
+            "billium.accounting.ack.v2" => {
+                let ack: AckV2 =
+                    serde_json::from_value(raw).map_err(|_| ProblemCode::ValidationInvalid)?;
+                check_ack_scope(
+                    &service,
+                    &ack.tenant_ref,
+                    &ack.installation_ref,
+                    &ack.seller_ref,
+                    &ack.environment,
+                    &ack.subscriber_ref,
+                )?;
+                if !valid_reference(&ack.owner_ref)
+                    || !valid_reference(&ack.attempt_ref)
+                    || idempotency_header
+                        .as_deref()
+                        .is_some_and(|hdr| hdr != ack.attempt_ref)
+                {
+                    return Err(ProblemCode::ValidationInvalid.into());
+                }
+                // Bind the claimed owner to the verified Ed25519 key identifier.
+                if service.owner_keys.get(&kid).map(String::as_str) != Some(ack.owner_ref.as_str())
+                {
+                    return Err(ProblemCode::AuthDenied.into());
+                }
+                let saved = service
+                    .store
+                    .dispatch(
+                        &service.scope,
+                        &ack.attempt_ref,
+                        AdmittedAckFacts {
+                            subscriber: ack.subscriber_ref,
+                            owner_ref: ack.owner_ref,
+                            generation: ack.generation.get(),
+                            through: ack.acked_cursor_seq,
+                        },
+                    )
+                    .await?;
+                let mut receipt = service.envelope("billium.accounting.ack_receipt.v2");
+                receipt["attemptRef"] = json!(saved.attempt_ref);
+                receipt["ownerRef"] = json!(saved.owner_ref);
+                receipt["generation"] = json!(saved.generation.to_string());
+                receipt["requestedSeq"] = json!(saved.requested_seq.to_string());
+                receipt["acceptedSeq"] = json!(saved.accepted_seq.to_string());
+                Ok((200, receipt))
+            }
+            _ => Err(ProblemCode::SchemaUnsupported.into()),
         }
-        if ack.schema != "billium.accounting.ack.v1" {
-            return Err(ProblemCode::SchemaUnsupported.into());
-        }
-        let through = service
-            .store
-            .dispatch(
-                &service.scope,
-                &ack.acked_cursor_seq.to_string(),
-                AckFacts {
-                    subscriber: ack.subscriber_ref,
-                    through: ack.acked_cursor_seq,
-                },
-            )
-            .await?;
-        if through.get() < ack.acked_cursor_seq.get() {
-            return Err(ProblemCode::LookupUnavailable.into());
-        }
-        let mut receipt = service.envelope("billium.accounting.ack_receipt.v1");
-        receipt["ackedCursorSeq"] = json!(through);
-        Ok((200, receipt))
     }
     .await;
     let mut response = sign_outcome(&service.signer, outcome);

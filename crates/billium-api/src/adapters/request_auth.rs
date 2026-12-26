@@ -40,6 +40,18 @@ pub(super) async fn authenticate(
     store: &impl CommandBus<ReserveHttpNonce, Context = TenantScope, Receipt = ()>,
     input: Input,
 ) -> Result<StrictJson, ProblemDetails> {
+    authenticate_with_kid(req, verifier, scope, store, input)
+        .await
+        .map(|(_, doc)| doc)
+}
+
+pub(super) async fn authenticate_with_kid(
+    req: Request,
+    verifier: &Ed25519Verifier,
+    scope: &TenantScope,
+    store: &impl CommandBus<ReserveHttpNonce, Context = TenantScope, Receipt = ()>,
+    input: Input,
+) -> Result<(String, StrictJson), ProblemDetails> {
     let (parts, body) = req.into_parts();
     let sig = unique(&parts.headers, WIRE_SIGNATURE_HEADER)?.ok_or(DENIED)?;
     let idempotency_key = unique(&parts.headers, "idempotency-key")?;
@@ -75,9 +87,9 @@ pub(super) async fn authenticate(
         "idempotencyKey":idempotency_key,
         "requestSha256":sha256_digest(&canonical), "expiresAt":expiry, "nonce":nonce,
     });
-    verify_json(verifier, sig, frame.to_string().as_bytes()).map_err(|_| DENIED)?;
+    let (kid, _) = verify_json(verifier, sig, frame.to_string().as_bytes()).map_err(|_| DENIED)?;
     store
         .dispatch(scope, nonce, ReserveHttpNonce(expires_at))
         .await?;
-    Ok(document)
+    Ok((kid.to_owned(), document))
 }
