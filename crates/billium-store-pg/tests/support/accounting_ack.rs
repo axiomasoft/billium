@@ -176,6 +176,7 @@ pub(super) async fn wait_blocked(admin: &mut PgConnection, blocker: i32, waiter:
     Ok(())
 }
 
+#[allow(dead_code)]
 pub(super) async fn upgrade_from_47_preserves_legacy_ack(pg: &TestPg19, tenant: &str) -> Result {
     let schema = BillingSchema::new("ack_legacy_upgrade")?;
     let quoted = format!("\"{}\"", schema.as_str());

@@ -10,7 +10,10 @@ pub use admission::{
     AckAdmission, AckAdmissionAction, AckAdmissionState, AckTransitionCommand, AckTransitionRecord,
     ReadAckTransition,
 };
-pub use cursors::{AckReceipt, AckState, AdmittedAckFacts, ReadAckAttempt, ReadAckState};
+pub use cursors::{
+    AckOutcome, AckReceipt, AckState, AdmittedAckFacts, ReadAckAttempt, ReadAckOutcome,
+    ReadAckState,
+};
 
 use super::receipt::unavailable;
 use crate::{TenantScope, TenantTx};
