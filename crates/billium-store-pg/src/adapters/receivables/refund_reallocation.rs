@@ -190,7 +190,7 @@ async fn load_hold_reconciliation(
                 coalesce(sum(a.reversed_minor - a.placed_minor), 0)::bigint AS released_minor
          FROM billium_allocation a
          JOIN billium_obligation o ON o.id = a.obligation_id
-         WHERE a.payment_id = $1 AND a.cause = 'refund'
+         WHERE a.payment_id = $1 AND a.cause = 'refund' AND a.reverses_id IS NOT NULL
          GROUP BY o.obligation_ref",
     )
     .bind(payment_id)
@@ -291,7 +291,7 @@ impl PgRefundReallocator {
     ) -> Result<ConfirmedRefundReallocationOutcome, ProblemCode> {
         if !valid_reference(&self.source_authority)
             || !valid_reference(&req.payment_ref)
-            || command_key.is_empty()
+            || !valid_reference(command_key)
         {
             return Err(ProblemCode::ValidationInvalid);
         }
@@ -355,6 +355,7 @@ impl PgRefundReallocator {
         if let Some(expected) = req.expected_refunded_minor {
             payload.insert("expectedRefundedMinor".into(), json!(expected.to_string()));
         }
+        payload.insert("sourceAuthority".into(), json!(self.source_authority));
         let op = PaymentReallocation::with_approved_policy(
             self.source_authority.clone(),
             at,

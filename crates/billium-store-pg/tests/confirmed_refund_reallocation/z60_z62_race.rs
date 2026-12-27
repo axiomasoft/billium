@@ -359,6 +359,18 @@ pub(super) async fn verify_z60_z62_races_restart_rls(
         .filter(|r| matches!(r, Ok(ConfirmedRefundReallocationOutcome::Reallocated { receipt }) if !receipt.replayed))
         .count();
     assert_eq!(applied_count, 1);
+    let non_winner_ok = [&d_a, &d_b]
+        .into_iter()
+        .filter(|r| !matches!(r, Ok(ConfirmedRefundReallocationOutcome::Reallocated { receipt }) if !receipt.replayed))
+        .all(|r| matches!(
+            r,
+            Ok(ConfirmedRefundReallocationOutcome::NoReallocationNeeded { .. })
+                | Err(ProblemCode::ValidationInvalid | ProblemCode::IdempotencyConflict)
+        ));
+    assert!(
+        non_winner_ok,
+        "unexpected losing race outcome: {d_a:?} / {d_b:?}"
+    );
     assert_eq!(
         line_pair(ledger, &race_inv, &race_a, &race_b).await?,
         (5_333, 8_667)
@@ -392,6 +404,26 @@ pub(super) async fn verify_z60_z62_races_restart_rls(
         .await?;
     let after = into_reallocated(replay_after)?;
     assert!(after.replayed && after.id == rec_a.id);
+
+    // Cross-source-authority isolation: another authority in the same seller cannot replay
+    // `AUTHORITY`'s receipt using the same command_key and request body.
+    let other_authority = PgRefundReallocator::with_approved_policy(
+        restarted.clone(),
+        "authority-other",
+        REFUND_POLICY_L09_PROPORTIONAL_V1,
+    )?;
+    assert_eq!(
+        other_authority
+            .reconcile(
+                &restarted_ledger.ctx,
+                id(562)?,
+                "k-race-same",
+                ledger.at,
+                &race_req,
+            )
+            .await,
+        Err(ProblemCode::IdempotencyConflict)
+    );
 
     // FORCE RLS: seller-f cannot read or reallocate seller-p's payment.
     let ctx_f = context(scope_f)?;
