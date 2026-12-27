@@ -1,7 +1,7 @@
 use billium_core::ProblemCode;
 use billium_ledger::{
-    AllocationByOperation, PaymentStatus, ReadPaymentStatus, ReadRefundAuthorization,
-    RefundAuthorization,
+    AllocationByOperation, AllocationRecord, PaymentStatus, ReadAllocationByRef, ReadPaymentStatus,
+    ReadRefundAuthorization, RefundAuthorization,
 };
 use billium_platform::{JsonObject, ReceiptResult, valid_reference};
 use billium_ports::{PortFuture, SemanticQuery};
@@ -114,6 +114,80 @@ impl SemanticQuery<AllocationByOperation> for PgStore {
                 .collect::<Result<_, _>>()?;
             tx.commit().await.map_err(problem)?;
             Ok(receipts)
+        })
+    }
+}
+
+impl SemanticQuery<ReadAllocationByRef> for PgStore {
+    type Context = TenantScope;
+    type Output = Option<AllocationRecord>;
+
+    fn execute<'a>(
+        &'a self,
+        ctx: &'a TenantScope,
+        query: ReadAllocationByRef,
+    ) -> PortFuture<'a, Self::Output> {
+        Box::pin(async move {
+            if !valid_reference(&query.billing_account_ref)
+                || query.allocation_ref.is_empty()
+                || query.allocation_ref.len() > 240
+                || query.allocation_ref.contains('\0')
+            {
+                return Err(ProblemCode::ValidationInvalid.into());
+            }
+            let entry_ref = if query.allocation_ref.starts_with("allocation:")
+                || query.allocation_ref.starts_with("reversal:")
+            {
+                query.allocation_ref
+            } else {
+                format!("allocation:{}", query.allocation_ref)
+            };
+            let mut tx = self.begin_read(ctx).await.map_err(problem)?;
+            let row = sqlx::query(
+                "SELECT a.id, a.entry_ref, a.billing_account_ref, o.obligation_ref, o.basis_ref,
+                        p.source_authority, p.operation_ref, c.credit_ref,
+                        a.currency, a.placed_minor, a.reversed_minor, a.reverses_id,
+                        a.cause, a.posted_seq,
+                        to_char(a.occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS occurred_at
+                 FROM billium_allocation a
+                 JOIN billium_obligation o ON o.id = a.obligation_id
+                 LEFT JOIN billium_observed_payment p ON p.id = a.payment_id
+                 LEFT JOIN billium_customer_credit c ON c.id = a.credit_id
+                 WHERE a.billing_account_ref = $1 AND a.entry_ref = $2",
+            )
+            .bind(&query.billing_account_ref)
+            .bind(&entry_ref)
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(unavailable)?;
+            tx.commit().await.map_err(problem)?;
+
+            let Some(row) = row else {
+                return Ok(None);
+            };
+            let currency: String = row.try_get("currency").map_err(unavailable)?;
+            let occurred_at: String = row.try_get("occurred_at").map_err(unavailable)?;
+            Ok(Some(AllocationRecord {
+                allocation_id: row.try_get("id").map_err(unavailable)?,
+                entry_ref: row.try_get("entry_ref").map_err(unavailable)?,
+                billing_account_ref: row.try_get("billing_account_ref").map_err(unavailable)?,
+                obligation_ref: row.try_get("obligation_ref").map_err(unavailable)?,
+                basis_ref: row.try_get("basis_ref").map_err(unavailable)?,
+                source_authority: row.try_get("source_authority").map_err(unavailable)?,
+                operation_ref: row.try_get("operation_ref").map_err(unavailable)?,
+                credit_ref: row.try_get("credit_ref").map_err(unavailable)?,
+                placed: money(row.try_get("placed_minor").map_err(unavailable)?, &currency)?,
+                reversed: money(
+                    row.try_get("reversed_minor").map_err(unavailable)?,
+                    &currency,
+                )?,
+                reverses_id: row.try_get("reverses_id").map_err(unavailable)?,
+                cause: row.try_get("cause").map_err(unavailable)?,
+                posted_seq: row.try_get("posted_seq").map_err(unavailable)?,
+                occurred_at: occurred_at
+                    .parse()
+                    .map_err(|_| ProblemCode::LookupUnavailable)?,
+            }))
         })
     }
 }

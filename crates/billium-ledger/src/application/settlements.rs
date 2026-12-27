@@ -1,4 +1,5 @@
-use billium_core::{CurrencyCode, Money, decimal_i64};
+use billium_core::{CurrencyCode, Money, ProblemCode, decimal_i64};
+use billium_platform::valid_reference;
 use serde::{Deserialize, Serialize};
 
 /// Freeze the ordered obligations eligible for funds observed under a business intent.
@@ -52,7 +53,7 @@ pub struct CloseSettlementIntent {
 }
 
 /// Exactly one source of funds.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
     rename_all = "snake_case",
@@ -75,7 +76,7 @@ pub enum AllocationSource {
 }
 
 /// Apply an exact amount to one obligation.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Allocate {
     /// Billing account shared by source and target.
@@ -90,6 +91,70 @@ pub struct Allocate {
     pub source: AllocationSource,
     /// Placement reason.
     pub cause: String,
+}
+
+impl Allocate {
+    /// Deterministic `allocation_ref` bound 1:1 to a confirmed payment source and obligation.
+    pub fn confirmed_part_ref(
+        source_authority: &str,
+        operation_ref: &str,
+        obligation_ref: &str,
+    ) -> Result<String, ProblemCode> {
+        if !valid_reference(source_authority)
+            || !valid_reference(operation_ref)
+            || !valid_reference(obligation_ref)
+        {
+            return Err(ProblemCode::ValidationInvalid);
+        }
+        use percent_encoding::utf8_percent_encode;
+        let encode = crate::domain::REFERENCE_ESCAPE;
+        let encoded = format!(
+            "confirmed:{}:{}:{}",
+            utf8_percent_encode(source_authority, encode),
+            utf8_percent_encode(operation_ref, encode),
+            utf8_percent_encode(obligation_ref, encode),
+        );
+        if encoded.len() > 200 {
+            Ok(format!(
+                "confirmed:{}",
+                billium_core::sha256_digest(encoded.as_bytes())
+            ))
+        } else {
+            Ok(encoded)
+        }
+    }
+
+    /// Build a deterministic allocation command for one confirmed payment part and obligation.
+    pub fn for_confirmed_obligation(
+        billing_account_ref: impl Into<String>,
+        source_authority: impl Into<String>,
+        operation_ref: impl Into<String>,
+        obligation_ref: impl Into<String>,
+        money: Money,
+        cause: impl Into<String>,
+    ) -> Result<Self, ProblemCode> {
+        let billing_account_ref = billing_account_ref.into();
+        let source_authority = source_authority.into();
+        let operation_ref = operation_ref.into();
+        let obligation_ref = obligation_ref.into();
+        let cause = cause.into();
+        if money.minor <= 0 || !valid_reference(&billing_account_ref) || !valid_reference(&cause) {
+            return Err(ProblemCode::ValidationInvalid);
+        }
+        let allocation_ref =
+            Self::confirmed_part_ref(&source_authority, &operation_ref, &obligation_ref)?;
+        Ok(Self {
+            billing_account_ref,
+            allocation_ref,
+            obligation_ref,
+            money,
+            source: AllocationSource::Payment {
+                source_authority,
+                operation_ref,
+            },
+            cause,
+        })
+    }
 }
 
 /// Reverse a whole placement and optionally place a smaller amount back on the same pair.

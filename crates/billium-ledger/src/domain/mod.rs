@@ -4,6 +4,8 @@ mod allocation_distribution;
 pub use allocation_distribution::*;
 mod allocation_distribution_eval;
 pub use allocation_distribution_eval::evaluate_allocation_distribution;
+mod allocation_recovery;
+pub use allocation_recovery::*;
 mod payment_revision;
 pub use payment_revision::{PaymentDecision, PaymentRevision};
 mod observation;

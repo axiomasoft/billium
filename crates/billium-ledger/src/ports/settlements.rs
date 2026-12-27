@@ -32,6 +32,16 @@ pub struct ReadPaymentStatus {
 /// Read original business receipts for one observed operation.
 pub struct AllocationByOperation(pub ReadPaymentStatus);
 
+/// Verify a single stored allocation entry by its `allocation_ref` or canonical `entry_ref`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReadAllocationByRef {
+    /// Billing account owning the allocation.
+    pub billing_account_ref: String,
+    /// Raw `allocation_ref` or canonical `allocation:<allocation_ref>` entry reference.
+    pub allocation_ref: String,
+}
+
 /// Evaluate a refund on the same snapshot used for payment status.
 pub struct ReadRefundAuthorization {
     /// Bound charge.
