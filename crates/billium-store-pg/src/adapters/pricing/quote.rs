@@ -9,11 +9,16 @@ use super::super::{
     module_lifecycle::module_barrier,
     query::problem,
     receipt::{claim, unavailable},
+    receivables::verify_booked_charge,
     usage::decode,
 };
 use crate::{PgPricing, TenantScope, TenantTx};
 
 type Row = (
+    String,
+    String,
+    String,
+    String,
     String,
     Option<String>,
     Option<String>,
@@ -45,18 +50,27 @@ async fn load_quote(
     if id.prefix() != "qte" {
         return Err(ProblemCode::ValidationInvalid);
     }
-    const R: &str = "SELECT state,charge_id,to_char(accepted_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),to_char(booked_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),snapshot_body FROM billium_rating_quote WHERE id=$1";
-    const L: &str = "SELECT state,charge_id,to_char(accepted_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),to_char(booked_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),snapshot_body FROM billium_rating_quote WHERE id=$1 FOR UPDATE";
+    const R: &str = "SELECT billing_account_ref,source_revision,currency,revision_digest,state,charge_id,to_char(accepted_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),to_char(booked_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),snapshot_body FROM billium_rating_quote WHERE id=$1";
+    const L: &str = "SELECT billing_account_ref,source_revision,currency,revision_digest,state,charge_id,to_char(accepted_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),to_char(booked_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),snapshot_body FROM billium_rating_quote WHERE id=$1 FOR UPDATE";
     let u = ProblemCode::LookupUnavailable;
-    let Some((st, chg, acc, book, body)) = sqlx::query_as::<_, Row>(if lock { L } else { R })
-        .bind(id.as_str())
-        .fetch_optional(tx.conn())
-        .await
-        .map_err(unavailable)?
+    let Some((acct, src_rev, ccy, rev_dig, st, chg, acc, book, body)) =
+        sqlx::query_as::<_, Row>(if lock { L } else { R })
+            .bind(id.as_str())
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(unavailable)?
     else {
         return Ok(None);
     };
     let mut s: QuoteSnapshot = decode(&body)?;
+    if s.quote_id != *id
+        || s.billing_account_ref != acct
+        || s.source_revision != src_rev
+        || s.currency.as_str() != ccy
+        || s.revision_digest != rev_dig
+    {
+        return Err(ProblemCode::IdempotencyConflict);
+    }
     s.state = match st.as_str() {
         "DRAFT" => QuoteState::Draft,
         "ACCEPTED" => QuoteState::Accepted,
@@ -147,6 +161,9 @@ impl CommandBus<QuoteCommand> for PgPricing {
                     let mut s = load_quote(&mut tx, &quote_id, true)
                         .await?
                         .ok_or(ProblemCode::ReferenceUnknown)?;
+                    if s.seller_ref != scope.seller || s.environment != scope.environment {
+                        return Err(ProblemCode::AuthDenied.into());
+                    }
                     if rev_digest
                         .as_deref()
                         .is_some_and(|d| d != s.revision_digest)
@@ -157,8 +174,17 @@ impl CommandBus<QuoteCommand> for PgPricing {
                         QuoteState::Draft => {
                             return Err(ProblemCode::InvoiceTransitionInvalid.into());
                         }
-                        QuoteState::Booked => false,
+                        QuoteState::Booked => {
+                            verify_booked_charge(&mut tx, &s).await?;
+                            false
+                        }
                         QuoteState::Accepted => {
+                            if s.accepted_at
+                                .is_none_or(|acc| acc.inner() > s.expires_at.inner())
+                                || at.inner() > s.expires_at.inner()
+                            {
+                                return Err(ProblemCode::QuoteStale.into());
+                            }
                             let chg = with_prefix(c.id(), "chg")?;
                             (s.state, s.booked_at, s.charge_id) =
                                 (QuoteState::Booked, Some(at), Some(chg.clone()));

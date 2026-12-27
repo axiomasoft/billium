@@ -1,4 +1,6 @@
 mod allocations;
+mod charge_basis;
+pub(in crate::adapters) use charge_basis::verify_booked_charge;
 mod commercial_correction;
 mod corrections;
 pub(super) use commercial_correction::credit_usage;
@@ -48,6 +50,13 @@ pub(super) trait Mutation: DeserializeOwned + Send + Sync {
     const KIND: &'static str;
     const NEEDS_NO_EFFECT_PROOF: bool = false;
     fn business_ref(&self) -> Result<String, ProblemCode>;
+    fn verify_existing(
+        &self,
+        _tx: &mut TenantTx,
+        _business_ref: &str,
+    ) -> impl Future<Output = Result<(), ProblemCode>> + Send {
+        async { Ok(()) }
+    }
     fn write(
         &self,
         tx: &mut TenantTx,
@@ -78,6 +87,7 @@ impl<C: Mutation> FinancialOperation<TenantTx> for ReceivableHandler<C> {
             if digest != cmd.digest() {
                 return Err(ProblemCode::IdempotencyConflict.into());
             }
+            input.verify_existing(tx, &reference).await?;
             let ReceiptResult::Accepted { class, body } =
                 ReceiptResult::from_stored(result.as_bytes())?
             else {
@@ -241,6 +251,9 @@ impl Mutation for RecordObligation {
         self.validate()?;
         Ok(format!("obligation:{}", self.basis_ref))
     }
+    async fn verify_existing(&self, tx: &mut TenantTx, _: &str) -> Result<(), ProblemCode> {
+        charge_basis::verify_existing_obligation(tx, self).await
+    }
     async fn write(
         &self,
         tx: &mut TenantTx,
@@ -248,6 +261,7 @@ impl Mutation for RecordObligation {
         reference: &str,
         at: UtcTimestamp,
     ) -> Result<AppliedCommand, ProblemCode> {
+        charge_basis::verify_charge_obligation_write(tx, self).await?;
         let publication = insert_obligation(self, tx, &related_id(cmd, "obl")?, cmd, at).await?;
         Ok(AppliedCommand {
             class: Self::KIND.into(),
