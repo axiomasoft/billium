@@ -3,10 +3,10 @@ use std::sync::Arc;
 use axum::{Extension, Router};
 use billium_documents::DocumentCommand;
 use billium_execution::{
-    ArchivedCallback, DispatchPayment, ExecutionCommand, PaymentIntent, ProviderOperation,
-    ReduceCallback, RegisterMerchant, ResolveExecutionHold,
+    ArchivedCallback, DispatchPayment, ExecutionCommand, InvoicePaymentRequest, PaymentIntent,
+    ProviderOperation, ReadInvoicePayment, ReduceCallback, RegisterMerchant, ResolveExecutionHold,
 };
-use billium_ports::CommandBus;
+use billium_ports::{CommandBus, SemanticQuery};
 use billium_store_pg::{
     ConfiguredRender, ExecutionContext, PgDocumentRendering, PgExecution, RenderCoordinates,
 };
@@ -42,6 +42,7 @@ impl HostSpi {
         }
         if let Some(execution) = self.execution {
             let execution = Arc::new(execution);
+            let query_execution = execution.clone();
             router = mount(
                 router,
                 "/billium/v1/sellers/{sellerRef}/execution-commands",
@@ -50,6 +51,16 @@ impl HostSpi {
                 move |host, body| {
                     let execution = execution.clone();
                     Box::pin(async move { payment(host, &execution, body).await })
+                },
+            );
+            router = mount(
+                router,
+                "/billium/v1/sellers/{sellerRef}/execution-queries",
+                "execution.host.query.v1",
+                false,
+                move |host, body| {
+                    let execution = query_execution.clone();
+                    Box::pin(async move { payment_query(host, &execution, body).await })
                 },
             );
         }
@@ -82,10 +93,41 @@ impl HostSpi {
 enum PaymentCommand {
     RegisterMerchant(RegisterMerchant),
     Reserve(PaymentIntent),
+    ReserveInvoicePayment(InvoicePaymentRequest),
     Dispatch(ProviderOperation),
     ArchiveCallback(ArchivedCallback),
     ReduceCallback(ReduceCallback),
     ResolveHold(ResolveExecutionHold),
+}
+
+#[derive(Deserialize)]
+struct QueryRequest<Q> {
+    query: Q,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "operation",
+    content = "input",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+enum PaymentQuery {
+    ReadInvoicePayment(ReadInvoicePayment),
+}
+
+async fn payment_query(
+    host: &LedgerHost,
+    (service, context): &(PgExecution, ExecutionContext),
+    body: Value,
+) -> Outcome {
+    let QueryRequest { query } = decode(body)?;
+    match query {
+        PaymentQuery::ReadInvoicePayment(input) => {
+            let view = service.execute(context, input).await?;
+            response(host, "execution.invoice_payment.view.v1", view)
+        }
+    }
 }
 
 async fn payment(
@@ -116,6 +158,7 @@ async fn payment(
     let result = match command {
         PaymentCommand::RegisterMerchant(input) => dispatch!(input),
         PaymentCommand::Reserve(input) => dispatch!(input),
+        PaymentCommand::ReserveInvoicePayment(input) => dispatch!(input),
         PaymentCommand::ArchiveCallback(input) => dispatch!(input),
         PaymentCommand::ReduceCallback(input) => dispatch!(input),
         PaymentCommand::ResolveHold(input) => dispatch!(input),
