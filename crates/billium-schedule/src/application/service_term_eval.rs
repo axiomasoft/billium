@@ -177,6 +177,26 @@ pub(super) fn check_readiness_prerequisites(
     }
 }
 
+pub(super) fn is_payment_hold(reason: WaitReason) -> bool {
+    matches!(
+        reason,
+        WaitReason::AwaitingPaymentBasis
+            | WaitReason::AwaitingFullInvoicePayment
+            | WaitReason::PaymentReconciliationHold
+    )
+}
+
+pub(super) fn is_readiness_hold(reason: WaitReason) -> bool {
+    matches!(
+        reason,
+        WaitReason::ReadinessProbeMissing
+            | WaitReason::FullLicenseRequiredBeforeStart
+            | WaitReason::PaidEntitlementPreGranted
+            | WaitReason::EditionMismatch
+            | WaitReason::AssignmentVersionMismatch
+    )
+}
+
 pub(super) fn hold_record(
     record: &mut ServiceTermRecord,
     reason: WaitReason,
@@ -190,6 +210,11 @@ pub(super) fn hold_record(
     if same_obstacle && record.wait_reasons == vec![reason] {
         return Ok(TransitionOutcome::Replayed);
     }
+    if is_payment_hold(reason) {
+        record.payment_basis = None;
+    } else if is_readiness_hold(reason) {
+        record.readiness_evidence = None;
+    }
     record.status = ServiceTermStatus::Waiting;
     record.wait_reasons = vec![reason];
     record.obstacle = Some(ServiceObstacle {
@@ -199,15 +224,8 @@ pub(super) fn hold_record(
         observed_at,
     });
     record.owner_escalation_required = escalate;
-    record.readiness_receipt_requested = matches!(
-        reason,
-        WaitReason::AwaitingReadinessReceipt
-            | WaitReason::ReadinessProbeMissing
-            | WaitReason::FullLicenseRequiredBeforeStart
-            | WaitReason::PaidEntitlementPreGranted
-            | WaitReason::EditionMismatch
-            | WaitReason::AssignmentVersionMismatch
-    );
+    record.readiness_receipt_requested =
+        is_readiness_hold(reason) || reason == WaitReason::AwaitingReadinessReceipt;
     record.revision = next_revision(record.revision)?;
     record.reseal()?;
     Ok(TransitionOutcome::Held)
@@ -217,6 +235,20 @@ pub(super) fn finalize_record(
     record: &mut ServiceTermRecord,
     proration: Option<&ProrationContext<'_>>,
 ) -> Result<TransitionOutcome, ServiceTermError> {
+    if let Some(obstacle) = &record.obstacle
+        && (is_payment_hold(obstacle.reason) || is_readiness_hold(obstacle.reason))
+    {
+        record.status = ServiceTermStatus::Waiting;
+        record.wait_reasons = vec![obstacle.reason];
+        record.owner_escalation_required = obstacle.escalate_to_owner;
+        record.readiness_receipt_requested = is_readiness_hold(obstacle.reason);
+        record.service_period = None;
+        record.start_trigger_at = None;
+        record.frozen_amount = None;
+        record.revision = next_revision(record.revision)?;
+        record.reseal()?;
+        return Ok(TransitionOutcome::Held);
+    }
     let Some(payment) = record.payment_basis.clone() else {
         record.status = ServiceTermStatus::Waiting;
         record.wait_reasons = vec![WaitReason::AwaitingPaymentBasis];
