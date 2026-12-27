@@ -2,10 +2,10 @@ use super::{ExecutionContext, PgExecution, problem, unavailable};
 use crate::TenantTx;
 use billium_core::{Money, PrefixedUlid, ProblemCode, UtcTimestamp};
 use billium_execution::{
-    AttemptState, InvoiceBasisSnapshot, InvoicePaymentView, LATE_CONFIRMATION_REASON,
-    LateConfirmationPolicy, PartialLineBasis, PartialSettlementView, PriorInvoiceAttempt,
-    ReadInvoicePayment, ReadPartialSettlement, Reservation, classify_payment_arrival,
-    evaluate_partial_settlement,
+    AttemptState, CLOSED_BASIS_REASON, InvoiceBasisSnapshot, InvoicePaymentView,
+    LATE_CONFIRMATION_REASON, LateConfirmationPolicy, PartialLineBasis, PartialSettlementView,
+    PriorInvoiceAttempt, ReadInvoicePayment, ReadPartialSettlement, Reservation,
+    classify_payment_arrival, evaluate_partial_settlement,
 };
 use billium_platform::JsonObject;
 use billium_ports::{PortFuture, SemanticQuery};
@@ -172,6 +172,35 @@ pub(super) async fn binding_by_id(
         .map_err(|e| tx.unavailable(e))?
         .map(decode_binding)
         .transpose()
+}
+
+/// Check whether a confirmed charge callback arrived for an already-closed invoice.
+pub(super) async fn closed_basis_violation(
+    tx: &mut TenantTx,
+    namespace: &str,
+    attempt_id: &str,
+) -> Result<Option<&'static str>, ProblemCode> {
+    let row: Option<(String, i64)> = sqlx::query_as(
+        "SELECT i.status, (i.total_minor - i.credited_minor - i.allocated_minor)::bigint
+         FROM billium_execution_invoice_binding b
+         JOIN billium_execution_attempt a ON a.reservation_ref = b.reservation_ref
+         JOIN billium_invoice i ON i.id = b.invoice_id
+         WHERE b.namespace = $1 AND a.id = $2",
+    )
+    .bind(namespace)
+    .bind(attempt_id)
+    .fetch_optional(tx.conn())
+    .await
+    .map_err(unavailable)?;
+    let Some((status, open_minor)) = row else {
+        return Ok(None);
+    };
+    let closed = open_minor <= 0
+        || matches!(
+            status.as_str(),
+            "paid" | "uncollectible" | "void" | "closed_no_effect"
+        );
+    Ok(closed.then_some(CLOSED_BASIS_REASON))
 }
 
 /// Check whether a confirmed charge callback arrived after its frozen invoice deadline
