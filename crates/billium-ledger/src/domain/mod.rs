@@ -8,6 +8,8 @@ mod allocation_recovery;
 pub use allocation_recovery::*;
 mod refund_policy;
 pub use refund_policy::*;
+mod refund_reallocation;
+pub use refund_reallocation::*;
 mod payment_revision;
 pub use payment_revision::{PaymentDecision, PaymentRevision};
 mod observation;

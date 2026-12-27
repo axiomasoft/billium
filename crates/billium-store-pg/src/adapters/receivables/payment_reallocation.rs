@@ -1,5 +1,7 @@
-use billium_core::{ProblemCode, UtcTimestamp};
-use billium_ledger::{ReallocatePayment, ReallocationMode, validate_executor_refund_policy};
+use billium_core::{ProblemCode, UtcTimestamp, decimal_i64};
+use billium_ledger::{
+    REFUND_POLICY_LEGACY_V1, ReallocationMode, RefundPolicyTerms, validate_executor_refund_policy,
+};
 use billium_platform::{
     AppliedCommand, BusinessRefusal, FinancialCommand, FinancialOperation, ReceiptResult,
     valid_reference,
@@ -8,21 +10,44 @@ use billium_ports::{PortFuture, SemanticQuery};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::{project_invoice_issue, unavailable, write_linked_ledger};
+use super::{project_invoice_issue, reallocations::execute_reallocation, unavailable};
 use crate::{ObservationContext, PgStore, TenantTx, adapters::query::problem};
 
-/// Reallocate a payment using the seller ledger's current refund basis and the requested release policy.
+/// Reallocate a payment using the seller ledger's current refund basis and the approved release policy.
 pub struct PaymentReallocation {
     source: String,
+    approved_policy: String,
     at: UtcTimestamp,
 }
 
 impl PaymentReallocation {
-    /// Bind the executor from a trusted host grant, independent of the wire body.
+    /// Bind the executor from a trusted host grant with the default E51d-approved `refund/1` policy.
     pub fn new(source: String, at: UtcTimestamp) -> Self {
-        Self { source, at }
+        Self {
+            source,
+            approved_policy: REFUND_POLICY_LEGACY_V1.to_owned(),
+            at,
+        }
+    }
+
+    /// Bind the executor with an explicitly approved canonical E51d policy version
+    /// (for example `l09_proportional_remaining/1` after separate commercial+Billium approval).
+    pub fn with_approved_policy(
+        source: String,
+        at: UtcTimestamp,
+        policy_version: &str,
+    ) -> Result<Self, ProblemCode> {
+        let terms = RefundPolicyTerms::for_version(policy_version)?;
+        Ok(Self {
+            source,
+            approved_policy: terms.policy_version,
+            at,
+        })
     }
 }
+
+#[derive(Deserialize)]
+struct DecimalI64(#[serde(with = "decimal_i64")] i64);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,6 +55,8 @@ struct Input {
     payment_ref: String,
     policy_version: String,
     mode: ReallocationMode,
+    #[serde(default)]
+    expected_refunded_minor: Option<DecimalI64>,
 }
 
 const UNSUPPORTED_SPLIT_KEYS: &[&str] = &[
@@ -69,33 +96,26 @@ impl FinancialOperation<TenantTx> for PaymentReallocation {
         reject_unsupported_split_fields(command)?;
         let input: Input = command.input().decode()?;
         // Fail closed before reading balances or writing any ledger rows.
-        validate_executor_refund_policy(&input.policy_version, None)?;
+        if self.approved_policy == REFUND_POLICY_LEGACY_V1 {
+            validate_executor_refund_policy(&input.policy_version, None)?;
+        } else if input.policy_version != self.approved_policy {
+            return Err(ProblemCode::PolicyUnknown.into());
+        }
         if !valid_reference(&input.payment_ref) {
             return Err(ProblemCode::ValidationInvalid.into());
         }
-        let refunded_minor = sqlx::query_scalar(
-            "SELECT r.refunded_minor FROM billium_observed_payment p
-             JOIN billium_payment_revision r ON r.payment_id=p.id AND r.revision=p.applied_revision
-             WHERE p.source_authority=$1 AND p.operation_ref=$2 AND p.parent_id IS NULL",
-        )
-        .bind(&self.source)
-        .bind(&input.payment_ref)
-        .fetch_optional(tx.conn())
-        .await
-        .map_err(unavailable)?
-        .ok_or(ProblemCode::ReferenceUnknown)?;
-        // The reused ledger mutation locks the payment and checks the exact pinned basis.
-        Ok(write_linked_ledger(
+        let expected_refunded = input.expected_refunded_minor.map(|v| v.0);
+        Ok(execute_reallocation(
             tx,
             command,
-            &ReallocatePayment {
-                source_authority: self.source.clone(),
-                payment_ref: input.payment_ref,
-                refunded_minor,
-                policy_version: input.policy_version,
-                mode: input.mode,
-            },
+            &self.source,
+            &input.payment_ref,
+            expected_refunded,
+            &input.policy_version,
+            &self.approved_policy,
+            input.mode,
             self.at,
+            true,
         )
         .await?)
     }

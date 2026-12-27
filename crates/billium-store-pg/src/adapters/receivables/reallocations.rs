@@ -1,16 +1,23 @@
+use std::collections::HashMap;
+
 use billium_core::{ProblemCode, UtcTimestamp};
-use billium_ledger::{ReallocatePayment, ReallocationMode, validate_executor_refund_policy};
+use billium_ledger::{
+    AllocationReleaseStep, REFUND_POLICY_LEGACY_V1, ReallocatePayment, ReallocationMode,
+    RefundReallocationPlan, plan_confirmed_refund_reallocation, validate_executor_refund_policy,
+};
 use billium_platform::{AppliedCommand, FinancialCommand, JsonObject, valid_reference};
 use serde_json::{Value, json};
-use sqlx::Row;
+use sqlx::{Row, postgres::PgRow};
 
-use super::{Mutation, allocations::Posting, event, part_id, unavailable, write_error};
+use super::{
+    Mutation, allocations::Posting, claim_origin, event, part_id,
+    refund_reallocation::load_reallocation_snapshot, unavailable, write_error,
+};
 use crate::TenantTx;
 
-/// A credit note frees placements on its target; a refund frees them on its charge.
+/// A credit note frees placements on its target obligation.
 pub(super) enum ReleaseScope<'a> {
     Obligation(&'a str),
-    Payment(&'a str),
 }
 
 pub(super) struct Release<'a> {
@@ -19,6 +26,7 @@ pub(super) struct Release<'a> {
     pub(super) at: UtcTimestamp,
     pub(super) parts: i32,
 }
+
 impl Release<'_> {
     pub(super) async fn apply(
         &mut self,
@@ -27,16 +35,21 @@ impl Release<'_> {
         mut needed: i64,
         cause: &str,
     ) -> Result<Vec<Value>, ProblemCode> {
-        let (payment, obligation) = match scope {
+        let (payment, obligation): (Option<&str>, Option<&str>) = match scope {
             ReleaseScope::Obligation(o) => (None, Some(o)),
-            ReleaseScope::Payment(p) => (Some(p), None),
         };
-        let rows=sqlx::query("SELECT a.id,a.entry_ref,a.billing_account_ref,a.obligation_id,
+        let rows = sqlx::query(
+            "SELECT a.id,a.entry_ref,a.billing_account_ref,a.obligation_id,
                 a.currency,a.payment_id,a.credit_id,a.placed_minor,o.obligation_ref
             FROM billium_allocation a JOIN billium_obligation o ON o.id=a.obligation_id
             WHERE (a.obligation_id=$1 OR a.payment_id=$2) AND a.placed_minor>0
-            AND NOT EXISTS(SELECT FROM billium_allocation r WHERE r.reverses_id=a.id) ORDER BY a.posted_seq DESC")
-            .bind(obligation).bind(payment).fetch_all(tx.conn()).await.map_err(unavailable)?;
+            AND NOT EXISTS(SELECT FROM billium_allocation r WHERE r.reverses_id=a.id) ORDER BY a.posted_seq DESC",
+        )
+        .bind(obligation)
+        .bind(payment)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(unavailable)?;
         let mut reversals = Vec::new();
         for row in rows {
             if needed == 0 {
@@ -62,6 +75,165 @@ impl Release<'_> {
         }
         Ok(reversals)
     }
+
+    pub(super) async fn apply_steps(
+        &mut self,
+        tx: &mut TenantTx,
+        rows: &[PgRow],
+        steps: &[AllocationReleaseStep],
+        cause: &str,
+    ) -> Result<Vec<Value>, ProblemCode> {
+        let mut by_id: HashMap<String, &PgRow> = HashMap::with_capacity(rows.len());
+        for row in rows {
+            let id: String = row.try_get("id").map_err(unavailable)?;
+            by_id.insert(id, row);
+        }
+        let mut reversals = Vec::with_capacity(steps.len());
+        for step in steps {
+            let row = by_id
+                .get(&step.allocation_id)
+                .ok_or(ProblemCode::RecoveryRequired)?;
+            let posting = Posting::reverse(row, step.remainder_minor)?;
+            self.parts = self
+                .parts
+                .checked_add(1)
+                .ok_or(ProblemCode::ValidationInvalid)?;
+            let entry = format!("{}#{}", self.reference, self.parts);
+            reversals.push(
+                posting
+                    .record(tx, self.cmd, &entry, self.parts, cause, self.at)
+                    .await?,
+            );
+        }
+        Ok(reversals)
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Internal helper shared by ReallocatePayment and PaymentReallocation"
+)]
+pub(super) async fn execute_reallocation(
+    tx: &mut TenantTx,
+    cmd: &FinancialCommand,
+    source_authority: &str,
+    payment_ref: &str,
+    expected_refunded_minor: Option<i64>,
+    policy_version: &str,
+    approved_policy_version: &str,
+    mode: ReallocationMode,
+    at: UtcTimestamp,
+    claim_reference: bool,
+) -> Result<AppliedCommand, ProblemCode> {
+    let snap = load_reallocation_snapshot(
+        tx,
+        source_authority,
+        payment_ref,
+        expected_refunded_minor,
+        policy_version,
+        approved_policy_version,
+        true,
+    )
+    .await?;
+    let plan = plan_confirmed_refund_reallocation(&snap.context)?;
+    let RefundReallocationPlan::Release {
+        observed_refunded_minor,
+        excess_minor,
+        steps,
+        ..
+    } = plan
+    else {
+        return Err(ProblemCode::ValidationInvalid);
+    };
+
+    let receipt_ref = ReallocatePayment {
+        source_authority: source_authority.to_owned(),
+        payment_ref: payment_ref.to_owned(),
+        refunded_minor: observed_refunded_minor,
+        policy_version: policy_version.to_owned(),
+        mode,
+    }
+    .receipt_ref();
+    if claim_reference && !claim_origin(tx, cmd, &receipt_ref).await? {
+        return Err(ProblemCode::IdempotencyConflict);
+    }
+
+    let reversals = Release {
+        cmd,
+        reference: &receipt_ref,
+        at,
+        parts: 0,
+    }
+    .apply_steps(tx, &snap.active_rows, &steps, "refund")
+    .await?;
+
+    let mut notes = Vec::new();
+    if mode == ReallocationMode::CreditNote {
+        // Every credit needs an issued original, including when accounting
+        // export is disabled. A missing line rolls back the entire release.
+        let rows: Vec<(String, String, i64)> = sqlx::query_as(
+            "SELECT a.entry_ref,o.obligation_ref,a.reversed_minor-a.placed_minor
+             FROM billium_allocation a JOIN billium_obligation o ON o.id=a.obligation_id
+             JOIN billium_invoice_line l ON l.obligation_id=o.id JOIN billium_invoice i ON i.id=l.invoice_id
+             WHERE a.receipt_id=$1 AND i.status<>'draft' ORDER BY a.part",
+        )
+        .bind(cmd.id().as_str())
+        .fetch_all(tx.conn())
+        .await
+        .map_err(unavailable)?;
+        if rows.len() != reversals.len() {
+            return Err(ProblemCode::InvoiceTransitionInvalid);
+        }
+        sqlx::query(
+            "UPDATE billium_obligation o SET credited_minor=o.credited_minor+s.amount,revision=o.revision+1
+             FROM (SELECT obligation_id,sum(reversed_minor-placed_minor)::bigint AS amount FROM billium_allocation
+             WHERE receipt_id=$1 GROUP BY obligation_id) s WHERE o.id=s.obligation_id",
+        )
+        .bind(cmd.id().as_str())
+        .execute(tx.conn())
+        .await
+        .map_err(write_error)?;
+        for (entry, obligation, amount) in rows {
+            notes.push(json!({"credit_note_ref":entry,"obligation_ref":obligation,"amount_minor":amount.to_string()}));
+        }
+        sqlx::query(
+            "UPDATE billium_invoice i SET credited_minor=i.credited_minor+s.amount,revision=i.revision+1,
+             status=billium_collection_status(i.total_minor,i.credited_minor+i.allocated_minor+s.amount)
+             FROM (SELECT l.invoice_id,sum(a.reversed_minor-a.placed_minor)::bigint AS amount FROM billium_allocation a
+             JOIN billium_invoice_line l ON l.obligation_id=a.obligation_id WHERE a.receipt_id=$1 GROUP BY l.invoice_id) s WHERE i.id=s.invoice_id",
+        )
+        .bind(cmd.id().as_str())
+        .execute(tx.conn())
+        .await
+        .map_err(write_error)?;
+    }
+
+    let body = json!({
+        "receipt_ref": receipt_ref,
+        "payment_id": snap.payment_id,
+        "payment_ref": payment_ref,
+        "source_authority": source_authority,
+        "billing_account_ref": snap.account,
+        "currency": snap.currency_raw,
+        "mode": mode,
+        "cause": "refund",
+        "policy_version": policy_version,
+        "refunded_minor": observed_refunded_minor.to_string(),
+        "excess_minor": excess_minor.to_string(),
+        "reversals": reversals,
+        "credit_notes": notes,
+    });
+    let mut events = vec![event(cmd, "allocation.applied.v1", at, body.clone())?];
+    if !notes.is_empty() {
+        let mut note = event(cmd, "credit_note.issued.v1", at, body.clone())?;
+        note.id = part_id(cmd, "evt", 1, at)?;
+        events.push(note);
+    }
+    Ok(AppliedCommand {
+        class: ReallocatePayment::KIND.into(),
+        body: JsonObject::encode(&body)?,
+        events,
+    })
 }
 
 impl Mutation for ReallocatePayment {
@@ -80,93 +252,21 @@ impl Mutation for ReallocatePayment {
         &self,
         tx: &mut TenantTx,
         cmd: &FinancialCommand,
-        reference: &str,
+        _reference: &str,
         at: UtcTimestamp,
     ) -> Result<AppliedCommand, ProblemCode> {
-        let payment: String = sqlx::query_scalar(
-            "SELECT id FROM billium_observed_payment
-            WHERE source_authority=$1 AND operation_ref=$2 AND parent_id IS NULL",
-        )
-        .bind(&self.source_authority)
-        .bind(&self.payment_ref)
-        .fetch_optional(tx.conn())
-        .await
-        .map_err(unavailable)?
-        .ok_or(ProblemCode::ReferenceUnknown)?;
-        // Lock potential targets in posting order before reading the current refund basis.
-        sqlx::query(
-            "SELECT o.id FROM billium_obligation o WHERE EXISTS(SELECT FROM billium_allocation a
-            WHERE a.obligation_id=o.id AND a.payment_id=$1) ORDER BY o.id FOR UPDATE",
-        )
-        .bind(&payment)
-        .fetch_all(tx.conn())
-        .await
-        .map_err(|e| tx.unavailable(e))?;
-        sqlx::query("SELECT i.id FROM billium_invoice i WHERE EXISTS (
-            SELECT FROM billium_invoice_line l JOIN billium_allocation a ON a.obligation_id=l.obligation_id
-            WHERE l.invoice_id=i.id AND a.payment_id=$1) ORDER BY i.id FOR UPDATE").bind(&payment).fetch_all(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
-        sqlx::query("SELECT i.id FROM billium_settlement_intent i JOIN billium_observed_payment p ON p.business_intent_ref=i.business_intent_ref
-            WHERE p.id=$1 FOR UPDATE OF i").bind(&payment).fetch_one(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
-        sqlx::query("SELECT id FROM billium_observed_payment WHERE id=$1 FOR UPDATE")
-            .bind(&payment)
-            .fetch_one(tx.conn())
-            .await
-            .map_err(|e| tx.unavailable(e))?;
-        let (allocated,captured,refunded,account,currency):(i64,i64,i64,String,String)=sqlx::query_as(
-            "SELECT p.allocated_minor,r.captured_minor,r.refunded_minor,i.billing_account_ref,p.currency
-            FROM billium_observed_payment p JOIN billium_payment_revision r ON r.payment_id=p.id AND r.revision=p.applied_revision
-            JOIN billium_settlement_intent i ON i.business_intent_ref=p.business_intent_ref WHERE p.id=$1")
-            .bind(&payment).fetch_optional(tx.conn()).await.map_err(unavailable)?.ok_or(ProblemCode::ReferenceUnknown)?;
-        let excess = allocated - (captured - refunded);
-        if refunded != self.refunded_minor || excess <= 0 {
-            return Err(ProblemCode::ValidationInvalid);
-        }
-        let reversals = Release {
+        execute_reallocation(
+            tx,
             cmd,
-            reference,
+            &self.source_authority,
+            &self.payment_ref,
+            Some(self.refunded_minor),
+            &self.policy_version,
+            REFUND_POLICY_LEGACY_V1,
+            self.mode,
             at,
-            parts: 0,
-        }
-        .apply(tx, ReleaseScope::Payment(&payment), excess, "refund")
-        .await?;
-        let mut notes = Vec::new();
-        if self.mode == ReallocationMode::CreditNote {
-            // Every credit needs an issued original, including when accounting
-            // export is disabled. A missing line rolls back the entire release.
-            let rows: Vec<(String,String,i64)>=sqlx::query_as("SELECT a.entry_ref,o.obligation_ref,a.reversed_minor-a.placed_minor
-                FROM billium_allocation a JOIN billium_obligation o ON o.id=a.obligation_id
-                JOIN billium_invoice_line l ON l.obligation_id=o.id JOIN billium_invoice i ON i.id=l.invoice_id
-                WHERE a.receipt_id=$1 AND i.status<>'draft' ORDER BY a.part")
-                .bind(cmd.id().as_str()).fetch_all(tx.conn()).await.map_err(unavailable)?;
-            if rows.len() != reversals.len() {
-                return Err(ProblemCode::InvoiceTransitionInvalid);
-            }
-            sqlx::query("UPDATE billium_obligation o SET credited_minor=o.credited_minor+s.amount,revision=o.revision+1
-                FROM (SELECT obligation_id,sum(reversed_minor-placed_minor)::bigint AS amount FROM billium_allocation
-                WHERE receipt_id=$1 GROUP BY obligation_id) s WHERE o.id=s.obligation_id")
-                .bind(cmd.id().as_str()).execute(tx.conn()).await.map_err(write_error)?;
-            for (entry, obligation, amount) in rows {
-                notes.push(json!({"credit_note_ref":entry,"obligation_ref":obligation,"amount_minor":amount.to_string()}));
-            }
-            sqlx::query("UPDATE billium_invoice i SET credited_minor=i.credited_minor+s.amount,revision=i.revision+1,
-                status=billium_collection_status(i.total_minor,i.credited_minor+i.allocated_minor+s.amount)
-                FROM (SELECT l.invoice_id,sum(a.reversed_minor-a.placed_minor)::bigint AS amount FROM billium_allocation a
-                JOIN billium_invoice_line l ON l.obligation_id=a.obligation_id WHERE a.receipt_id=$1 GROUP BY l.invoice_id) s WHERE i.id=s.invoice_id")
-                .bind(cmd.id().as_str()).execute(tx.conn()).await.map_err(write_error)?;
-        }
-        let body = json!({"receipt_ref":reference,"payment_id":payment,"payment_ref":self.payment_ref,"source_authority":self.source_authority,
-            "billing_account_ref":account,"currency":currency,"mode":self.mode,"cause":"refund","policy_version":self.policy_version,
-            "excess_minor":excess.to_string(),"reversals":reversals,"credit_notes":notes});
-        let mut events = vec![event(cmd, "allocation.applied.v1", at, body.clone())?];
-        if !notes.is_empty() {
-            let mut note = event(cmd, "credit_note.issued.v1", at, body.clone())?;
-            note.id = part_id(cmd, "evt", 1, at)?;
-            events.push(note);
-        }
-        Ok(AppliedCommand {
-            class: Self::KIND.into(),
-            body: JsonObject::encode(&body)?,
-            events,
-        })
+            false,
+        )
+        .await
     }
 }

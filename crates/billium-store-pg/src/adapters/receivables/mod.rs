@@ -13,6 +13,10 @@ pub(super) use invoice::money as invoice_money;
 pub use payment_reallocation::{PaymentReallocation, ReadReallocationReceipt};
 mod queries;
 mod reallocations;
+mod refund_reallocation;
+pub use refund_reallocation::{
+    ConfirmedRefundReallocationOutcome, ConfirmedRefundReallocationRequest, PgRefundReallocator,
+};
 mod settlement_queries;
 
 use std::{future::Future, marker::PhantomData};
