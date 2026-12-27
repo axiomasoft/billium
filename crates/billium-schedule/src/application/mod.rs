@@ -3,12 +3,14 @@ mod plan_change;
 mod plan_change_eval;
 mod service_term;
 mod service_term_eval;
+mod subscription_control;
 pub use addon_proration::{
     evaluate_addon_or_next_period, quote_addon_proration, remaining_calendar_days,
 };
 pub use plan_change::{PlanChangeCoordinator, PlanChangeRequest};
 pub use service_term::ServiceTermLedger;
 pub use service_term_eval::ProrationContext;
+pub use subscription_control::SubscriptionControlLedger;
 
 use billium_core::ProblemCode;
 use billium_platform::valid_reference;

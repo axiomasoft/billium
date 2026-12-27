@@ -7,8 +7,8 @@ mod ports;
 
 pub use application::{
     PlanChangeCoordinator, PlanChangeRequest, ProrationContext, ServiceTermLedger,
-    compare_revision, evaluate_addon_or_next_period, occurrence_ref, quote, quote_addon_proration,
-    remaining_calendar_days, validate_outcome,
+    SubscriptionControlLedger, compare_revision, evaluate_addon_or_next_period, occurrence_ref,
+    quote, quote_addon_proration, remaining_calendar_days, validate_outcome,
 };
 pub use domain::{
     AddonEvaluation, AddonLineInput, AddonLineKind, AddonProrationQuote, AddonProrationRefusal,
@@ -25,6 +25,12 @@ pub use domain::{
     SLOT_CONF_ENTERPRISE, SLOT_SINGLE_SEAT_ADDON, SeatUsageSnapshot, SnapshotComparison,
     SnapshotVersionAnchor, TARIFFLER_SNAPSHOT_SCHEMA_V1, TariffEdition, TariffSelection,
     TarifflerSnapshotBasis, VALID_SEAT_PACKS, is_valid_trf_rev,
+};
+pub use domain::{
+    ControlOutcome, ControlReceipt, ControlReconciliationView, DisableRenewalRequest,
+    FreezeBlocker, FreezeReadinessCheck, FreezeSubscriptionRequest, HistoricalAccessAction,
+    RenewalDecision, RenewalDirective, SUBSCRIPTION_CONTROL_SCHEMA_V1, SubscriptionControlError,
+    SubscriptionControlInit, SubscriptionControlState, SubscriptionLifecycleState,
 };
 pub use domain::{
     OrderLineRef, PaymentBasis, PaymentCheck, ProbeEntitlementMode, ProbeStepCheck,

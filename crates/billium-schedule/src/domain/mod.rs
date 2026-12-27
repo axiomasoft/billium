@@ -4,6 +4,7 @@ mod occurrence;
 mod plan_change;
 mod service_term;
 mod service_term_basis;
+mod subscription_control;
 mod tariff_catalog;
 
 pub use addon_proration::{
@@ -29,6 +30,13 @@ pub use service_term_basis::{
     OrderLineRef, PaymentBasis, PaymentCheck, ProbeEntitlementMode, ProbeStepCheck,
     ReadinessEvidence, ServiceTargetKind, StartProfile,
 };
+pub use subscription_control::{
+    ControlOutcome, ControlReceipt, ControlReconciliationView, DisableRenewalRequest,
+    FreezeBlocker, FreezeReadinessCheck, FreezeSubscriptionRequest, HistoricalAccessAction,
+    RenewalDecision, RenewalDirective, SUBSCRIPTION_CONTROL_SCHEMA_V1, SubscriptionControlError,
+    SubscriptionControlInit, SubscriptionControlState, SubscriptionLifecycleState,
+};
+pub(crate) use subscription_control::{bump_control_rev, control_command_digest};
 pub use tariff_catalog::{
     NormalizedTariffTerms, SLOT_APP_ACCOUNTING, SLOT_CONF_ENTERPRISE, SLOT_SINGLE_SEAT_ADDON,
     SnapshotVersionAnchor, TARIFFLER_SNAPSHOT_SCHEMA_V1, TariffEdition, TariffSelection,
