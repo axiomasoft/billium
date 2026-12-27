@@ -153,15 +153,14 @@ impl PlanChangeCoordinator {
             ));
         }
         let state = self.load_state(&req.subscription_ref)?;
-        let preserved = state.seat_usage(0);
         if state.tenant_ref != req.tenant_ref || state.contract_ref != req.contract_ref {
             return Err(PlanChangeError::new(
                 ProblemCode::ValidationInvalid,
                 "foreign_contract",
                 "tenant or contract does not own this subscription",
-            )
-            .with_rights(preserved));
+            ));
         }
+        let preserved = state.seat_usage(0);
         if let Some(existing) = self.changes_by_command.get(&req.command_id) {
             if existing.subscription_ref == req.subscription_ref
                 && existing.tenant_ref == req.tenant_ref
