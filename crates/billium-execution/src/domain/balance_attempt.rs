@@ -57,6 +57,9 @@ pub struct InvoicePaymentRequest {
     /// Policy applied if confirmation arrives after the deadline.
     #[serde(default)]
     pub late_policy: LateConfirmationPolicy,
+    /// True only when the contract permits partial settlement below the declared amount.
+    #[serde(default)]
+    pub allow_partial_settlement: bool,
 }
 
 impl InvoicePaymentRequest {
@@ -135,6 +138,8 @@ pub struct PriorInvoiceAttempt {
     pub deadline: UtcTimestamp,
     /// Late confirmation policy frozen at reservation time.
     pub late_policy: LateConfirmationPolicy,
+    /// Whether partial settlement below the declared amount is permitted.
+    pub allow_partial_settlement: bool,
     /// Current outcome state.
     pub state: AttemptState,
     /// Timestamp when provider egress started, if dispatched.
@@ -168,7 +173,8 @@ pub fn evaluate_invoice_attempt(
                 && prev.payment_method == request.payment_method
                 && prev.money == request.money
                 && prev.deadline.inner() == request.deadline.inner()
-                && prev.late_policy == request.late_policy;
+                && prev.late_policy == request.late_policy
+                && prev.allow_partial_settlement == request.allow_partial_settlement;
             return if same {
                 Ok(ReserveDecision::ReplayExisting)
             } else {
@@ -376,6 +382,15 @@ pub struct InvoicePaymentView {
     pub issuance_allowed: bool,
     /// Closed-basis or late-confirmation disposition when applicable.
     pub arrival_disposition: Option<PaymentArrivalDisposition>,
+    /// True when one or more callbacks were quarantined for reconciliation.
+    #[serde(default)]
+    pub reconciliation_required: bool,
+    /// Accepted verified callback revisions preserved for audit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub verified_responses: Vec<super::VerifiedCallbackRecord>,
+    /// Isolated/quarantined callback responses with explicit mismatch reasons.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quarantined_callbacks: Vec<super::QuarantinedCallback>,
 }
 
 #[cfg(test)]

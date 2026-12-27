@@ -52,6 +52,7 @@ fn ipr(
         money: rub(31_500)?,
         deadline,
         late_policy: LateConfirmationPolicy::SettlementReview,
+        allow_partial_settlement: false,
     })
 }
 
@@ -377,6 +378,19 @@ pub(super) async fn check_late_confirmation_hold(
             .map_err(|p| p.title)?,
     )?
     .decode::<ReduceCallback>()?;
+    let late_att = exec
+        .execute(
+            ctx,
+            ReadInvoicePayment {
+                billing_account_ref: "acct-p".into(),
+                invoice_ref: "inv-late".into(),
+                new_calculation_total: None,
+            },
+        )
+        .await
+        .map_err(|p| p.title)?
+        .and_then(|v| v.attempt_ref)
+        .ok_or("missing late attempt_ref")?;
     provider.archive(
         "arc-late".into(),
         VerifiedCharge {
@@ -384,6 +398,12 @@ pub(super) async fn check_late_confirmation_hold(
             stable_effect_id: "eff-late".into(),
             operation_ref: "op-late".into(),
             merchant_account_ref: "account-p".into(),
+            environment: Some("test".into()),
+            seller_ref: Some("seller-p".into()),
+            payer_ref: Some("payer-p".into()),
+            order_ref: Some("int-late".into()),
+            invoice_ref: Some("inv-late".into()),
+            attempt_ref: Some(late_att),
             money: rub(31_500)?,
             observed_at: after_dl,
             material: VerifiedMaterial {

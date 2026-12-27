@@ -165,8 +165,8 @@ impl FinancialOperation<TenantTx> for ReserveInvoice<'_> {
         }
         sqlx::query(
             "INSERT INTO billium_execution_invoice_binding
-             (reservation_ref,namespace,billing_account_ref,currency,invoice_id,invoice_ref,payment_method,deadline,late_policy)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8::text::timestamptz,$9)",
+             (reservation_ref,namespace,billing_account_ref,currency,invoice_id,invoice_ref,payment_method,deadline,late_policy,allow_partial_settlement)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8::text::timestamptz,$9,$10)",
         )
         .bind(reservation.reservation_ref.as_str())
         .bind(ns)
@@ -177,6 +177,7 @@ impl FinancialOperation<TenantTx> for ReserveInvoice<'_> {
         .bind(&req.payment_method)
         .bind(req.deadline.to_string())
         .bind(req.late_policy.as_str())
+        .bind(req.allow_partial_settlement)
         .execute(tx.conn())
         .await
         .map_err(|e| tx.unavailable(e))?;

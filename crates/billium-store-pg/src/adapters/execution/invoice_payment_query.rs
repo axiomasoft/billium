@@ -3,8 +3,9 @@ use crate::TenantTx;
 use billium_core::{Money, PrefixedUlid, ProblemCode, UtcTimestamp};
 use billium_execution::{
     AttemptState, InvoiceBasisSnapshot, InvoicePaymentView, LATE_CONFIRMATION_REASON,
-    LateConfirmationPolicy, PriorInvoiceAttempt, ReadInvoicePayment, Reservation,
-    classify_payment_arrival,
+    LateConfirmationPolicy, PartialLineBasis, PartialSettlementView, PriorInvoiceAttempt,
+    ReadInvoicePayment, ReadPartialSettlement, Reservation, classify_payment_arrival,
+    evaluate_partial_settlement,
 };
 use billium_platform::JsonObject;
 use billium_ports::{PortFuture, SemanticQuery};
@@ -15,7 +16,7 @@ const READ_INVOICE: &str = "SELECT id, status, currency, total_minor - credited_
     FROM billium_invoice WHERE billing_account_ref = $1 AND invoice_ref = $2";
 const LATEST_BINDING: &str = "SELECT r.body, b.billing_account_ref, b.invoice_ref, b.payment_method, \
     to_char(b.deadline AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
-    b.late_policy, a.id, a.outcome, \
+    b.late_policy, b.allow_partial_settlement, a.id, a.outcome, \
     to_char(a.started_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
     FROM billium_execution_invoice_binding b \
     JOIN billium_execution_reservation r ON r.id = b.reservation_ref \
@@ -24,7 +25,7 @@ const LATEST_BINDING: &str = "SELECT r.body, b.billing_account_ref, b.invoice_re
     ORDER BY r.id DESC LIMIT 1";
 const BINDING_BY_ID: &str = "SELECT r.body, b.billing_account_ref, b.invoice_ref, b.payment_method, \
     to_char(b.deadline AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
-    b.late_policy, a.id, a.outcome, \
+    b.late_policy, b.allow_partial_settlement, a.id, a.outcome, \
     to_char(a.started_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
     FROM billium_execution_invoice_binding b \
     JOIN billium_execution_reservation r ON r.id = b.reservation_ref \
@@ -39,6 +40,7 @@ type BindingRow = (
     String,
     String,
     String,
+    bool,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -103,7 +105,18 @@ pub(super) async fn load_invoice(
 }
 
 fn decode_binding(row: BindingRow) -> Result<LoadedBinding, ProblemCode> {
-    let (body, account, invoice_ref, method, deadline, policy, att_id, outcome, started) = row;
+    let (
+        body,
+        account,
+        invoice_ref,
+        method,
+        deadline,
+        policy,
+        allow_partial_settlement,
+        att_id,
+        outcome,
+        started,
+    ) = row;
     let reservation: Reservation = JsonObject::parse(body.as_bytes())?.decode()?;
     let attempt_ref = att_id
         .as_deref()
@@ -120,6 +133,7 @@ fn decode_binding(row: BindingRow) -> Result<LoadedBinding, ProblemCode> {
         money: reservation.intent.money,
         deadline: parse_ts(deadline)?,
         late_policy: LateConfirmationPolicy::parse(&policy)?,
+        allow_partial_settlement,
         state: parse_state(outcome.as_deref())?,
         started_at: started.map(parse_ts).transpose()?,
     };
@@ -248,6 +262,21 @@ impl SemanticQuery<ReadInvoicePayment> for PgExecution {
             } else {
                 None
             };
+            let (verified_responses, quarantined_callbacks) =
+                super::callback::load_callback_history(
+                    &mut tx,
+                    &ctx.namespace,
+                    &prior.operation_ref,
+                )
+                .await?;
+            let fin_hold: bool = sqlx::query_scalar(
+                "SELECT financial_hold FROM billium_execution_capacity WHERE namespace = $1",
+            )
+            .bind(&ctx.namespace)
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(unavailable)?
+            .unwrap_or(false);
             tx.commit().await.map_err(problem)?;
             let arrival_disposition = if prior.state == AttemptState::Confirmed
                 || (invoice.basis.open.minor == 0 && query.new_calculation_total.is_some())
@@ -269,6 +298,7 @@ impl SemanticQuery<ReadInvoicePayment> for PgExecution {
             } else {
                 None
             };
+            let reconciliation_required = fin_hold || !quarantined_callbacks.is_empty();
             Ok(Some(InvoicePaymentView {
                 reservation_ref: prior.reservation_ref,
                 attempt_ref,
@@ -293,7 +323,91 @@ impl SemanticQuery<ReadInvoicePayment> for PgExecution {
                 debit_allowed: false,
                 issuance_allowed: false,
                 arrival_disposition,
+                reconciliation_required,
+                verified_responses,
+                quarantined_callbacks,
             }))
+        })
+    }
+}
+
+impl SemanticQuery<ReadPartialSettlement> for PgExecution {
+    type Context = ExecutionContext;
+    type Output = Option<PartialSettlementView>;
+
+    fn execute<'a>(
+        &'a self,
+        ctx: &'a ExecutionContext,
+        query: ReadPartialSettlement,
+    ) -> PortFuture<'a, Self::Output> {
+        Box::pin(async move {
+            let mut tx = self
+                .store
+                .begin_read(&ctx.financial.scope)
+                .await
+                .map_err(problem)?;
+            let Some(invoice) = load_invoice(
+                &mut tx,
+                &query.billing_account_ref,
+                &query.invoice_ref,
+                false,
+            )
+            .await?
+            else {
+                tx.commit().await.map_err(problem)?;
+                return Ok(None);
+            };
+            let lines: Vec<(String, i64, i64)> = sqlx::query_as(
+                "SELECT o.obligation_ref, o.amount_due_minor, o.allocated_minor
+                 FROM billium_invoice_line l
+                 JOIN billium_obligation o ON o.id = l.obligation_id
+                 WHERE l.invoice_id = $1 AND l.billing_account_ref = $2
+                 ORDER BY l.position ASC",
+            )
+            .bind(&invoice.id)
+            .bind(&query.billing_account_ref)
+            .fetch_all(tx.conn())
+            .await
+            .map_err(unavailable)?;
+            let confirmed_minor: i64 = sqlx::query_scalar(
+                "SELECT coalesce(sum(c.actual_minor), 0)::bigint
+                 FROM billium_execution_invoice_binding b
+                 JOIN billium_execution_attempt a ON a.reservation_ref = b.reservation_ref
+                 JOIN billium_execution_cash_effect c ON c.attempt_ref = a.id
+                 WHERE b.namespace = $1 AND b.billing_account_ref = $2 AND b.invoice_id = $3
+                   AND a.action IN ('execute', 'capture')",
+            )
+            .bind(&ctx.namespace)
+            .bind(&query.billing_account_ref)
+            .bind(&invoice.id)
+            .fetch_one(tx.conn())
+            .await
+            .map_err(unavailable)?;
+            let invoice_total_minor: i64 = sqlx::query_scalar(
+                "SELECT total_minor FROM billium_invoice WHERE id = $1 AND billing_account_ref = $2",
+            )
+            .bind(&invoice.id)
+            .bind(&query.billing_account_ref)
+            .fetch_one(tx.conn())
+            .await
+            .map_err(unavailable)?;
+            tx.commit().await.map_err(problem)?;
+            let cur = invoice.basis.open.currency;
+            let basis: Vec<PartialLineBasis> = lines
+                .into_iter()
+                .map(|(obligation_ref, total, allocated)| PartialLineBasis {
+                    obligation_ref,
+                    total: Money::new(total, cur),
+                    allocated: Money::new(allocated, cur),
+                })
+                .collect();
+            let view = evaluate_partial_settlement(
+                Money::new(confirmed_minor, cur),
+                Money::new(invoice_total_minor, cur),
+                &basis,
+                query.split_policy,
+            )?;
+            Ok(Some(view))
         })
     }
 }

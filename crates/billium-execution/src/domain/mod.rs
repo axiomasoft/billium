@@ -129,6 +129,12 @@ pub use provider::*;
 mod callback;
 pub use callback::*;
 
+mod callback_match;
+pub use callback_match::*;
+
+mod partial_settlement;
+pub use partial_settlement::*;
+
 mod reconciliation;
 pub use reconciliation::*;
 

@@ -4,7 +4,7 @@ use sqlx_core::migrate::{Migration, MigrationType, Migrator};
 
 const PLATFORM: &str = include_str!("../../../../migrations/platform/0001_installation_state.sql");
 
-pub(super) fn platform_scripts() -> [(i64, &'static str, &'static str); 49] {
+pub(super) fn platform_scripts() -> [(i64, &'static str, &'static str); 50] {
     [
         (1, "installation state", PLATFORM),
         (
@@ -246,6 +246,11 @@ pub(super) fn platform_scripts() -> [(i64, &'static str, &'static str); 49] {
             49,
             "invoice payment attempt binding",
             include_str!("../../../../migrations/execution/0049_invoice_payment_attempt.sql"),
+        ),
+        (
+            50,
+            "callback reconciliation quarantine",
+            include_str!("../../../../migrations/execution/0050_callback_quarantine.sql"),
         ),
     ]
 }

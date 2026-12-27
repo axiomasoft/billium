@@ -68,6 +68,12 @@ pub(super) async fn rotate_driver(
             stable_effect_id: "cash-root-a".into(),
             operation_ref: intent.operation_ref,
             merchant_account_ref: "account-a".into(),
+            environment: None,
+            seller_ref: None,
+            payer_ref: None,
+            order_ref: None,
+            invoice_ref: None,
+            attempt_ref: None,
             money: intent.money,
             observed_at: command(1, ()).at,
             material: billium_execution::VerifiedMaterial {

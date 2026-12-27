@@ -4,7 +4,8 @@ use axum::{Extension, Router};
 use billium_documents::DocumentCommand;
 use billium_execution::{
     ArchivedCallback, DispatchPayment, ExecutionCommand, InvoicePaymentRequest, PaymentIntent,
-    ProviderOperation, ReadInvoicePayment, ReduceCallback, RegisterMerchant, ResolveExecutionHold,
+    ProviderOperation, ReadInvoicePayment, ReadPartialSettlement, ReduceCallback, RegisterMerchant,
+    ResolveExecutionHold,
 };
 use billium_ports::{CommandBus, SemanticQuery};
 use billium_store_pg::{
@@ -114,6 +115,7 @@ struct QueryRequest<Q> {
 )]
 enum PaymentQuery {
     ReadInvoicePayment(ReadInvoicePayment),
+    ReadPartialSettlement(ReadPartialSettlement),
 }
 
 async fn payment_query(
@@ -126,6 +128,10 @@ async fn payment_query(
         PaymentQuery::ReadInvoicePayment(input) => {
             let view = service.execute(context, input).await?;
             response(host, "execution.invoice_payment.view.v1", view)
+        }
+        PaymentQuery::ReadPartialSettlement(input) => {
+            let view = service.execute(context, input).await?;
+            response(host, "execution.partial_settlement.view.v1", view)
         }
     }
 }
