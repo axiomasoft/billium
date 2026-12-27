@@ -1,3 +1,8 @@
+mod addon_proration;
+pub use addon_proration::{
+    evaluate_addon_or_next_period, quote_addon_proration, remaining_calendar_days,
+};
+
 use billium_core::ProblemCode;
 use billium_platform::valid_reference;
 use billium_rating::RatingPeriod;
