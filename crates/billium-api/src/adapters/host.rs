@@ -90,6 +90,13 @@ impl HostOperations {
                 true,
                 |host, body| Box::pin(async move { receivables::command(host, body).await }),
             );
+            router = mount(
+                router,
+                "/billium/v1/sellers/{sellerRef}/receivable-queries",
+                "ledger.receivable.query.v1",
+                false,
+                |host, body| Box::pin(async move { receivables::query(host, body).await }),
+            );
         }
         if self.documents {
             router = mount(

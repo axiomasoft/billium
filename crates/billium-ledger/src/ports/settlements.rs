@@ -1,4 +1,25 @@
 use billium_core::Money;
+use serde::{Deserialize, Serialize};
+
+use crate::DistributionSplitPolicy;
+
+/// Query the versioned allocation distribution for an invoice and its payment basis.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReadAllocationDistribution {
+    /// Required contract version (`"v1"`). Unknown versions are rejected.
+    pub contract_version: String,
+    /// Billing account owning the invoice.
+    pub billing_account_ref: String,
+    /// Invoice business reference.
+    pub invoice_ref: String,
+    /// Optional executor authority filter when disambiguating multiple payments.
+    pub source_authority: Option<String>,
+    /// Optional external operation filter when disambiguating multiple payments.
+    pub operation_ref: Option<String>,
+    /// Optional split policy override (never loosens the stored contract binding).
+    pub split_policy: Option<DistributionSplitPolicy>,
+}
 
 /// Query a charge by its immutable executor binding.
 pub struct ReadPaymentStatus {

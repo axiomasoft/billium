@@ -5,6 +5,7 @@ mod commercial_correction;
 mod corrections;
 pub(super) use commercial_correction::credit_usage;
 mod credit_note;
+mod distribution;
 mod intents;
 mod invoice;
 mod payment_reallocation;

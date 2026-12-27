@@ -1,13 +1,14 @@
 use billium_ledger::{
-    AdjustObligation, Allocate, CreateInvoice, DeclareSettlementIntent, IssueCreditNote,
-    IssueInvoice, MarkUncollectible, RecordCustomerCredit, RecordObligation, RecordWriteOff,
-    ReverseAllocation, prepare_command,
+    ALLOCATION_DISTRIBUTION_SCHEMA_V1, AdjustObligation, Allocate, CreateInvoice,
+    DeclareSettlementIntent, IssueCreditNote, IssueInvoice, MarkUncollectible,
+    ReadAllocationDistribution, RecordCustomerCredit, RecordObligation, RecordWriteOff,
+    ReverseAllocation, prepare_command, validate_distribution_version,
 };
-use billium_ports::CommandBus;
+use billium_ports::{CommandBus, SemanticQuery};
 use billium_store_pg::{PgFinancialRunner, ReceivableHandler};
 use serde::Deserialize;
 
-use super::{CommandRequest, LedgerHost, Outcome, decode, identity, receipt};
+use super::{CommandRequest, LedgerHost, Outcome, decode, identity, receipt, response};
 
 #[derive(Deserialize)]
 #[serde(
@@ -61,6 +62,36 @@ pub(super) async fn command(host: &LedgerHost, body: serde_json::Value) -> Outco
         Command::RecordWriteOff(input) => dispatch!(input, RecordWriteOff),
     };
     receipt(host, outcome)
+}
+
+#[derive(Deserialize)]
+struct QueryRequest<Q> {
+    query: Q,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "operation",
+    content = "input",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+enum Query {
+    ReadAllocationDistribution(ReadAllocationDistribution),
+}
+
+pub(super) async fn query(host: &LedgerHost, body: serde_json::Value) -> Outcome {
+    let QueryRequest { query } = decode(body)?;
+    match query {
+        Query::ReadAllocationDistribution(input) => {
+            validate_distribution_version(&input.contract_version)?;
+            let view = host
+                .store
+                .execute(&host.context.financial.scope, input)
+                .await?;
+            response(host, ALLOCATION_DISTRIBUTION_SCHEMA_V1, view)
+        }
+    }
 }
 
 #[derive(Deserialize)]
