@@ -107,6 +107,52 @@ impl Mutation for Allocate {
         }
         identity("allocation", &self.allocation_ref, &refs)
     }
+    async fn verify_existing(&self, tx: &mut TenantTx, reference: &str) -> Result<(), ProblemCode> {
+        let row = sqlx::query(
+            "SELECT o.obligation_ref, a.currency, a.placed_minor, a.reverses_id,
+                    p.source_authority, p.operation_ref, c.credit_ref
+             FROM billium_allocation a
+             JOIN billium_obligation o ON o.id = a.obligation_id
+             LEFT JOIN billium_observed_payment p ON p.id = a.payment_id
+             LEFT JOIN billium_customer_credit c ON c.id = a.credit_id
+             WHERE a.billing_account_ref = $1 AND a.entry_ref = $2",
+        )
+        .bind(&self.billing_account_ref)
+        .bind(reference)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(|e| tx.unavailable(e))?
+        .ok_or(ProblemCode::IdempotencyConflict)?;
+
+        let obl_ref: String = row.try_get("obligation_ref").map_err(unavailable)?;
+        let currency: String = row.try_get("currency").map_err(unavailable)?;
+        let placed_minor: i64 = row.try_get("placed_minor").map_err(unavailable)?;
+        let reverses_id: Option<String> = row.try_get("reverses_id").map_err(unavailable)?;
+        let source_matches = match &self.source {
+            AllocationSource::Payment {
+                source_authority,
+                operation_ref,
+            } => {
+                let auth: Option<String> = row.try_get("source_authority").map_err(unavailable)?;
+                let op: Option<String> = row.try_get("operation_ref").map_err(unavailable)?;
+                auth.as_deref() == Some(source_authority.as_str())
+                    && op.as_deref() == Some(operation_ref.as_str())
+            }
+            AllocationSource::CustomerCredit { credit_ref } => {
+                let cred: Option<String> = row.try_get("credit_ref").map_err(unavailable)?;
+                cred.as_deref() == Some(credit_ref.as_str())
+            }
+        };
+        if obl_ref != self.obligation_ref
+            || currency != self.money.currency.as_str()
+            || placed_minor != self.money.minor
+            || reverses_id.is_some()
+            || !source_matches
+        {
+            return Err(ProblemCode::IdempotencyConflict);
+        }
+        Ok(())
+    }
     async fn write(
         &self,
         tx: &mut TenantTx,
