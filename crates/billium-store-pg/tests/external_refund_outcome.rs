@@ -45,6 +45,8 @@ mod support;
 mod z58_decline;
 #[path = "external_refund_outcome/z60_z62.rs"]
 mod z60_z62;
+#[path = "external_refund_outcome/z62_rls.rs"]
+mod z62_rls;
 
 use ledger::Ledger;
 use ledger_fixture::{context, id};
@@ -118,6 +120,7 @@ impl WriterAdmission<FinancialContext> for TestWriter {
 #[derive(Clone, Copy)]
 pub(crate) enum PerformMode {
     Confirmed,
+    DelayedConfirmed,
     Declined,
     LoseReplyAfter(ProviderOutcome),
 }
@@ -177,6 +180,14 @@ impl PaymentDriver<FinancialContext> for ScriptedProvider {
                         .lock()
                         .map_err(|_| ProblemCode::LookupUnavailable)?
                         .insert(key, ProviderOutcome::Confirmed);
+                    Ok(ProviderOutcome::Confirmed)
+                }
+                PerformMode::DelayedConfirmed => {
+                    self.outcomes
+                        .lock()
+                        .map_err(|_| ProblemCode::LookupUnavailable)?
+                        .insert(key, ProviderOutcome::Confirmed);
+                    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
                     Ok(ProviderOutcome::Confirmed)
                 }
                 PerformMode::Declined => {
@@ -331,7 +342,7 @@ async fn external_refund_z58_z60_z62_e51d_decline_race_rollback_and_rls() -> Res
         &ledger_p, &exec_l09, &holds_l09, &exec_ctx, &writer, &provider, at,
     )
     .await?;
-    z60_z62::check_z62_unallocated_and_restart_rls(
+    z62_rls::check_z62_unallocated_and_restart_rls(
         pg,
         &fx,
         &ledger_p,
