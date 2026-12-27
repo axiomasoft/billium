@@ -7,7 +7,10 @@ pub use documents::{ConfiguredRender, PgDocumentRendering, PgDocuments, RenderCo
 mod observations;
 pub use observations::*;
 mod receivables;
-pub use receivables::{PaymentReallocation, ReadReallocationReceipt, ReceivableHandler};
+pub use receivables::{
+    ConfirmedRefundReallocationOutcome, ConfirmedRefundReallocationRequest, PaymentReallocation,
+    PgRefundReallocator, ReadReallocationReceipt, ReceivableHandler,
+};
 mod accounting;
 pub use accounting::{
     AckAdmission, AckAdmissionAction, AckAdmissionState, AckOutcome, AckReceipt, AckState,

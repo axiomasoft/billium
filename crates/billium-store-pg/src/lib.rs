@@ -19,8 +19,9 @@ pub use adapters::{
     migrate_platform, migrate_platform_paritone,
 };
 pub use adapters::{
-    BalanceDelta, CheckServerAdmission, OperationalMetrics, PaymentReallocation,
-    ReadOperationalMetrics, ReadReallocationReceipt, StoreMetricsSnapshot,
+    BalanceDelta, CheckServerAdmission, ConfirmedRefundReallocationOutcome,
+    ConfirmedRefundReallocationRequest, OperationalMetrics, PaymentReallocation,
+    PgRefundReallocator, ReadOperationalMetrics, ReadReallocationReceipt, StoreMetricsSnapshot,
 };
 pub use application::CommandLeaseEpoch;
 pub use domain::{AdoptedSession, FinancialContext, TenantScope};
