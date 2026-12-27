@@ -126,7 +126,7 @@ impl<C: Mutation> FinancialOperation<TenantTx> for ReceivableHandler<C> {
     }
 }
 
-async fn claim_origin(
+pub(in crate::adapters) async fn claim_origin(
     tx: &mut TenantTx,
     cmd: &FinancialCommand,
     reference: &str,

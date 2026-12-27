@@ -5,6 +5,7 @@ mod credit;
 mod delivery;
 pub use configured_render::{ConfiguredRender, RenderCoordinates};
 mod issue;
+mod refund_credit;
 mod render;
 mod render_workflow;
 mod storage;

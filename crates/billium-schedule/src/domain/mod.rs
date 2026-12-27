@@ -1,5 +1,6 @@
 mod addon_proration;
 mod calendar;
+mod delay_compensation;
 mod occurrence;
 mod plan_change;
 mod service_term;
@@ -12,6 +13,10 @@ pub use addon_proration::{
     AddonRefusalReason, BoundaryTransition, PricedAddonLine,
 };
 pub use calendar::{Boundary, BoundaryKind, Calendar, FoldPolicy, Frequency, GapPolicy};
+pub use delay_compensation::{
+    DelayCompensationInput, DelayCompensationPolicy, DelayCompensationQuote,
+    DelayCompensationResolution, compare_delay_compensation_rules, evaluate_delay_compensation,
+};
 pub use occurrence::{
     Amendment, AmendmentKind, Component, CorrectionOutcome, NoChargeApproval, NoChargeReason,
     Occurrence, OccurrenceCorrection, OccurrenceOutcome, PeriodQuote, Purpose, ScheduleTerms,
