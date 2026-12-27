@@ -5,7 +5,7 @@ use billium_ledger::{CreateInvoice, InvoiceTotals, IssueInvoice};
 use billium_platform::{AppliedCommand, FinancialCommand, JsonObject, valid_reference};
 use serde_json::json;
 
-use super::{Mutation, event, related_id, unavailable, write_error};
+use super::{Mutation, charge_basis, event, related_id, unavailable, write_error};
 use crate::TenantTx;
 
 fn snapshot(value: Option<&JsonObject>) -> Result<String, ProblemCode> {
@@ -39,24 +39,28 @@ impl Mutation for CreateInvoice {
             .iter()
             .map(|l| l.obligation_ref.as_str())
             .collect();
-        let locked: Vec<(String,String,String,String,i64,i64)> = sqlx::query_as(
-            "SELECT obligation_ref,id,customer_ref,currency,amount_due_minor+adjusted_minor,allocated_minor FROM billium_obligation
+        let locked: Vec<(String, String, String, String, String, i64, i64)> = sqlx::query_as(
+            "SELECT obligation_ref,id,basis_ref,customer_ref,currency,amount_due_minor+adjusted_minor,allocated_minor FROM billium_obligation
              WHERE billing_account_ref=$1 AND obligation_ref=ANY($2) ORDER BY id FOR UPDATE")
             .bind(&self.billing_account_ref).bind(&refs).fetch_all(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
         if locked.len() != refs.len() {
             return Err(ProblemCode::ReferenceUnknown);
         }
         let mut debts = BTreeMap::new();
+        let mut basis_refs = Vec::with_capacity(locked.len());
         let mut allocated = 0_i64;
-        for (reference, id, customer, currency, minor, placed) in locked {
+        for (reference, id, basis_ref, customer, currency, minor, placed) in locked {
             if customer != self.customer_ref {
                 return Err(ProblemCode::ValidationInvalid);
             }
             allocated = allocated
                 .checked_add(placed)
                 .ok_or(ProblemCode::ValidationInvalid)?;
+            basis_refs.push(basis_ref);
             debts.insert(reference, (id, money(minor, &currency)?));
         }
+        charge_basis::verify_invoice_charge_lines(tx, &self.billing_account_ref, &basis_refs)
+            .await?;
         let mut ids = Vec::with_capacity(refs.len());
         let mut amounts = Vec::with_capacity(refs.len());
         let mut taxes = Vec::with_capacity(refs.len());
