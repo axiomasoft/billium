@@ -1,5 +1,5 @@
 use billium_core::{ProblemCode, UtcTimestamp};
-use billium_ledger::{ReallocatePayment, ReallocationMode};
+use billium_ledger::{ReallocatePayment, ReallocationMode, validate_executor_refund_policy};
 use billium_platform::{AppliedCommand, FinancialCommand, JsonObject, valid_reference};
 use serde_json::{Value, json};
 use sqlx::Row;
@@ -67,9 +67,7 @@ impl Release<'_> {
 impl Mutation for ReallocatePayment {
     const KIND: &'static str = "ledger.reallocation";
     fn business_ref(&self) -> Result<String, ProblemCode> {
-        if self.policy_version != "refund/1" {
-            return Err(ProblemCode::PolicyUnknown);
-        }
+        validate_executor_refund_policy(&self.policy_version, None)?;
         if self.refunded_minor <= 0
             || !valid_reference(&self.payment_ref)
             || !valid_reference(&self.source_authority)

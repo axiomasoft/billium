@@ -1,11 +1,12 @@
 use billium_core::{ProblemCode, UtcTimestamp};
-use billium_ledger::{ReallocatePayment, ReallocationMode};
+use billium_ledger::{ReallocatePayment, ReallocationMode, validate_executor_refund_policy};
 use billium_platform::{
     AppliedCommand, BusinessRefusal, FinancialCommand, FinancialOperation, ReceiptResult,
     valid_reference,
 };
 use billium_ports::{PortFuture, SemanticQuery};
 use serde::Deserialize;
+use serde_json::{Map, Value};
 
 use super::{project_invoice_issue, unavailable, write_linked_ledger};
 use crate::{ObservationContext, PgStore, TenantTx, adapters::query::problem};
@@ -31,6 +32,31 @@ struct Input {
     mode: ReallocationMode,
 }
 
+const UNSUPPORTED_SPLIT_KEYS: &[&str] = &[
+    "target",
+    "targetObligationRefs",
+    "obligationRefs",
+    "refundTarget",
+    "lineShares",
+    "splitPolicy",
+    "shares",
+    "refundPolicy",
+    "allocationPolicy",
+    "promisedSplit",
+    "expectedShares",
+];
+
+fn reject_unsupported_split_fields(command: &FinancialCommand) -> Result<(), ProblemCode> {
+    let raw: Map<String, Value> = command.input().decode()?;
+    if raw
+        .keys()
+        .any(|key| UNSUPPORTED_SPLIT_KEYS.contains(&key.as_str()))
+    {
+        return Err(ProblemCode::ValidationInvalid);
+    }
+    Ok(())
+}
+
 impl FinancialOperation<TenantTx> for PaymentReallocation {
     const KIND: &'static str = "allocation.reallocate.v1";
     const MODULES: &'static [&'static str] = &["platform", "ledger"];
@@ -40,7 +66,10 @@ impl FinancialOperation<TenantTx> for PaymentReallocation {
         tx: &mut TenantTx,
         command: &FinancialCommand,
     ) -> Result<AppliedCommand, BusinessRefusal> {
+        reject_unsupported_split_fields(command)?;
         let input: Input = command.input().decode()?;
+        // Fail closed before reading balances or writing any ledger rows.
+        validate_executor_refund_policy(&input.policy_version, None)?;
         if !valid_reference(&input.payment_ref) {
             return Err(ProblemCode::ValidationInvalid.into());
         }
