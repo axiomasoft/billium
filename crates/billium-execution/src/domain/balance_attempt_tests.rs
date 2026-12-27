@@ -20,6 +20,7 @@ fn request(intent: &str, op: &str, minor: i64) -> InvoicePaymentRequest {
         money: rub(minor),
         deadline: ts("2026-12-28T00:00:00Z"),
         late_policy: LateConfirmationPolicy::SettlementReview,
+        allow_partial_settlement: false,
     }
 }
 
@@ -42,6 +43,7 @@ fn prior(state: AttemptState, intent: &str, op: &str) -> PriorInvoiceAttempt {
         money: rub(31500),
         deadline: ts("2026-12-28T00:00:00Z"),
         late_policy: LateConfirmationPolicy::SettlementReview,
+        allow_partial_settlement: false,
         state,
         started_at: Some(ts("2026-12-27T12:00:00Z")),
     }

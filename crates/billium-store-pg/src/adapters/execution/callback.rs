@@ -19,7 +19,10 @@ use billium_ports::{CommandBus, PortFuture, SemanticQuery};
 use serde_json::{Value, json};
 
 mod material;
+mod quarantine;
 mod transition;
+
+pub(super) use quarantine::load_callback_history;
 
 pub(super) fn stored_charge(raw: &str) -> Result<VerifiedCharge, ProblemCode> {
     JsonObject::parse(raw.as_bytes())
@@ -219,20 +222,27 @@ impl FinancialOperation<TenantTx> for Reduce<'_> {
         let root: Reservation = JsonObject::parse(root.as_bytes())?.decode()?;
         let action: PaymentAction =
             serde_json::from_value(action.into()).map_err(|_| ProblemCode::LookupUnavailable)?;
-        let snapshot = charge.validate_attempt(
-            &self.frame,
-            &PaymentAttempt {
-                attempt_ref: billium_core::PrefixedUlid::parse(&attempt)
-                    .map_err(|_| ProblemCode::LookupUnavailable)?,
-                reservation: root.clone(),
-                operation: ProviderOperation {
-                    reservation_ref: root.reservation_ref.clone(),
-                    operation_ref: charge.operation_ref.clone(),
-                    action,
-                    money: Money::new(minor, root.intent.money.currency),
-                },
+        let attempt_id = billium_core::PrefixedUlid::parse(&attempt)
+            .map_err(|_| ProblemCode::LookupUnavailable)?;
+        let built_attempt = PaymentAttempt {
+            attempt_ref: attempt_id,
+            reservation: root.clone(),
+            operation: ProviderOperation {
+                reservation_ref: root.reservation_ref.clone(),
+                operation_ref: charge.operation_ref.clone(),
+                action,
+                money: Money::new(minor, root.intent.money.currency),
             },
-        )?;
+        };
+        let expectation =
+            quarantine::validate_strict(tx, self.ctx, &self.frame, charge, &built_attempt).await?;
+        let _ = expectation;
+        let snapshot = charge
+            .validate_attempt(&self.frame, &built_attempt)
+            .map_err(|code| BusinessRefusal {
+                problem: code,
+                detail: String::new(),
+            })?;
         if let Some(prior) =
             material::prior(tx, &self.ctx.namespace, charge, snapshot, &work).await?
         {
@@ -375,7 +385,8 @@ impl CommandBus<ExecutionCommand<ReduceCallback>> for PgExecution {
                 key,
                 &request.input,
             )?;
-            let (frame, merchant) = self.execute(ctx, request.input).await?;
+            let (frame, merchant) = self.execute(ctx, request.input.clone()).await?;
+            let work = request.input;
             let verified = match &self.verifier {
                 Some(verifier) => verifier
                     .verify_charge(&ctx.financial, &ctx.namespace, &merchant, &frame)
@@ -383,17 +394,34 @@ impl CommandBus<ExecutionCommand<ReduceCallback>> for PgExecution {
                     .map_err(|p| p.code()),
                 None => Err(ProblemCode::RecoveryRequired),
             };
-            PgFinancialRunner::new(
+            let op_hint = verified.as_ref().ok().map(|c| c.operation_ref.clone());
+            let att_hint = verified
+                .as_ref()
+                .ok()
+                .and_then(|c| c.attempt_ref.as_ref().map(|a| a.as_str().to_owned()));
+            let result = PgFinancialRunner::new(
                 self.store.clone(),
                 Reduce {
                     ctx,
-                    frame,
+                    frame: frame.clone(),
                     verified,
                     at: request.at,
                 },
             )
             .dispatch(&ctx.financial, &key, cmd)
-            .await
+            .await;
+            quarantine::record_if_refused(
+                &self.store,
+                ctx,
+                &work,
+                &frame,
+                op_hint.as_deref(),
+                att_hint.as_deref(),
+                &result,
+                request.at,
+            )
+            .await;
+            result
         })
     }
 }

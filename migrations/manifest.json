@@ -56,6 +56,7 @@
     {"version": 46, "file": "0046_usage_completeness_range.sql", "sha256": "d76cc711c92470965bbb62d69857e0e1392ddbd62ddbbce3dd0b39f9393f793c"},
     {"version": 47, "file": "0047_http_nonce.sql", "sha256": "3b1e5611ef51042a8191752b26924f7748aa36f5cfe250b364a1edf9d2fb8689"},
     {"version": 48, "file": "0048_accounting_ack_admission.sql", "sha256": "949deb626d0b328c3daa70cc7d4ed398285ca5928a1be007e6afa4fef7290a81"},
-    {"version": 49, "file": "0049_invoice_payment_attempt.sql", "sha256": "797fc2cefbc08269c3b15fdef894aa98fc72ef3e19ce8adf13fb405b6f6959ac"}
+    {"version": 49, "file": "0049_invoice_payment_attempt.sql", "sha256": "797fc2cefbc08269c3b15fdef894aa98fc72ef3e19ce8adf13fb405b6f6959ac"},
+    {"version": 50, "file": "0050_callback_quarantine.sql", "sha256": "715f8228dd1ff25692be1d5bad73d3da60ad8bc085739d0501f9452c09744413"}
   ]
 }

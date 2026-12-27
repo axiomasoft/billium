@@ -13,7 +13,7 @@ pub(super) async fn prior(
     effect: &VerifiedCharge,
     material: &VerifiedMaterial,
     work: &ReduceCallback,
-) -> Result<Option<JsonObject>, ProblemCode> {
+) -> Result<Option<JsonObject>, BusinessRefusal> {
     let prior: Option<(String, String, String)> = sqlx::query_as(
         "SELECT material,payload,evidence_ref FROM billium_execution_callback_material
          WHERE namespace=$1 AND operation_ref=$2 ORDER BY provider_revision DESC LIMIT 1",
@@ -28,11 +28,22 @@ pub(super) async fn prior(
     };
     let prior = stored_charge(&prior)?;
     let snapshot = prior.material;
-    if snapshot.state == CallbackState::Succeeded
-        && material.state == CallbackState::Succeeded
-        && (effect.money != prior.money || effect.stable_effect_id != prior.stable_effect_id)
-    {
-        return Err(ProblemCode::ObservationConflict);
+    if snapshot.state == CallbackState::Succeeded && material.state == CallbackState::Succeeded {
+        if effect.money.currency != prior.money.currency {
+            return Err(quarantine::refusal(
+                billium_execution::CallbackMismatchReason::CurrencyMismatch,
+            ));
+        }
+        if effect.money != prior.money {
+            return Err(quarantine::refusal(
+                billium_execution::CallbackMismatchReason::AmountMismatch,
+            ));
+        }
+        if effect.stable_effect_id != prior.stable_effect_id {
+            return Err(quarantine::refusal(
+                billium_execution::CallbackMismatchReason::EventIdReusedWithConflict,
+            ));
+        }
     }
     if material.provider_revision.get() <= snapshot.provider_revision.get() {
         let historical: Option<String> = sqlx::query_scalar(
@@ -51,7 +62,9 @@ pub(super) async fn prior(
                 || historical.money != effect.money
                 || historical.stable_effect_id != effect.stable_effect_id
             {
-                return Err(ProblemCode::ObservationConflict);
+                return Err(quarantine::refusal(
+                    billium_execution::CallbackMismatchReason::RevisionConflict,
+                ));
             }
         }
         if (snapshot.state == CallbackState::Succeeded && material.state == CallbackState::Failed)
@@ -59,12 +72,16 @@ pub(super) async fn prior(
             || !snapshot.covers(material)
             || (material.provider_revision == snapshot.provider_revision && *material != snapshot)
         {
-            return Err(ProblemCode::ObservationConflict);
+            return Err(quarantine::refusal(
+                billium_execution::CallbackMismatchReason::RevisionConflict,
+            ));
         }
         return Ok(Some(JsonObject::parse(payload.as_bytes())?));
     }
     if !material.covers(&snapshot) || !material.state.may_follow(snapshot.state) {
-        return Err(ProblemCode::ObservationConflict);
+        return Err(quarantine::refusal(
+            billium_execution::CallbackMismatchReason::RevisionConflict,
+        ));
     }
     if material.totals() == snapshot.totals()
         && material.state == snapshot.state
@@ -78,7 +95,9 @@ pub(super) async fn prior(
         ).bind(namespace).bind(&evidence_ref).fetch_one(tx.conn()).await.map_err(unavailable)?;
         let frontier = stored_charge(&frontier)?;
         if !material.covers(&frontier.material) {
-            return Err(ProblemCode::ObservationConflict);
+            return Err(quarantine::refusal(
+                billium_execution::CallbackMismatchReason::RevisionConflict,
+            ));
         }
         sqlx::query("INSERT INTO billium_execution_callback_material
             (evidence_ref,namespace,root_ref,operation_ref,provider_revision,operation_revision,

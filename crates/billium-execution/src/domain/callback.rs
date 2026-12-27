@@ -38,6 +38,24 @@ pub struct VerifiedCharge {
     pub operation_ref: String,
     /// Signed account identity.
     pub merchant_account_ref: String,
+    /// Optional authenticated environment/contour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
+    /// Optional authenticated seller reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seller_ref: Option<String>,
+    /// Optional authenticated payer/customer reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payer_ref: Option<String>,
+    /// Optional authenticated order / business intent reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order_ref: Option<String>,
+    /// Optional authenticated invoice reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invoice_ref: Option<String>,
+    /// Optional authenticated attempt reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt_ref: Option<PrefixedUlid>,
     /// Actual confirmed amount.
     pub money: Money,
     /// Provider time of the effect.
