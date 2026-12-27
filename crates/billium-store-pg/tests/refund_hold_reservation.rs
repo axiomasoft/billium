@@ -28,6 +28,8 @@ mod active_session;
 #[expect(dead_code, reason = "Reuses shared allocation fixture helpers")]
 #[path = "support/allocation_fixture.rs"]
 mod allocation_fixture;
+#[path = "refund_hold_reservation/capacity_guards.rs"]
+mod capacity_guards;
 #[path = "support/ledger.rs"]
 mod ledger;
 #[path = "support/receivables.rs"]
@@ -148,7 +150,7 @@ pub(crate) async fn observe_payment(
         .map_err(|p| p.title.into())
 }
 
-fn extract_body(receipt: &CommandReceipt) -> Result<&JsonObject, ProblemCode> {
+pub(crate) fn extract_body(receipt: &CommandReceipt) -> Result<&JsonObject, ProblemCode> {
     match &receipt.result {
         billium_platform::ReceiptResult::Accepted { body, .. } => Ok(body),
         billium_platform::ReceiptResult::Refused(refusal) => Err(refusal.problem),
@@ -177,65 +179,6 @@ pub(crate) async fn allocate_line(
     let receipt = billium_store_pg::PgFinancialRunner::new(
         ledger.store.clone(),
         billium_store_pg::ReceivableHandler::<Allocate>::new(ledger.at),
-    )
-    .dispatch(
-        &ledger.ctx,
-        key,
-        prepare_command(id(cmd_n).map_err(|_| ProblemCode::ValidationInvalid)?, &cmd)?,
-    )
-    .await
-    .map_err(|p| p.code())?;
-    let _ = extract_body(&receipt)?;
-    Ok(())
-}
-
-pub(crate) async fn reverse_allocation(
-    ledger: &Ledger,
-    cmd_n: u64,
-    key: &str,
-    original_entry_ref: &str,
-    remainder: Option<Money>,
-    cause: &str,
-) -> Result<(), ProblemCode> {
-    let cmd = ReverseAllocation {
-        billing_account_ref: ACCOUNT.into(),
-        reversal_ref: key.into(),
-        original_entry_ref: original_entry_ref.into(),
-        remainder,
-        cause: cause.into(),
-    };
-    let receipt = billium_store_pg::PgFinancialRunner::new(
-        ledger.store.clone(),
-        billium_store_pg::ReceivableHandler::<ReverseAllocation>::new(ledger.at),
-    )
-    .dispatch(
-        &ledger.ctx,
-        key,
-        prepare_command(id(cmd_n).map_err(|_| ProblemCode::ValidationInvalid)?, &cmd)?,
-    )
-    .await
-    .map_err(|p| p.code())?;
-    let _ = extract_body(&receipt)?;
-    Ok(())
-}
-
-pub(crate) async fn reallocate_payment(
-    ledger: &Ledger,
-    cmd_n: u64,
-    key: &str,
-    payment_ref: &str,
-    refunded_minor: i64,
-) -> Result<(), ProblemCode> {
-    let cmd = ReallocatePayment {
-        source_authority: AUTHORITY.into(),
-        payment_ref: payment_ref.into(),
-        refunded_minor,
-        policy_version: REFUND_POLICY_LEGACY_V1.into(),
-        mode: ReallocationMode::Reversal,
-    };
-    let receipt = billium_store_pg::PgFinancialRunner::new(
-        ledger.store.clone(),
-        billium_store_pg::ReceivableHandler::<ReallocatePayment>::new(ledger.at),
     )
     .dispatch(
         &ledger.ctx,
@@ -453,7 +396,7 @@ async fn refund_holds_enforce_e51d_policy_lock_capacity_and_pass_z58_z59_z60()
     scenarios::run_z58(&ledger, &l09_svc).await?;
     scenarios::run_z59(&ledger, &l09_svc).await?;
     let z60_hold = z60::run_z60_and_concurrency(&ledger, &l09_svc).await?;
-    scenarios::run_defect_regressions(&ledger, &default_svc, &l09_svc).await?;
+    capacity_guards::run_capacity_and_reversal_guards(&ledger, &default_svc, &l09_svc).await?;
 
     // 3. Durability across pg.restart(): replay returns exact original breakdown & state.
     pg.restart()?;
