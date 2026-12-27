@@ -1,6 +1,8 @@
 mod fiscal;
 pub use fiscal::PgFiscal;
 mod callback;
+mod external_refund;
+mod external_refund_settle;
 mod hold;
 mod invoice_payment;
 mod invoice_payment_query;
@@ -82,6 +84,8 @@ pub struct PgExecution {
     replay: Option<Arc<dyn billium_execution::OriginalReplayAuthority<FinancialContext>>>,
     active_driver: Option<String>,
     allowed_methods: Option<Vec<String>>,
+    approved_refund_policy: String,
+    refund_dispatch_enabled: bool,
     driver: Option<Arc<dyn billium_execution::PaymentDriver<FinancialContext>>>,
     writer: Option<Arc<dyn WriterAdmission<FinancialContext>>>,
     verifier: Option<Arc<dyn billium_execution::CallbackVerifier<FinancialContext>>>,
@@ -98,6 +102,8 @@ impl PgExecution {
             replay: None,
             active_driver: None,
             allowed_methods: None,
+            approved_refund_policy: billium_ledger::REFUND_POLICY_LEGACY_V1.to_owned(),
+            refund_dispatch_enabled: true,
             driver: None,
             verifier: None,
         }

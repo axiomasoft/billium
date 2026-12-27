@@ -3,13 +3,15 @@ use std::sync::Arc;
 use axum::{Extension, Router};
 use billium_documents::DocumentCommand;
 use billium_execution::{
-    ArchivedCallback, DispatchPayment, ExecutionCommand, InvoicePaymentRequest, PaymentIntent,
-    ProviderOperation, ReadInvoicePayment, ReadPartialSettlement, ReduceCallback, RegisterMerchant,
-    ResolveExecutionHold,
+    ArchivedCallback, DispatchExternalRefund, DispatchPayment, ExecutionCommand,
+    ExternalRefundRequest, InvoicePaymentRequest, PaymentIntent, ProviderOperation,
+    ReadExternalRefund, ReadInvoicePayment, ReadPartialSettlement, ReadRefundCapacity,
+    ReduceCallback, RegisterMerchant, ReserveRefundHold, ResolveExecutionHold,
 };
 use billium_ports::{CommandBus, SemanticQuery};
 use billium_store_pg::{
-    ConfiguredRender, ExecutionContext, PgDocumentRendering, PgExecution, RenderCoordinates,
+    ConfiguredRender, ExecutionContext, PgDocumentRendering, PgExecution, PgRefundHold,
+    RenderCoordinates,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -96,6 +98,8 @@ enum PaymentCommand {
     Reserve(PaymentIntent),
     ReserveInvoicePayment(InvoicePaymentRequest),
     Dispatch(ProviderOperation),
+    ReserveRefundHold(ReserveRefundHold),
+    DispatchExternalRefund(ExternalRefundRequest),
     ArchiveCallback(ArchivedCallback),
     ReduceCallback(ReduceCallback),
     ResolveHold(ResolveExecutionHold),
@@ -106,6 +110,10 @@ struct QueryRequest<Q> {
     query: Q,
 }
 
+#[expect(
+    clippy::enum_variant_names,
+    reason = "wire tag names match Read* query operations"
+)]
 #[derive(Deserialize)]
 #[serde(
     tag = "operation",
@@ -116,6 +124,8 @@ struct QueryRequest<Q> {
 enum PaymentQuery {
     ReadInvoicePayment(ReadInvoicePayment),
     ReadPartialSettlement(ReadPartialSettlement),
+    ReadRefundCapacity(ReadRefundCapacity),
+    ReadExternalRefund(ReadExternalRefund),
 }
 
 async fn payment_query(
@@ -132,6 +142,17 @@ async fn payment_query(
         PaymentQuery::ReadPartialSettlement(input) => {
             let view = service.execute(context, input).await?;
             response(host, "execution.partial_settlement.view.v1", view)
+        }
+        PaymentQuery::ReadRefundCapacity(input) => {
+            let view = service
+                .store()
+                .execute(&context.financial().scope, input)
+                .await?;
+            response(host, "execution.refund_capacity.view.v1", view)
+        }
+        PaymentQuery::ReadExternalRefund(input) => {
+            let view = service.execute(context, input).await?;
+            response(host, "execution.external_refund.view.v1", view)
         }
     }
 }
@@ -168,6 +189,31 @@ async fn payment(
         PaymentCommand::ArchiveCallback(input) => dispatch!(input),
         PaymentCommand::ReduceCallback(input) => dispatch!(input),
         PaymentCommand::ResolveHold(input) => dispatch!(input),
+        PaymentCommand::ReserveRefundHold(input) => {
+            let holds = PgRefundHold::with_approved_policy(
+                service.store().clone(),
+                service.approved_refund_policy(),
+            )?;
+            holds
+                .dispatch(
+                    context.financial(),
+                    &command_key,
+                    ExecutionCommand { id, at, input },
+                )
+                .await?
+        }
+        PaymentCommand::DispatchExternalRefund(input) => {
+            service
+                .dispatch(
+                    context,
+                    &command_key,
+                    DispatchExternalRefund {
+                        command: ExecutionCommand { id, at, input },
+                        outcome_id: identity()?.0,
+                    },
+                )
+                .await?
+        }
         PaymentCommand::Dispatch(input) => {
             service
                 .dispatch(
