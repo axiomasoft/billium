@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use billium_core::{Money, ProblemCode, UtcTimestamp};
+use billium_core::{Money, ProblemCode, UtcTimestamp, decimal_i64};
 use billium_platform::valid_reference;
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +38,7 @@ pub struct AllocationRecord {
     /// Recorded placement or correction cause.
     pub cause: String,
     /// Monotonic posting sequence.
+    #[serde(with = "decimal_i64")]
     pub posted_seq: i64,
     /// UTC posting timestamp.
     pub occurred_at: UtcTimestamp,
@@ -148,6 +149,9 @@ pub fn plan_confirmed_allocation_recovery(
                 allocated: line.allocated,
             });
         } else {
+            if line.last_allocation_ref.is_some() {
+                return Err(ProblemCode::IdempotencyConflict);
+            }
             if item.money.minor > line.remaining.minor {
                 return Err(ProblemCode::AllocationExceedsOpen);
             }
@@ -363,5 +367,66 @@ mod tests {
             ),
             Err(ProblemCode::AllocationReallocationRequired)
         );
+    }
+
+    #[test]
+    fn rejects_recovery_after_full_reversal_when_last_allocation_ref_present() {
+        let mut reversed_line = line_in(0, "obl-a", "charge:chg_01:line:site-a-point-2", 12_000, 0);
+        reversed_line.last_allocation_ref = Some("reversal:z54-undo-1".into());
+        let dist = evaluate_allocation_distribution(DistributionEvalInput {
+            billing_account_ref: "acct-p".into(),
+            invoice_ref: "inv-z54".into(),
+            invoice_status: "issued".into(),
+            invoice_revision: 3,
+            invoice_total: rub(31_500),
+            invoice_remaining: rub(31_500),
+            contract_allows_partial: true,
+            requested_split_policy: None,
+            lines: vec![
+                reversed_line,
+                line_in(1, "obl-b", "charge:chg_01:line:site-b-point-5", 19_500, 0),
+            ],
+            payment: Some(pay_in(12_000, 0, false, 0)),
+        })
+        .expect("dist");
+
+        assert_eq!(
+            plan_confirmed_allocation_recovery(
+                &dist,
+                &[AllocationAssignment {
+                    obligation_ref: "obl-a".into(),
+                    money: rub(12_000),
+                }],
+                "confirmed_payment",
+            ),
+            Err(ProblemCode::IdempotencyConflict)
+        );
+    }
+
+    #[test]
+    fn allocation_record_serializes_posted_seq_as_ijson_decimal_string() {
+        let big_seq = (1_i64 << 53) + 1;
+        let record = AllocationRecord {
+            allocation_id: "alc_01J00000000000000000000001".into(),
+            entry_ref: "allocation:confirmed:exec-a:op-q8:obl-a".into(),
+            billing_account_ref: "acct-p".into(),
+            obligation_ref: "obl-a".into(),
+            basis_ref: "charge:chg_01:line:site-a-point-2".into(),
+            source_authority: Some("exec-a".into()),
+            operation_ref: Some("op-q8".into()),
+            credit_ref: None,
+            placed: rub(12_000),
+            reversed: rub(0),
+            reverses_id: None,
+            cause: "confirmed_payment".into(),
+            posted_seq: big_seq,
+            occurred_at: "2026-12-27T12:00:00Z".parse().expect("ts"),
+        };
+        let val = serde_json::to_value(&record).expect("to_value");
+        assert_eq!(val["postedSeq"], serde_json::json!("9007199254740993"));
+        let bytes = serde_json::to_vec(&record).expect("to_vec");
+        billium_core::scan_json_strict(&bytes).expect("strict I-JSON");
+        let roundtrip: AllocationRecord = serde_json::from_slice(&bytes).expect("from_slice");
+        assert_eq!(roundtrip, record);
     }
 }
