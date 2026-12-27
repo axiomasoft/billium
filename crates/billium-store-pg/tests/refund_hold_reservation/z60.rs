@@ -67,8 +67,66 @@ pub(super) async fn run_z60_and_concurrency(
     .await?;
     assert_eq!(timed_out.state, AttemptState::Pending);
 
+    // Replay first request (same & new command_key) while Pending -> same hold_id, Pending, (0, 19500), no new row.
+    let (rep_same_rcpt, rep_same_rec) = reserve(
+        l09,
+        ledger,
+        330,
+        "k-z60-b",
+        ReserveRefundHold {
+            source_authority: AUTHORITY.into(),
+            payment_ref: "pay-z60".into(),
+            operation_ref: "ref-z60-b".into(),
+            amount: rub(19500),
+            policy_version: REFUND_POLICY_L09_PROPORTIONAL_V1.into(),
+            target: RefundTarget::SelectedLines {
+                obligation_refs: vec!["obl-z60-b".into()],
+            },
+        },
+    )
+    .await?;
+    assert!(rep_same_rcpt.replayed);
+    assert_eq!(rep_same_rec.hold_id, hold_b.hold_id);
+    assert_eq!(rep_same_rec.state, AttemptState::Pending);
+    assert_eq!(
+        (
+            share_of(&rep_same_rec, "obl-z60-a"),
+            share_of(&rep_same_rec, "obl-z60-b")
+        ),
+        (0, 19500)
+    );
+
+    let (rep_new_rcpt, rep_new_rec) = reserve(
+        l09,
+        ledger,
+        335,
+        "k-z60-b-pending-retry",
+        ReserveRefundHold {
+            source_authority: AUTHORITY.into(),
+            payment_ref: "pay-z60".into(),
+            operation_ref: "ref-z60-b".into(),
+            amount: rub(19500),
+            policy_version: REFUND_POLICY_L09_PROPORTIONAL_V1.into(),
+            target: RefundTarget::SelectedLines {
+                obligation_refs: vec!["obl-z60-b".into()],
+            },
+        },
+    )
+    .await?;
+    assert!(!rep_new_rcpt.replayed);
+    assert_eq!(rep_new_rec.hold_id, hold_b.hold_id);
+    assert_eq!(rep_new_rec.state, AttemptState::Pending);
+    assert_eq!(
+        (
+            share_of(&rep_new_rec, "obl-z60-a"),
+            share_of(&rep_new_rec, "obl-z60-b")
+        ),
+        (0, 19500)
+    );
+
     // Concurrent check: B is held (launch blocked), A has 12000 available, second B refund rejected.
     let during_hold = snapshot(ledger, "pay-z60").await?;
+    assert_eq!(during_hold.adjustments.len(), 1);
     assert!(during_hold.is_line_held("obl-z60-b")?);
     assert!(!during_hold.can_issue_line("obl-z60-b")?);
     assert!(during_hold.can_issue_line("obl-z60-a")?);
@@ -245,6 +303,62 @@ pub(super) async fn run_z60_and_concurrency(
     let cap_err_count = usize::from(matches!(r_a, Err(ProblemCode::RefundCapacityExceeded)))
         + usize::from(matches!(r_b, Err(ProblemCode::RefundCapacityExceeded)));
     assert_eq!((ok_count, cap_err_count), (1, 1));
+
+    // Concurrent race: Allocate vs ReserveRefundHold on the same payment completes without deadlock.
+    seed_ab(
+        ledger,
+        450,
+        "arace",
+        "obl-arace-a",
+        "obl-arace-b",
+        "int-arace",
+    )
+    .await?;
+    observe_paid(ledger, 7, "int-arace", "pay-arace", 1, "315.00").await?;
+    allocate_line(
+        ledger,
+        470,
+        "alc-arace-a",
+        "pay-arace",
+        "obl-arace-a",
+        rub(12000),
+    )
+    .await?;
+    let (alloc_res, res_res) = tokio::join!(
+        allocate_line(
+            ledger,
+            475,
+            "alc-arace-b",
+            "pay-arace",
+            "obl-arace-b",
+            rub(19500),
+        ),
+        reserve(
+            &default_svc,
+            ledger,
+            476,
+            "k-arace-res",
+            ReserveRefundHold {
+                source_authority: AUTHORITY.into(),
+                payment_ref: "pay-arace".into(),
+                operation_ref: "ref-arace-1".into(),
+                amount: rub(19500),
+                policy_version: REFUND_POLICY_LEGACY_V1.into(),
+                target: RefundTarget::AllEligible,
+            },
+        )
+    );
+    assert!(res_res.is_ok());
+    if let Err(err) = alloc_res {
+        assert_eq!(err, ProblemCode::AllocationExceedsAvailable);
+    }
+    let arace_snap = snapshot(ledger, "pay-arace").await?;
+    let net_allocated: i64 = arace_snap
+        .current_basis
+        .iter()
+        .map(|l| l.remaining().map_or(0, |m| m.minor))
+        .sum();
+    assert!(net_allocated + arace_snap.total_held.minor <= 31500);
 
     Ok(confirmed_b)
 }

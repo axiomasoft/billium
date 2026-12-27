@@ -89,6 +89,8 @@ DECLARE
     capacity bigint;
     pending_holds bigint := 0;
     confirmed_holds bigint := 0;
+    line_allocated bigint := 0;
+    line_held bigint := 0;
     invoice text;
 BEGIN
     SELECT * INTO debt FROM __SCHEMA__.billium_obligation WHERE id = NEW.obligation_id FOR UPDATE;
@@ -130,6 +132,24 @@ BEGIN
         END IF;
         IF delta > 0 AND delta > capacity - payment.allocated_minor THEN
             RAISE EXCEPTION 'billium.allocation.exceeds_available' USING ERRCODE = 'P0001';
+        END IF;
+        IF delta < 0 AND NEW.cause <> 'refund' THEN
+            SELECT coalesce(sum(a.placed_minor - a.reversed_minor), 0)::bigint
+              INTO line_allocated
+              FROM __SCHEMA__.billium_allocation a
+              WHERE a.payment_id = payment.id
+                AND a.obligation_id = debt.id
+                AND a.cause <> 'refund';
+            SELECT coalesce(sum((line->'share'->>'minor')::bigint), 0)::bigint
+              INTO line_held
+              FROM __SCHEMA__.billium_refund_hold h
+              CROSS JOIN LATERAL jsonb_array_elements(h.plan_json::jsonb->'lines') AS line
+              WHERE h.payment_id = payment.id
+                AND h.state IN ('pending', 'confirmed')
+                AND line->>'obligationRef' = debt.obligation_ref;
+            IF line_held > 0 AND line_allocated + delta < line_held THEN
+                RAISE EXCEPTION 'billium.allocation.reallocation_required' USING ERRCODE = 'P0001';
+            END IF;
         END IF;
         UPDATE __SCHEMA__.billium_observed_payment SET allocated_minor = allocated_minor + delta WHERE id = payment.id;
         UPDATE __SCHEMA__.billium_settlement_intent SET status = 'applied', revision = revision + 1 WHERE id = intent.id AND status = 'open';
