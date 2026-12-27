@@ -1,14 +1,24 @@
 use std::error::Error;
+use std::sync::Arc;
 
-use billium_core::{CurrencyCode, Money, PrefixedUlid, scan_json_strict};
+use billium_core::{
+    CurrencyCode, DecimalId, Money, PrefixedUlid, ProblemCode, UtcTimestamp, scan_json_strict,
+};
+use billium_execution::{
+    ExecutionCommand, InvoicePaymentRequest, LateConfirmationPolicy, MerchantRevision,
+    PaymentIntent, RegisterMerchant, WriterAdmission, WriterLease,
+};
 use billium_ledger::*;
-use billium_platform::{JsonObject, ObservationGrant};
-use billium_ports::CommandBus;
-use billium_store_pg::{ObservationContext, PaymentObservationContext, PgPaymentObservations};
+use billium_platform::{ExecutionRoute, JsonObject, ObservationGrant};
+use billium_ports::{CommandBus, PortFuture, SemanticQuery};
+use billium_store_pg::{
+    ExecutionContext, FinancialContext, ObservationContext, PaymentObservationContext, PgExecution,
+    PgPaymentObservations, PgStore, TenantScope,
+};
 use serde_json::{Value, json};
 
 use super::ledger::Ledger;
-use super::ledger_fixture::{accepted, context};
+use super::ledger_fixture::{accepted, context, id};
 
 pub(super) const ACCOUNT: &str = "acct-p";
 pub(super) const AUTHORITY: &str = "embedded-commerz";
@@ -144,6 +154,186 @@ pub(super) async fn seed_two_line_invoice(
                 },
             )
             .await?,
+    )?;
+    Ok(())
+}
+
+struct PolicyHost(WriterLease);
+
+impl WriterAdmission<FinancialContext> for PolicyHost {
+    fn verify<'a>(
+        &'a self,
+        ctx: &'a FinancialContext,
+        namespace: &'a str,
+        intent: &'a PaymentIntent,
+    ) -> PortFuture<'a, WriterLease> {
+        Box::pin(async move {
+            if ctx.scope.parts().2 != "seller-p"
+                || namespace != "checkout"
+                || intent.merchant_revision_ref != self.0.merchant.revision_ref
+            {
+                return Err(ProblemCode::AuthDenied.into());
+            }
+            Ok(self.0.clone())
+        })
+    }
+}
+
+fn policy_merchant() -> Result<MerchantRevision, Box<dyn Error>> {
+    Ok(MerchantRevision {
+        account_ref: "acct-merchant-p".into(),
+        revision_ref: "merchant-p-v1".into(),
+        route: ExecutionRoute {
+            executor_ref: AUTHORITY.into(),
+            routing_epoch: DecimalId::new(1)?,
+        },
+        credential_revision_ref: "cred-p-1".into(),
+        credential_ref: "secret://vault/merchant-p".into(),
+        driver_ref: "driver-p".into(),
+        qualification_evidence_ref: "qual-p".into(),
+    })
+}
+
+pub(super) async fn make_execution_binder(
+    store: &PgStore,
+    fin: &FinancialContext,
+    at: UtcTimestamp,
+    currency: CurrencyCode,
+) -> Result<(PgExecution, ExecutionContext), Box<dyn Error>> {
+    let merchant = policy_merchant()?;
+    let lease = WriterLease {
+        lease_ref: "lease-p-1".into(),
+        owner_session_ref: "owner-1".into(),
+        authority_epoch: DecimalId::new(1)?,
+        expires_at: "2099-12-01T00:00:00Z".parse()?,
+        merchant: merchant.clone(),
+    };
+    let exec = PgExecution::new(store.clone(), Some(Arc::new(PolicyHost(lease))))
+        .with_allowed_methods(vec!["card".into()]);
+    let operator = ExecutionContext::new(fin.clone(), "checkout", true)?;
+    accepted(
+        &exec
+            .dispatch(
+                &operator,
+                "reg-merchant-p",
+                ExecutionCommand {
+                    id: id(900)?,
+                    at,
+                    input: RegisterMerchant {
+                        previous_revision_ref: None,
+                        merchant,
+                        capacity: Money::new(500_000, currency),
+                    },
+                },
+            )
+            .await
+            .map_err(|p| p.title)?,
+    )?;
+    let writer = ExecutionContext::new(fin.clone(), "checkout", false)?;
+    Ok((exec, writer))
+}
+
+pub(super) async fn read_dist(
+    store: &PgStore,
+    scope: &TenantScope,
+    inv_ref: &str,
+    split_policy: Option<DistributionSplitPolicy>,
+) -> Result<AllocationDistributionV1, Box<dyn Error>> {
+    store
+        .execute(
+            scope,
+            ReadAllocationDistribution {
+                contract_version: ALLOCATION_DISTRIBUTION_VERSION_V1.into(),
+                billing_account_ref: ACCOUNT.into(),
+                invoice_ref: inv_ref.into(),
+                source_authority: None,
+                operation_ref: None,
+                split_policy,
+            },
+        )
+        .await
+        .map_err(|p| p.title.into())
+}
+
+pub(super) async fn read_alloc(
+    store: &PgStore,
+    scope: &TenantScope,
+    allocation_ref: &str,
+) -> Result<Option<AllocationRecord>, Box<dyn Error>> {
+    store
+        .execute(
+            scope,
+            ReadAllocationByRef {
+                billing_account_ref: ACCOUNT.into(),
+                allocation_ref: allocation_ref.into(),
+            },
+        )
+        .await
+        .map_err(|p| p.title.into())
+}
+
+pub(super) async fn seed_and_bind_invoice(
+    ledger: &Ledger,
+    exec: &PgExecution,
+    writer: &ExecutionContext,
+    currency: CurrencyCode,
+    spec: InvoiceBindingSpec<'_>,
+    digest: &str,
+    lines: [(&str, &str, &str, i64); 2],
+) -> Result<(), Box<dyn Error>> {
+    seed_two_line_invoice(
+        ledger,
+        currency,
+        spec.seq,
+        spec.inv_ref,
+        spec.intent_ref,
+        digest,
+        lines,
+    )
+    .await?;
+    bind_invoice_policy(exec, writer, ledger.at, spec).await
+}
+
+pub(super) struct InvoiceBindingSpec<'a> {
+    pub(super) seq: u64,
+    pub(super) inv_ref: &'a str,
+    pub(super) intent_ref: &'a str,
+    pub(super) op_ref: &'a str,
+    pub(super) money: Money,
+    pub(super) allow_partial_settlement: bool,
+}
+
+pub(super) async fn bind_invoice_policy(
+    exec: &PgExecution,
+    writer: &ExecutionContext,
+    at: UtcTimestamp,
+    spec: InvoiceBindingSpec<'_>,
+) -> Result<(), Box<dyn Error>> {
+    accepted(
+        &exec
+            .dispatch(
+                writer,
+                &format!("bind-{}", spec.inv_ref),
+                ExecutionCommand {
+                    id: id(spec.seq + 800)?,
+                    at,
+                    input: InvoicePaymentRequest {
+                        source_context: "checkout".into(),
+                        intent_ref: spec.intent_ref.into(),
+                        operation_ref: spec.op_ref.into(),
+                        merchant_revision_ref: "merchant-p-v1".into(),
+                        billing_account_ref: ACCOUNT.into(),
+                        invoice_ref: spec.inv_ref.into(),
+                        payment_method: "card".into(),
+                        money: spec.money,
+                        deadline: "2026-12-28T12:00:00Z".parse()?,
+                        late_policy: LateConfirmationPolicy::SettlementReview,
+                        allow_partial_settlement: spec.allow_partial_settlement,
+                    },
+                },
+            )
+            .await
+            .map_err(|p| p.title)?,
     )?;
     Ok(())
 }

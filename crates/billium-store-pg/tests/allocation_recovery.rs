@@ -9,8 +9,7 @@ use std::error::Error;
 
 use billium_core::{CurrencyCode, Money, ProblemCode, UtcTimestamp};
 use billium_ledger::*;
-use billium_ports::SemanticQuery;
-use billium_store_pg::{PgPricing, PgStore, TenantScope};
+use billium_store_pg::{PgPricing, TenantScope};
 use billium_testkit::TestPg19;
 
 #[path = "support/active_session.rs"]
@@ -25,48 +24,12 @@ mod ledger_fixture;
 mod quotes;
 mod support;
 
-use allocation_fixture::{ACCOUNT, AUTHORITY, observe_payment, seed_two_line_invoice};
+use allocation_fixture::{
+    ACCOUNT, AUTHORITY, InvoiceBindingSpec, make_execution_binder, observe_payment, read_alloc,
+    read_dist, seed_and_bind_invoice, seed_two_line_invoice,
+};
 use ledger::Ledger;
 use ledger_fixture::{accepted, context};
-
-async fn read_dist(
-    store: &PgStore,
-    scope: &TenantScope,
-    inv_ref: &str,
-    split_policy: Option<DistributionSplitPolicy>,
-) -> Result<AllocationDistributionV1, Box<dyn Error>> {
-    store
-        .execute(
-            scope,
-            ReadAllocationDistribution {
-                contract_version: ALLOCATION_DISTRIBUTION_VERSION_V1.into(),
-                billing_account_ref: ACCOUNT.into(),
-                invoice_ref: inv_ref.into(),
-                source_authority: None,
-                operation_ref: None,
-                split_policy,
-            },
-        )
-        .await
-        .map_err(|p| p.title.into())
-}
-
-async fn read_alloc(
-    store: &PgStore,
-    scope: &TenantScope,
-    allocation_ref: &str,
-) -> Result<Option<AllocationRecord>, Box<dyn Error>> {
-    store
-        .execute(
-            scope,
-            ReadAllocationByRef {
-                billing_account_ref: ACCOUNT.into(),
-                allocation_ref: allocation_ref.into(),
-            },
-        )
-        .await
-        .map_err(|p| p.title.into())
-}
 
 #[tokio::test]
 async fn recovers_allocation_after_interruption_between_a_and_b_and_enforces_z54_z55()
@@ -75,14 +38,15 @@ async fn recovers_allocation_after_interruption_between_a_and_b_and_enforces_z54
     let rub = |minor| Money::new(minor, currency);
     let pg = TestPg19::shared()?;
     let fixture = support::Fixture::install(pg).await?;
-    let (_, store) = fixture.connect().await?;
+    let (_, store) = fixture.connect_with_limit(4).await?;
     let scope_p = TenantScope::new(support::TENANT, "inst-test", "seller-p", "test")?;
     let scope_f = TenantScope::new(support::TENANT, "inst-test", "seller-f", "test")?;
     active_session::install_active_session(pg, &store, &scope_p).await?;
     let mut setup = store.begin_write(&scope_p).await?;
     sqlx::query(
         "INSERT INTO billium_module_state (id,tenant_id,installation_ref,module_id,state,config_revision,schema_version,generation)
-         VALUES ('mod_01J00000000000000000000003',$1,'inst-test','rating','accepting',1,2,1)",
+         VALUES ('mod_01J00000000000000000000003',$1,'inst-test','rating','accepting',1,2,1),
+                ('mod_01J00000000000000000000004',$1,'inst-test','execution','accepting',1,1,1)",
     )
     .bind(support::TENANT)
     .execute(setup.conn())
@@ -95,6 +59,7 @@ async fn recovers_allocation_after_interruption_between_a_and_b_and_enforces_z54
         ctx: context(&scope_p)?,
         at,
     };
+    let (exec, exec_writer) = make_execution_binder(&store, &ledger.ctx, at, currency).await?;
 
     // Book E43 q8 charge (12000 for site-a-point-2, 19500 for site-b-point-5).
     let booked_q8 = quotes::book_q8(
@@ -123,12 +88,19 @@ async fn recovers_allocation_after_interruption_between_a_and_b_and_enforces_z54
         ],
     )
     .await?;
-    seed_two_line_invoice(
+    seed_and_bind_invoice(
         &ledger,
+        &exec,
+        &exec_writer,
         currency,
-        30,
-        "inv-z54",
-        "intent-z54",
+        InvoiceBindingSpec {
+            seq: 30,
+            inv_ref: "inv-z54",
+            intent_ref: "intent-z54",
+            op_ref: "op-z54",
+            money: rub(31_500),
+            allow_partial_settlement: false,
+        },
         &format!("sha256:{}", "b".repeat(64)),
         [
             ("obl-z54-a", "basis-z54-a", "site", 12_000),
@@ -136,21 +108,121 @@ async fn recovers_allocation_after_interruption_between_a_and_b_and_enforces_z54
         ],
     )
     .await?;
+    seed_and_bind_invoice(
+        &ledger,
+        &exec,
+        &exec_writer,
+        currency,
+        InvoiceBindingSpec {
+            seq: 70,
+            inv_ref: "inv-z54-split",
+            intent_ref: "intent-z54-split",
+            op_ref: "op-z54-split",
+            money: rub(31_500),
+            allow_partial_settlement: true,
+        },
+        &format!("sha256:{}", "c".repeat(64)),
+        [
+            ("obl-z54s-a", "basis-z54s-a", "site", 12_000),
+            ("obl-z54s-b", "basis-z54s-b", "site", 19_500),
+        ],
+    )
+    .await?;
 
-    // Z54: 12000 confirmed without assignment -> no allocation, no issuance.
-    observe_payment(&ledger, 1, "intent-z54", "op-z54", "120.00").await?;
+    // Z54 (allow_partial_settlement = true): 12000 unassigned -> no issuance; assigned to A -> only A eligible, B remains 19500.
+    observe_payment(&ledger, 1, "intent-z54-split", "op-z54-split", "120.00").await?;
+    let d_z54s_un = read_dist(&store, &scope_p, "inv-z54-split", None).await?;
+    assert!(
+        d_z54s_un.conservation_ok
+            && !d_z54s_un.issuance_allowed
+            && d_z54s_un.eligible_lines.is_empty()
+    );
+    assert_eq!(
+        d_z54s_un.payment.as_ref().ok_or("no pay")?.unallocated,
+        rub(12_000)
+    );
+    assert_eq!(
+        plan_confirmed_allocation_recovery(&d_z54s_un, &[], "confirmed_payment"),
+        Err(ProblemCode::ValidationInvalid)
+    );
+    let plan_z54s = plan_confirmed_allocation_recovery(
+        &d_z54s_un,
+        &[AllocationAssignment {
+            obligation_ref: "obl-z54s-a".into(),
+            money: rub(12_000),
+        }],
+        "confirmed_payment",
+    )?;
+    accepted(
+        &ledger
+            .dispatch(75, "z54s-alc-a", &plan_z54s.pending_commands[0])
+            .await?,
+    )?;
+    let d_z54s_ok = read_dist(&store, &scope_p, "inv-z54-split", None).await?;
+    assert!(d_z54s_ok.conservation_ok && d_z54s_ok.issuance_allowed);
+    assert_eq!(
+        (
+            d_z54s_ok.eligible_lines,
+            d_z54s_ok.waiting_lines,
+            d_z54s_ok.lines[1].remaining
+        ),
+        (
+            vec!["obl-z54s-a".to_owned()],
+            vec!["obl-z54s-b".to_owned()],
+            rub(19_500)
+        )
+    );
+
+    // Full reversal (remainder: None) prevents silent no-op recovery on the same confirmed_part_ref.
+    accepted(
+        &ledger
+            .dispatch(
+                76,
+                "z54s-undo-a",
+                &ReverseAllocation {
+                    billing_account_ref: ACCOUNT.into(),
+                    reversal_ref: "z54s-undo-1".into(),
+                    original_entry_ref: format!(
+                        "allocation:{}",
+                        plan_z54s.pending_commands[0].allocation_ref
+                    ),
+                    remainder: None,
+                    cause: "correction".into(),
+                },
+            )
+            .await?,
+    )?;
+    let d_z54s_rev = read_dist(&store, &scope_p, "inv-z54-split", None).await?;
+    let pay_z54s_rev = d_z54s_rev.payment.as_ref().ok_or("no z54s pay")?;
+    assert!(d_z54s_rev.conservation_ok);
+    assert_eq!(
+        (
+            pay_z54s_rev.allocated,
+            pay_z54s_rev.unallocated,
+            d_z54s_rev.lines[0].last_allocation_ref.as_deref()
+        ),
+        (rub(0), rub(12_000), Some("reversal:z54s-undo-1"))
+    );
+    assert_eq!(
+        plan_confirmed_allocation_recovery(
+            &d_z54s_rev,
+            &[AllocationAssignment {
+                obligation_ref: "obl-z54s-a".into(),
+                money: rub(12_000),
+            }],
+            "confirmed_payment",
+        ),
+        Err(ProblemCode::IdempotencyConflict)
+    );
+
+    // Z54 (allow_partial_settlement = false): 12000 unassigned -> no allocation; assigned to A -> both wait until 31500.
+    observe_payment(&ledger, 2, "intent-z54", "op-z54", "120.00").await?;
     let d_z54 = read_dist(&store, &scope_p, "inv-z54", None).await?;
     assert!(d_z54.conservation_ok && !d_z54.issuance_allowed && d_z54.eligible_lines.is_empty());
     assert_eq!(
         d_z54.payment.as_ref().ok_or("no pay")?.unallocated,
         rub(12_000)
     );
-    assert_eq!(
-        plan_confirmed_allocation_recovery(&d_z54, &[], "confirmed_payment"),
-        Err(ProblemCode::ValidationInvalid)
-    );
-
-    // Explicitly assign 12000 to A only; RequireFullInvoice keeps both waiting until 31500.
     let plan_z54 = plan_confirmed_allocation_recovery(
         &d_z54,
         &[AllocationAssignment {
@@ -179,7 +251,7 @@ async fn recovers_allocation_after_interruption_between_a_and_b_and_enforces_z54
     );
 
     // Z55: Accept 31500, post A, interrupt before B, verify by ref, recover only B.
-    observe_payment(&ledger, 2, "intent-q8", "op-q8", "315.00").await?;
+    observe_payment(&ledger, 3, "intent-q8", "op-q8", "315.00").await?;
     let assignments_q8 = vec![
         AllocationAssignment {
             obligation_ref: "obl-a".into(),
@@ -265,14 +337,18 @@ async fn recovers_allocation_after_interruption_between_a_and_b_and_enforces_z54
             .contains("billium.idempotency.conflict")
     );
 
-    // Dispatch recovered B + duplicate replay (button + sweep race) -> single effect.
-    let res_b = ledger
+    // Concurrent race (button + sweep via tokio::join!) on recovered B + same-key replay -> single effect.
+    let (res_b, res_b_sweep) = tokio::join!(
+        ledger.dispatch(53, "q8-alc-b", &rec_plan.pending_commands[0]),
+        ledger.dispatch(54, "q8-alc-b-sweep", &rec_plan.pending_commands[0]),
+    );
+    let (res_b, res_b_sweep) = (res_b?, res_b_sweep?);
+    assert_eq!(accepted(&res_b)?, accepted(&res_b_sweep)?);
+    let res_b_same_key = ledger
         .dispatch(53, "q8-alc-b", &rec_plan.pending_commands[0])
         .await?;
-    let res_b_replay = ledger
-        .dispatch(54, "q8-alc-b-sweep", &rec_plan.pending_commands[0])
-        .await?;
-    assert_eq!(accepted(&res_b)?, accepted(&res_b_replay)?);
+    assert!(res_b_same_key.replayed);
+    assert_eq!(accepted(&res_b_same_key)?, accepted(&res_b)?);
 
     // PG19 restart durability, exact DB counts (1 payment, 2 allocations), cross-seller RLS.
     pg.restart()?;
