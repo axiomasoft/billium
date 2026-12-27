@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use billium_core::{
-    CurrencyCode, DecimalId, PrefixedUlid, ProblemCode, RoundingMode, UtcTimestamp, WireMoney,
-    decimal_i64, div_rounded, scan_json_strict,
+    AllocationError, CurrencyCode, DecimalId, Money, MoneyAllocation, PrefixedUlid, ProblemCode,
+    RoundingMode, UtcTimestamp, WireMoney, decimal_i64, div_rounded, scan_json_strict,
 };
 use billium_platform::valid_reference;
 use serde::{Deserialize, Serialize};
@@ -252,5 +252,54 @@ impl QuoteSnapshot {
             return Err(stale);
         }
         Ok(())
+    }
+
+    /// Allocates a nonnegative discount across eligible positive quote lines
+    /// independently of display order using [`MoneyAllocation::allocate_by_ref`].
+    ///
+    /// Lines absent from `eligible_refs` or with non-positive amounts receive
+    /// zero. Duplicate references, currency mismatches, tampered line amounts,
+    /// negative discounts, and totals exceeding eligible capacity are rejected.
+    /// Returned shares preserve `self.lines` order and leave `self` unchanged.
+    pub fn allocate_discount(
+        &self,
+        discount: WireMoney,
+        eligible_refs: &BTreeSet<String>,
+    ) -> Result<Vec<(String, WireMoney)>, ProblemCode> {
+        if discount.currency != self.currency {
+            return Err(ProblemCode::MoneyCurrencyMismatch);
+        }
+        if self.lines.is_empty() {
+            return Err(ProblemCode::ValidationInvalid);
+        }
+        self.verify_integrity()?;
+        let zero = Money::new(0, self.currency);
+        let mut buckets = Vec::with_capacity(self.lines.len());
+        for line in &self.lines {
+            let computed = line.amount.ok_or(ProblemCode::QuoteStale)?;
+            let capacity = if eligible_refs.contains(&line.line_ref) && computed.minor > 0 {
+                Money::new(computed.minor, self.currency)
+            } else {
+                zero
+            };
+            buckets.push((line.line_ref.as_str(), capacity));
+        }
+        let shares = MoneyAllocation::allocate_by_ref(
+            Money::new(discount.minor, discount.currency),
+            &buckets,
+        )
+        .map_err(|err| match err {
+            AllocationError::CurrencyMismatch => ProblemCode::MoneyCurrencyMismatch,
+            _ => ProblemCode::ValidationInvalid,
+        })?;
+        Ok(shares
+            .into_iter()
+            .map(|(line_ref, share)| {
+                (
+                    line_ref.to_owned(),
+                    WireMoney::new(share.minor, share.currency),
+                )
+            })
+            .collect())
     }
 }

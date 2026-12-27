@@ -1,5 +1,6 @@
 use super::{CurrencyCode, Money, MoneyError, RoundingMode, div_rounded};
 use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
 
 /// Errors for positional Hamilton allocation.
@@ -20,6 +21,21 @@ pub enum AllocationError {
     /// A share cannot be represented in signed minor units.
     #[error(transparent)]
     Money(#[from] MoneyError),
+    /// A bucket reference was empty.
+    #[error("allocation reference must be nonempty")]
+    InvalidReference,
+    /// Two buckets shared the same stable reference.
+    #[error("duplicate allocation reference")]
+    DuplicateReference,
+    /// A bucket currency differed from the allocation total currency.
+    #[error("allocation bucket currency mismatch")]
+    CurrencyMismatch,
+    /// Discount totals cannot be negative.
+    #[error("allocation total must be nonnegative")]
+    NegativeTotal,
+    /// The total exceeded the sum of eligible positive remainders.
+    #[error("allocation total exceeds eligible capacity")]
+    ExceedsCapacity,
 }
 
 /// Hamilton largest-remainder allocation (BC-MW-14 through BC-MW-16).
@@ -73,6 +89,63 @@ impl MoneyAllocation {
             numerators.iter().copied(),
             denominator,
         )
+    }
+
+    /// Allocates a nonnegative total across unique positive remainders of the
+    /// same currency, breaking equal-remainder ties by ascending UTF-8 byte
+    /// order of the stable reference (matching `TEXT COLLATE "C"`).
+    ///
+    /// Non-positive buckets are excluded and receive zero. Output entries keep
+    /// the caller's input order so shares map cleanly back to display rows.
+    pub fn allocate_by_ref<'a>(
+        total: Money,
+        buckets: &[(&'a str, Money)],
+    ) -> Result<Vec<(&'a str, Money)>, AllocationError> {
+        if buckets.is_empty() {
+            return Err(AllocationError::EmptyBuckets);
+        }
+        if total.minor < 0 {
+            return Err(AllocationError::NegativeTotal);
+        }
+        let mut seen = BTreeSet::new();
+        let mut eligible = Vec::with_capacity(buckets.len());
+        let mut capacity = 0_i128;
+        for &(reference, amount) in buckets {
+            if reference.is_empty() {
+                return Err(AllocationError::InvalidReference);
+            }
+            if !seen.insert(reference) {
+                return Err(AllocationError::DuplicateReference);
+            }
+            if amount.currency != total.currency {
+                return Err(AllocationError::CurrencyMismatch);
+            }
+            if amount.minor > 0 {
+                capacity = capacity
+                    .checked_add(i128::from(amount.minor))
+                    .ok_or(AllocationError::Money(MoneyError::Overflow))?;
+                eligible.push((reference, amount.minor));
+            }
+        }
+        if i128::from(total.minor) > capacity {
+            return Err(AllocationError::ExceedsCapacity);
+        }
+        let zero = Money::new(0, total.currency);
+        if total.minor == 0 {
+            return Ok(buckets.iter().map(|&(r, _)| (r, zero)).collect());
+        }
+        eligible.sort_unstable_by(|a, b| a.0.cmp(b.0));
+        let weights: Vec<i64> = eligible.iter().map(|&(_, weight)| weight).collect();
+        let allocated = Self::allocate_indexed(total, &weights)?;
+        let shares: BTreeMap<&'a str, Money> = eligible
+            .into_iter()
+            .map(|(reference, _)| reference)
+            .zip(allocated)
+            .collect();
+        Ok(buckets
+            .iter()
+            .map(|&(reference, _)| (reference, shares.get(reference).copied().unwrap_or(zero)))
+            .collect())
     }
 
     fn allocate(
