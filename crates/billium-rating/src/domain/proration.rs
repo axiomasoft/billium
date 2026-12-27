@@ -48,15 +48,35 @@ pub struct ProrationFraction {
 }
 
 impl ProrationFraction {
-    pub(crate) fn ratio(self) -> Result<(i128, i128), ProblemCode> {
+    /// Construct an exact ratio after validating non-negative bounds and a positive denominator.
+    pub fn from_ratio(numerator: i64, denominator: i64) -> Result<Self, ProblemCode> {
+        if denominator <= 0 || !(0..=denominator).contains(&numerator) {
+            return Err(ProblemCode::ValidationInvalid);
+        }
+        Ok(fraction(numerator, denominator))
+    }
+
+    /// Validated `(numerator, denominator)` pair retained independently of future timezone data.
+    pub fn ratio(self) -> Result<(i128, i128), ProblemCode> {
         if self.elapsed.scale != 0
             || self.total.scale != 0
             || self.total.units <= 0
+            || self.elapsed.units < 0
             || self.elapsed.units > self.total.units
         {
             return Err(ProblemCode::ValidationInvalid);
         }
         Ok((self.elapsed.units, self.total.units))
+    }
+
+    /// Exact integer numerator of this fraction.
+    pub fn numerator(self) -> Result<i128, ProblemCode> {
+        Ok(self.ratio()?.0)
+    }
+
+    /// Exact positive integer denominator of this fraction.
+    pub fn denominator(self) -> Result<i128, ProblemCode> {
+        Ok(self.ratio()?.1)
     }
 }
 
@@ -142,7 +162,30 @@ mod tests {
             CurrencyCode::parse("USD")?,
             RoundingMode::HalfUp,
         )?;
+        assert_eq!(fraction.ratio()?, (15 * 86_400, 31 * 86_400));
         assert_eq!(amount.minor, 1500);
+        Ok(())
+    }
+
+    #[test]
+    fn fraction_exposes_numerator_and_denominator_and_rejects_invalid_bounds()
+    -> Result<(), Box<dyn Error>> {
+        let ten_of_29 = ProrationFraction::from_ratio(10, 29)?;
+        assert_eq!(ten_of_29.numerator()?, 10);
+        assert_eq!(ten_of_29.denominator()?, 29);
+        assert_eq!(ten_of_29.ratio()?, (10, 29));
+        assert_eq!(
+            ProrationFraction::from_ratio(-1, 29),
+            Err(ProblemCode::ValidationInvalid)
+        );
+        assert_eq!(
+            ProrationFraction::from_ratio(10, 0),
+            Err(ProblemCode::ValidationInvalid)
+        );
+        assert_eq!(
+            ProrationFraction::from_ratio(30, 29),
+            Err(ProblemCode::ValidationInvalid)
+        );
         Ok(())
     }
 
