@@ -151,3 +151,43 @@ fn allocate_by_ref_rejects_invalid_buckets_and_capacity_overflow() {
         );
     }
 }
+
+#[test]
+fn allocate_by_ref_handles_sequential_remaining_capacity_last_kopeck_and_i64_max() {
+    let rub = "RUB".parse().unwrap();
+    let m = |minor| Money::new(minor, rub);
+
+    // Z58 two-step sequential remaining weights: 12000/19500 -> 10500, then 8000/13000 -> 7000.
+    let step1 =
+        MoneyAllocation::allocate_by_ref(m(10_500), &[("A", m(12_000)), ("B", m(19_500))]).unwrap();
+    assert_eq!(step1, vec![("A", m(4_000)), ("B", m(6_500))]);
+    let step2 =
+        MoneyAllocation::allocate_by_ref(m(7_000), &[("A", m(8_000)), ("B", m(13_000))]).unwrap();
+    assert_eq!(step2, vec![("A", m(2_667)), ("B", m(4_333))]);
+    let step3 =
+        MoneyAllocation::allocate_by_ref(m(14_000), &[("A", m(5_333)), ("B", m(8_667))]).unwrap();
+    assert_eq!(step3, vec![("A", m(5_333)), ("B", m(8_667))]);
+
+    // Z59 last kopeck tie-break by stable reference order across reversed display order.
+    let z59_1 =
+        MoneyAllocation::allocate_by_ref(m(5), &[("C", m(100)), ("B", m(450)), ("A", m(450))])
+            .unwrap();
+    assert_eq!(z59_1, vec![("C", m(1)), ("B", m(2)), ("A", m(2))]);
+    let z59_2 =
+        MoneyAllocation::allocate_by_ref(m(1), &[("C", m(99)), ("B", m(448)), ("A", m(448))])
+            .unwrap();
+    assert_eq!(z59_2, vec![("C", m(0)), ("B", m(0)), ("A", m(1))]);
+
+    // Overflow safety at i64::MAX buckets: widened i128 arithmetic conserves total without panic.
+    let max_split =
+        MoneyAllocation::allocate_by_ref(m(i64::MAX), &[("B", m(i64::MAX)), ("A", m(i64::MAX))])
+            .unwrap();
+    assert_eq!(
+        max_split,
+        vec![("B", m(i64::MAX / 2)), ("A", m(i64::MAX / 2 + 1))]
+    );
+    assert_eq!(
+        max_split.iter().map(|(_, v)| v.minor).sum::<i64>(),
+        i64::MAX
+    );
+}
