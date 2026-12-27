@@ -22,7 +22,7 @@ pub struct ProrationContext<'a> {
     pub addon_lines: &'a [AddonLineInput],
 }
 
-fn next_revision(current: DecimalId) -> Result<DecimalId, ServiceTermError> {
+pub(super) fn next_revision(current: DecimalId) -> Result<DecimalId, ServiceTermError> {
     let next = current.get().checked_add(1).ok_or_else(|| {
         ServiceTermError::new(
             ProblemCode::ValidationInvalid,
@@ -320,7 +320,7 @@ pub(super) fn finalize_record(
     Ok(TransitionOutcome::Updated)
 }
 
-fn resolve_separate_period(
+pub(super) fn resolve_separate_period(
     terms: &ScheduleTerms,
     trigger_at: UtcTimestamp,
 ) -> Result<ResolvedServicePeriod, ServiceTermError> {

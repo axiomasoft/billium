@@ -130,6 +130,7 @@ enum LegalCommand {
     ApproveFinalization(Box<billium_documents::DocumentFinalization>),
     IssueInvoiceDocument(billium_documents::IssueInvoiceDocument),
     IssueDocumentCreditNote(billium_documents::IssueDocumentCreditNote),
+    IssueRefundCreditNoteDocument(billium_documents::IssueRefundCreditNoteDocument),
 }
 
 #[derive(Deserialize)]
@@ -183,6 +184,7 @@ pub(super) async fn legal_command(host: &LedgerHost, body: Value) -> Outcome {
         LegalCommand::ApproveFinalization(input) => dispatch!(*input),
         LegalCommand::IssueInvoiceDocument(input) => dispatch!(input),
         LegalCommand::IssueDocumentCreditNote(input) => dispatch!(input),
+        LegalCommand::IssueRefundCreditNoteDocument(input) => dispatch!(input),
     };
     receipt(host, result)
 }

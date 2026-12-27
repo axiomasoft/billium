@@ -39,3 +39,18 @@ pub struct IssueClosingDocument {
     /// Approved closing basis and numbering coordinates.
     pub document: IssueLegalDocument,
 }
+
+/// Link and number a single legal credit note document for an already-credited
+/// E52e `ReallocationMode::CreditNote` refund receipt without decrementing debt again.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct IssueRefundCreditNoteDocument {
+    /// Whether to conserve the original tax or use a newly approved host snapshot.
+    pub tax_treatment: crate::DocumentCreditTaxTreatment,
+    /// Approved legal issue coordinates and finalization snapshot.
+    pub document: IssueLegalDocument,
+    /// Original legal invoice issued by the same seller.
+    pub original_legal_document_ref: PrefixedUlid,
+    /// Accepted E52e `ReallocationMode::CreditNote` receipt reference (`reallocation:...`).
+    pub reallocation_receipt_ref: String,
+}

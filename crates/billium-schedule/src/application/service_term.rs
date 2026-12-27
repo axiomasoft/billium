@@ -7,12 +7,14 @@ use billium_usage::digest;
 
 use super::service_term_eval::{
     ProrationContext, check_readiness_prerequisites, finalize_record, hold_record, is_payment_hold,
-    is_readiness_hold, same_payment_semantics, same_readiness_semantics, verify_readiness_binding,
+    is_readiness_hold, next_revision, resolve_separate_period, same_payment_semantics,
+    same_readiness_semantics, verify_readiness_binding,
 };
 use crate::{
     OrderLineRef, PaymentBasis, PaymentCheck, ReadinessEvidence, SERVICE_TERM_TRANSITION_SCHEMA_V1,
-    SERVICE_TERM_TRANSITION_VERSION_V1, ServiceTermError, ServiceTermRecord, ServiceTermStatus,
-    ServiceTermSummary, TermShiftAdjustmentRequest, TransitionOutcome, WaitReason,
+    SERVICE_TERM_TRANSITION_VERSION_V1, ServiceObstacle, ServiceTermError, ServiceTermRecord,
+    ServiceTermStatus, ServiceTermSummary, TermShiftAdjustmentRequest, TransitionOutcome,
+    WaitReason,
 };
 
 /// Pure, deterministic coordinator for per-line service start and end transitions.
@@ -25,6 +27,7 @@ pub struct ServiceTermLedger {
     records: BTreeMap<String, ServiceTermRecord>,
     seen_event_ids: BTreeMap<String, BTreeSet<String>>,
     adjustments: Vec<TermShiftAdjustmentRequest>,
+    applied_adjustments: BTreeSet<String>,
     halted: bool,
     transition_count: u64,
 }
@@ -319,6 +322,111 @@ impl ServiceTermLedger {
         })?;
         self.adjustments.push(req.clone());
         Ok(req)
+    }
+
+    /// Clear a started line's term decision during refund review while keeping the installation,
+    /// target reference, and frozen money evidence intact (Z61).
+    pub fn retract_term_decision(
+        &mut self,
+        transition_key: &str,
+        reason: impl Into<String>,
+        observed_at: UtcTimestamp,
+    ) -> Result<(TransitionOutcome, ServiceTermRecord), ServiceTermError> {
+        let mut record = self.load_cloned(transition_key)?;
+        let reason = reason.into();
+        if reason.trim().is_empty() {
+            return Err(ServiceTermError::new(
+                ProblemCode::ValidationInvalid,
+                "retract_reason_required",
+                "retraction reason must not be empty",
+            ));
+        }
+        if record.status == ServiceTermStatus::Waiting
+            && record.service_period.is_none()
+            && record.obstacle.as_ref().is_some_and(|o| {
+                o.reason == WaitReason::PaymentReconciliationHold && o.detail == reason
+            })
+        {
+            return Ok((TransitionOutcome::Replayed, record));
+        }
+        record.status = ServiceTermStatus::Waiting;
+        record.wait_reasons = vec![WaitReason::PaymentReconciliationHold];
+        record.obstacle = Some(ServiceObstacle {
+            reason: WaitReason::PaymentReconciliationHold,
+            detail: reason,
+            escalate_to_owner: true,
+            observed_at,
+        });
+        record.service_period = None;
+        record.start_trigger_at = None;
+        record.owner_escalation_required = true;
+        record.readiness_receipt_requested = false;
+        record.revision = next_revision(record.revision)?;
+        record.reseal()?;
+        self.records.insert(transition_key.into(), record.clone());
+        Ok((TransitionOutcome::Held, record))
+    }
+
+    /// Apply an approved term-shift adjustment exactly once (Z61).
+    ///
+    /// A duplicate call with the same adjustment digest or approval reference returns
+    /// [`TransitionOutcome::Replayed`] with the same single new revision and leaves
+    /// all other lines untouched.
+    pub fn apply_approved_term_shift(
+        &mut self,
+        request: &TermShiftAdjustmentRequest,
+        approval_ref: &str,
+    ) -> Result<(TransitionOutcome, ServiceTermRecord), ServiceTermError> {
+        if !valid_reference(approval_ref) {
+            return Err(ServiceTermError::new(
+                ProblemCode::ValidationInvalid,
+                "invalid_approval_ref",
+                "approval reference must be non-empty",
+            ));
+        }
+        let record = self.load_cloned(&request.transition_key)?;
+        let approval_key = format!("{}:approval:{approval_ref}", request.transition_key);
+        let digest_key = format!("{}:digest:{}", request.transition_key, request.digest);
+        if self.applied_adjustments.contains(&approval_key)
+            || self.applied_adjustments.contains(&digest_key)
+        {
+            return Ok((TransitionOutcome::Replayed, record));
+        }
+        let registered = self
+            .adjustments
+            .iter()
+            .any(|a| a.digest == request.digest && a.original_digest == request.original_digest);
+        let compatible_state = record.status == ServiceTermStatus::Started
+            && record.digest == request.original_digest
+            || (record.status == ServiceTermStatus::Waiting
+                && record.service_period.is_none()
+                && record.obstacle.is_some()
+                && registered);
+        if !compatible_state {
+            return Err(ServiceTermError::new(
+                ProblemCode::IdempotencyConflict,
+                "adjustment_basis_mismatch",
+                "term shift adjustment does not match the active or retracted decision",
+            )
+            .with_record(record));
+        }
+        let resolved = resolve_separate_period(&record.order_line.terms, request.proposed_start)?;
+        let mut updated = record;
+        updated.status = ServiceTermStatus::Started;
+        updated.wait_reasons.clear();
+        updated.obstacle = None;
+        updated.service_period = Some(resolved);
+        updated.start_trigger_at = Some(request.proposed_start);
+        updated.owner_escalation_required = false;
+        updated.readiness_receipt_requested = false;
+        updated.revision = next_revision(updated.revision)?;
+        updated.reseal()?;
+        self.applied_adjustments.insert(approval_key);
+        self.applied_adjustments.insert(digest_key);
+        self.transition_count += 1;
+        self.records
+            .insert(request.transition_key.clone(), updated.clone());
+        Ok((TransitionOutcome::Updated, updated))
     }
 
     fn ensure_not_halted(&self) -> Result<(), ServiceTermError> {

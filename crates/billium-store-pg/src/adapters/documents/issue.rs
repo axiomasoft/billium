@@ -92,6 +92,7 @@ impl DocumentMutation for IssueDocumentCreditNote {
         {
             return Err(ProblemCode::InvoiceFrozen);
         }
+        super::refund_credit::ensure_not_refund_credited(tx, &self.ledger.credit_note_ref).await?;
         self.ledger.legal_document_ref = Some(self.document.legal_document_ref.to_string());
         let ledger = write_linked_ledger(tx, command, &self.ledger, at).await?;
         let original =

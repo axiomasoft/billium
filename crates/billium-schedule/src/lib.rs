@@ -12,7 +12,9 @@ pub use application::{
 };
 pub use domain::{
     AddonEvaluation, AddonLineInput, AddonLineKind, AddonProrationQuote, AddonProrationRefusal,
-    AddonRefusalReason, BoundaryTransition, PricedAddonLine,
+    AddonRefusalReason, BoundaryTransition, DelayCompensationInput, DelayCompensationPolicy,
+    DelayCompensationQuote, DelayCompensationResolution, PricedAddonLine,
+    compare_delay_compensation_rules, evaluate_delay_compensation,
 };
 pub use domain::{
     Amendment, AmendmentKind, Boundary, BoundaryKind, Calendar, Component, CorrectionOutcome,
