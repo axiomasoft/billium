@@ -12,6 +12,10 @@ impl Exception {
             amount: 0,
         }
     }
+
+    pub(super) fn late_after_deadline(reason: &'static str) -> Self {
+        Self { reason, amount: 0 }
+    }
 }
 
 pub(super) fn exception(

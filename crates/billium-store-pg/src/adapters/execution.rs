@@ -2,6 +2,8 @@ mod fiscal;
 pub use fiscal::PgFiscal;
 mod callback;
 mod hold;
+mod invoice_payment;
+mod invoice_payment_query;
 mod original_replay;
 mod provider;
 mod reconciliation;
@@ -76,6 +78,7 @@ pub struct PgExecution {
     absence: Option<Arc<dyn billium_execution::ProviderAbsenceVerifier<FinancialContext>>>,
     replay: Option<Arc<dyn billium_execution::OriginalReplayAuthority<FinancialContext>>>,
     active_driver: Option<String>,
+    allowed_methods: Option<Vec<String>>,
     driver: Option<Arc<dyn billium_execution::PaymentDriver<FinancialContext>>>,
     writer: Option<Arc<dyn WriterAdmission<FinancialContext>>>,
     verifier: Option<Arc<dyn billium_execution::CallbackVerifier<FinancialContext>>>,
@@ -91,6 +94,7 @@ impl PgExecution {
             absence: None,
             replay: None,
             active_driver: None,
+            allowed_methods: None,
             driver: None,
             verifier: None,
         }
@@ -134,6 +138,12 @@ impl PgExecution {
     /// Limit new admissions to the configured driver after merchant rotation.
     pub fn with_active_driver(mut self, driver_ref: String) -> Self {
         self.active_driver = Some(driver_ref);
+        self
+    }
+
+    /// Limit invoice payment reservations to an authoritative allowlist of payment methods.
+    pub fn with_allowed_methods(mut self, methods: Vec<String>) -> Self {
+        self.allowed_methods = Some(methods);
         self
     }
 

@@ -55,6 +55,7 @@
     {"version": 45, "file": "0045_usage_fact_event_at.sql", "sha256": "54d76c3e9b8a8360535a9bf6fbeb0249694e2e4fc5b018357734e7c659359508"},
     {"version": 46, "file": "0046_usage_completeness_range.sql", "sha256": "d76cc711c92470965bbb62d69857e0e1392ddbd62ddbbce3dd0b39f9393f793c"},
     {"version": 47, "file": "0047_http_nonce.sql", "sha256": "3b1e5611ef51042a8191752b26924f7748aa36f5cfe250b364a1edf9d2fb8689"},
-    {"version": 48, "file": "0048_accounting_ack_admission.sql", "sha256": "949deb626d0b328c3daa70cc7d4ed398285ca5928a1be007e6afa4fef7290a81"}
+    {"version": 48, "file": "0048_accounting_ack_admission.sql", "sha256": "949deb626d0b328c3daa70cc7d4ed398285ca5928a1be007e6afa4fef7290a81"},
+    {"version": 49, "file": "0049_invoice_payment_attempt.sql", "sha256": "797fc2cefbc08269c3b15fdef894aa98fc72ef3e19ce8adf13fb405b6f6959ac"}
   ]
 }
