@@ -278,6 +278,14 @@ impl FinancialOperation<TenantTx> for Reduce<'_> {
                 Money::new(minor, charge.money.currency),
             )?
         };
+        let closed = if snapshot.state == CallbackState::Succeeded
+            && matches!(action, PaymentAction::Execute | PaymentAction::Authorize)
+        {
+            super::invoice_payment_query::closed_basis_violation(tx, &self.ctx.namespace, &attempt)
+                .await?
+        } else {
+            None
+        };
         let late = if snapshot.state == CallbackState::Succeeded
             && matches!(action, PaymentAction::Execute | PaymentAction::Authorize)
         {
@@ -292,6 +300,7 @@ impl FinancialOperation<TenantTx> for Reduce<'_> {
             None
         };
         let exception = transition::exception(charge, &root, minor, outcome.as_deref())
+            .or_else(|| closed.map(transition::Exception::closed_basis))
             .or_else(|| late.map(transition::Exception::late_after_deadline))
             .or_else(|| {
                 emission

@@ -301,7 +301,7 @@ pub fn classify_payment_arrival(
             None => None,
         };
         return Ok(PaymentArrivalDisposition::ClosedBasisHeld {
-            reason: "closed_invoice_payment".into(),
+            reason: crate::CLOSED_BASIS_REASON.into(),
             received,
             supplementary_due,
             auto_charge: false,
