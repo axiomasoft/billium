@@ -64,6 +64,26 @@ impl BalanceAmounts {
             add(self.open_exposures_minor, movement.open_exposures_minor)?,
         ))
     }
+
+    /// Check that net confirmed cash (`captured - refunded`) equals `allocated + unallocated`.
+    /// Before refunds (`refunded == 0`), enforces `captured == allocated + unallocated`.
+    pub fn check_cash_conservation(
+        captured_minor: i64,
+        refunded_minor: i64,
+        allocated_minor: i64,
+        unallocated_minor: i64,
+    ) -> Result<(), ProblemCode> {
+        if captured_minor < 0 || refunded_minor < 0 || allocated_minor < 0 || unallocated_minor < 0
+        {
+            return Err(ProblemCode::ValidationInvalid);
+        }
+        let net = i128::from(captured_minor) - i128::from(refunded_minor);
+        let parts = i128::from(allocated_minor) + i128::from(unallocated_minor);
+        if net != parts {
+            return Err(ProblemCode::ValidationInvalid);
+        }
+        Ok(())
+    }
 }
 
 /// Closed donor envelope. Digest covers all fields except the root digest.
@@ -146,6 +166,50 @@ mod tests {
         assert_eq!(
             snapshot.digest,
             "sha256:86145a94abb0f6b28147ffd26a188d155d19f5ed1795531d57392a969ce0f359"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn z54_and_z55_balances_and_cash_conservation() -> Result<(), Box<dyn std::error::Error>> {
+        // Z54: 12000 captured without allocation, then explicitly allocated to A (31500 invoice).
+        let mut z54 = BalanceAmounts::default();
+        for (kind, amount) in [
+            (FactType::InvoiceIssued, 31_500),
+            (FactType::PaymentCaptured, 12_000),
+        ] {
+            z54 = z54.checked_add(BalanceAmounts::movement(kind, amount)?)?;
+        }
+        assert_eq!(z54, BalanceAmounts::new(31_500, 12_000, 0));
+        BalanceAmounts::check_cash_conservation(12_000, 0, 0, 12_000)?;
+        z54 = z54.checked_add(BalanceAmounts::movement(
+            FactType::AllocationApplied,
+            12_000,
+        )?)?;
+        assert_eq!(z54, BalanceAmounts::new(19_500, 0, 0));
+        BalanceAmounts::check_cash_conservation(12_000, 0, 12_000, 0)?;
+
+        // Z55: 31500 captured and explicitly allocated to A (12000) and B (19500).
+        let mut z55 = BalanceAmounts::default();
+        for (kind, amount) in [
+            (FactType::InvoiceIssued, 31_500),
+            (FactType::PaymentCaptured, 31_500),
+            (FactType::AllocationApplied, 12_000),
+            (FactType::AllocationApplied, 19_500),
+        ] {
+            z55 = z55.checked_add(BalanceAmounts::movement(kind, amount)?)?;
+        }
+        assert_eq!(z55, BalanceAmounts::new(0, 0, 0));
+        BalanceAmounts::check_cash_conservation(31_500, 0, 31_500, 0)?;
+
+        // Reject broken conservation and negative amounts.
+        assert_eq!(
+            BalanceAmounts::check_cash_conservation(31_500, 0, 12_000, 19_499),
+            Err(ProblemCode::ValidationInvalid)
+        );
+        assert_eq!(
+            BalanceAmounts::check_cash_conservation(31_500, 10_500, 31_500, 0),
+            Err(ProblemCode::ValidationInvalid)
         );
         Ok(())
     }
