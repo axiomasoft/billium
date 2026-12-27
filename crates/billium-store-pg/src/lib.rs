@@ -44,7 +44,7 @@ pub use adapters::{
     ConfiguredRender, PgDocumentRendering, PgDocuments, PgPricing, PgSchedule, RenderCoordinates,
 };
 
-pub use adapters::{ExecutionContext, PgExecution, PgFiscal, ReadReservation};
+pub use adapters::{ExecutionContext, PgExecution, PgFiscal, PgRefundHold, ReadReservation};
 
 pub use adapters::{PgCollection, PgDunning};
 

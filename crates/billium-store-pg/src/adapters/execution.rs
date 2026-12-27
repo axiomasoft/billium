@@ -8,7 +8,10 @@ mod original_replay;
 mod provider;
 mod reconciliation;
 mod reconciliation_event;
+mod refund_hold;
+mod refund_hold_query;
 mod reservation;
+pub use refund_hold::PgRefundHold;
 use reservation::lookup;
 
 use super::{

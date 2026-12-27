@@ -318,7 +318,7 @@ mod tests {
         );
         assert_eq!(
             (ma.owned_prefixes.as_slice(), sa.len(), sb.len()),
-            (&["billium_".to_owned()][..], 50, 50)
+            (&["billium_".to_owned()][..], 51, 51)
         );
         assert_eq!(sa[0].template_sha256, sb[0].template_sha256);
         assert_ne!(sa[0].rendered_sha256, sb[0].rendered_sha256);

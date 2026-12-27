@@ -139,4 +139,36 @@ mod tests {
         assert_eq!(advisory.normal_capacity, rub(10000));
         assert_eq!(advisory.required_reallocation, rub(3000));
     }
+
+    #[test]
+    fn refund_authorization_is_strictly_advisory_and_never_reserves_funds() {
+        let rub = |minor| Money::new(minor, "RUB".parse().expect("currency"));
+        let payment = PaymentStatus {
+            captured: rub(31500),
+            refunded: rub(0),
+            allocated: rub(31500),
+            held: false,
+            applied: true,
+            pending: false,
+            over_captured: rub(0),
+            over_refunded: rub(0),
+            discrepancy: None,
+            refund_mismatch: false,
+        };
+        let first = payment
+            .refund_authorization(Some(rub(19500)))
+            .expect("first advisory");
+        let second = payment
+            .refund_authorization(Some(rub(19500)))
+            .expect("second advisory");
+        assert!(first.allowed && second.allowed);
+        assert_eq!(first.normal_capacity, rub(31500));
+        assert_eq!(second.normal_capacity, rub(31500));
+        assert_eq!(first.required_reallocation, rub(19500));
+        assert_eq!(second.required_reallocation, rub(19500));
+        // Full capacity remains visible on repeated advisory reads because reading never reserves.
+        let full = payment.refund_authorization(None).expect("full advisory");
+        assert!(full.allowed);
+        assert_eq!(full.normal_capacity, rub(31500));
+    }
 }
