@@ -6,8 +6,8 @@ use billium_platform::valid_reference;
 use billium_usage::digest;
 
 use super::service_term_eval::{
-    ProrationContext, check_readiness_prerequisites, finalize_record, hold_record,
-    same_payment_semantics, same_readiness_semantics, verify_readiness_binding,
+    ProrationContext, check_readiness_prerequisites, finalize_record, hold_record, is_payment_hold,
+    is_readiness_hold, same_payment_semantics, same_readiness_semantics, verify_readiness_binding,
 };
 use crate::{
     OrderLineRef, PaymentBasis, PaymentCheck, ReadinessEvidence, SERVICE_TERM_TRANSITION_SCHEMA_V1,
@@ -207,6 +207,13 @@ impl ServiceTermLedger {
 
         self.record_event(transition_key, event_id);
         record.payment_basis = Some(basis);
+        if record
+            .obstacle
+            .as_ref()
+            .is_some_and(|o| is_payment_hold(o.reason))
+        {
+            record.obstacle = None;
+        }
         let outcome = finalize_record(&mut record, proration)?;
         self.transition_count += u64::from(outcome == TransitionOutcome::Updated);
         self.records.insert(transition_key.into(), record.clone());
@@ -258,6 +265,13 @@ impl ServiceTermLedger {
 
         self.record_event(transition_key, event_id);
         record.readiness_evidence = Some(evidence);
+        if record
+            .obstacle
+            .as_ref()
+            .is_some_and(|o| is_readiness_hold(o.reason))
+        {
+            record.obstacle = None;
+        }
         let outcome = finalize_record(&mut record, proration)?;
         self.transition_count += u64::from(outcome == TransitionOutcome::Updated);
         self.records.insert(transition_key.into(), record.clone());
