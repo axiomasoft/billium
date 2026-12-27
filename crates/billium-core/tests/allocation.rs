@@ -61,3 +61,93 @@ fn invalid_weights_rejected_even_for_zero_money() {
         assert_eq!(MoneyAllocation::allocate_indexed(zero, weights), Err(err));
     }
 }
+
+#[test]
+fn allocate_by_ref_is_order_independent_and_preserves_display_order() {
+    use std::collections::BTreeMap;
+
+    let rub = "RUB".parse().unwrap();
+    let m = |minor| Money::new(minor, rub);
+    let permutations = [
+        [("A", m(100)), ("B", m(100)), ("C", m(100))],
+        [("A", m(100)), ("C", m(100)), ("B", m(100))],
+        [("B", m(100)), ("A", m(100)), ("C", m(100))],
+        [("B", m(100)), ("C", m(100)), ("A", m(100))],
+        [("C", m(100)), ("A", m(100)), ("B", m(100))],
+        [("C", m(100)), ("B", m(100)), ("A", m(100))],
+    ];
+    let expected: BTreeMap<&str, Money> = [("A", m(1)), ("B", m(1)), ("C", m(0))].into();
+    for buckets in permutations {
+        let out = MoneyAllocation::allocate_by_ref(m(2), &buckets).unwrap();
+        let got_order: Vec<&str> = out.iter().map(|&(r, _)| r).collect();
+        let in_order: Vec<&str> = buckets.iter().map(|&(r, _)| r).collect();
+        assert_eq!(got_order, in_order);
+        let got_map: BTreeMap<&str, Money> = out.into_iter().collect();
+        assert_eq!(got_map, expected);
+    }
+
+    // Excluding B (zero remainder) splits 2 across A and C; negative lines stay zero.
+    let without_b = [("C", m(100)), ("neg", m(-50)), ("B", m(0)), ("A", m(100))];
+    let out = MoneyAllocation::allocate_by_ref(m(2), &without_b).unwrap();
+    assert_eq!(
+        out,
+        vec![("C", m(1)), ("neg", m(0)), ("B", m(0)), ("A", m(1))]
+    );
+
+    // Full-capacity discount consumes every positive remainder exactly.
+    let full = MoneyAllocation::allocate_by_ref(m(300), &permutations[5]).unwrap();
+    assert_eq!(full, vec![("C", m(100)), ("B", m(100)), ("A", m(100))]);
+
+    // Zero discount succeeds even when eligible capacity is zero.
+    let zero_out = MoneyAllocation::allocate_by_ref(m(0), &[("A", m(0)), ("B", m(-10))]).unwrap();
+    assert_eq!(zero_out, vec![("A", m(0)), ("B", m(0))]);
+}
+
+#[test]
+fn allocate_by_ref_rejects_invalid_buckets_and_capacity_overflow() {
+    let rub = "RUB".parse().unwrap();
+    let usd = "USD".parse().unwrap();
+    let cases = [
+        (Money::new(0, rub), vec![], AllocationError::EmptyBuckets),
+        (
+            Money::new(-1, rub),
+            vec![("A", Money::new(100, rub))],
+            AllocationError::NegativeTotal,
+        ),
+        (
+            Money::new(0, rub),
+            vec![("", Money::new(100, rub))],
+            AllocationError::InvalidReference,
+        ),
+        (
+            Money::new(0, rub),
+            vec![("A", Money::new(100, rub)), ("A", Money::new(0, rub))],
+            AllocationError::DuplicateReference,
+        ),
+        (
+            Money::new(0, rub),
+            vec![("A", Money::new(0, usd))],
+            AllocationError::CurrencyMismatch,
+        ),
+        (
+            Money::new(301, rub),
+            vec![
+                ("A", Money::new(100, rub)),
+                ("B", Money::new(100, rub)),
+                ("C", Money::new(100, rub)),
+            ],
+            AllocationError::ExceedsCapacity,
+        ),
+        (
+            Money::new(1, rub),
+            vec![("A", Money::new(0, rub)), ("B", Money::new(-5, rub))],
+            AllocationError::ExceedsCapacity,
+        ),
+    ];
+    for (total, buckets, expected) in cases {
+        assert_eq!(
+            MoneyAllocation::allocate_by_ref(total, &buckets),
+            Err(expected)
+        );
+    }
+}
