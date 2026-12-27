@@ -123,3 +123,59 @@ pub struct IssueInvoice {
     /// Optional optimistic revision of the draft.
     pub expected_revision: Option<i32>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn draft(lines: Vec<InvoiceLineInput>) -> CreateInvoice {
+        CreateInvoice {
+            billing_account_ref: "acct-p".into(),
+            invoice_ref: "inv-bounds".into(),
+            customer_ref: "payer-p".into(),
+            lines,
+            snapshot: None,
+        }
+    }
+
+    fn line(obligation_ref: impl Into<String>, tax_minor: i64) -> InvoiceLineInput {
+        InvoiceLineInput {
+            obligation_ref: obligation_ref.into(),
+            tax_minor,
+            snapshot: None,
+        }
+    }
+
+    #[test]
+    fn create_invoice_enforces_line_bounds_uniqueness_and_tax() {
+        assert_eq!(
+            draft(vec![]).validate(),
+            Err(ProblemCode::ValidationInvalid)
+        );
+        assert!(draft(vec![line("o1", 0)]).validate().is_ok());
+        assert!(
+            draft(vec![line("o1", 100), line("o2", 0)])
+                .validate()
+                .is_ok()
+        );
+        let five_hundred: Vec<_> = (0..500).map(|i| line(format!("o-{i}"), 0)).collect();
+        assert!(draft(five_hundred).validate().is_ok());
+        let five_hundred_one: Vec<_> = (0..501).map(|i| line(format!("o-{i}"), 0)).collect();
+        assert_eq!(
+            draft(five_hundred_one).validate(),
+            Err(ProblemCode::ValidationInvalid)
+        );
+        assert_eq!(
+            draft(vec![line("o1", 0), line("o1", 0)]).validate(),
+            Err(ProblemCode::ValidationInvalid)
+        );
+        assert_eq!(
+            draft(vec![line("o1", -1)]).validate(),
+            Err(ProblemCode::ValidationInvalid)
+        );
+        assert_eq!(
+            draft(vec![line("", 0)]).validate(),
+            Err(ProblemCode::ValidationInvalid)
+        );
+    }
+}
