@@ -129,15 +129,16 @@ pub(super) async fn verify_z73_and_z58(ledger: &Ledger) -> Res<()> {
 
     // Z58 continuation on L09 A->B: replay R1, then R2=7000 -> (5333, 8667), stale total rejected,
     // lost-response replay of R1 after R2, excess 14001 rejected, exact 14000 -> (0, 0).
-    let (inv, intent, op, obl_a, obl_b, r1_key, r1_id) = z58_coords.ok_or("z58 coords")?;
-    let rows_after_r1 = alloc_count(ledger, &op).await?;
+    let (inv, intent, op, obl_a, obl_b, first_refund_key, first_refund_id) =
+        z58_coords.ok_or("z58 coords")?;
+    let rows_after_first = alloc_count(ledger, &op).await?;
 
-    // Replay R1 with same command key: idempotent, 0 new rows.
-    let r1_replay = l09_reallocator
+    // Replay first refund with same command key: idempotent, 0 new rows.
+    let first_replay = l09_reallocator
         .reconcile(
             &ledger.ctx,
             id(300)?,
-            &r1_key,
+            &first_refund_key,
             ledger.at,
             &ConfirmedRefundReallocationRequest {
                 payment_ref: op.clone(),
@@ -147,11 +148,11 @@ pub(super) async fn verify_z73_and_z58(ledger: &Ledger) -> Res<()> {
             },
         )
         .await?;
-    let r1_rep = into_reallocated(r1_replay)?;
-    assert!(r1_rep.replayed && r1_rep.id == r1_id);
-    assert_eq!(alloc_count(ledger, &op).await?, rows_after_r1);
+    let first_receipt = into_reallocated(first_replay)?;
+    assert!(first_receipt.replayed && first_receipt.id == first_refund_id);
+    assert_eq!(alloc_count(ledger, &op).await?, rows_after_first);
 
-    // R2 = 7000 (shares 2667, 4333 -> remaining 5333, 8667).
+    // Second refund = 7000 (shares 2667, 4333 -> remaining 5333, 8667).
     reserve_and_confirm_hold(
         ledger,
         REFUND_POLICY_L09_PROPORTIONAL_V1,
@@ -166,7 +167,7 @@ pub(super) async fn verify_z73_and_z58(ledger: &Ledger) -> Res<()> {
         observe_rev(ledger, next_obs_seq(), &intent, &op, 3, "315.00", "175.00").await?,
         PaymentObservationResult::Applied(_)
     ));
-    let r2 = l09_reallocator
+    let second_refund = l09_reallocator
         .reconcile(
             &ledger.ctx,
             id(310)?,
@@ -180,9 +181,9 @@ pub(super) async fn verify_z73_and_z58(ledger: &Ledger) -> Res<()> {
             },
         )
         .await?;
-    let r2_rec = into_reallocated(r2)?;
+    let second_receipt = into_reallocated(second_refund)?;
     assert_eq!(
-        accepted(&r2_rec)?.decode::<Value>()?["excess_minor"],
+        accepted(&second_receipt)?.decode::<Value>()?["excess_minor"],
         "7000"
     );
     assert_eq!(
@@ -190,8 +191,8 @@ pub(super) async fn verify_z73_and_z58(ledger: &Ledger) -> Res<()> {
         (5_333, 8_667)
     );
 
-    // Stale cumulative total (10500) under a new command key after R2 (17500) fails closed.
-    let rows_after_r2 = alloc_count(ledger, &op).await?;
+    // Stale cumulative total (10500) under a new command key after second refund (17500) fails closed.
+    let rows_after_second = alloc_count(ledger, &op).await?;
     let stale = l09_reallocator
         .reconcile(
             &ledger.ctx,
@@ -207,14 +208,14 @@ pub(super) async fn verify_z73_and_z58(ledger: &Ledger) -> Res<()> {
         )
         .await;
     assert_eq!(stale, Err(ProblemCode::ValidationInvalid));
-    assert_eq!(alloc_count(ledger, &op).await?, rows_after_r2);
+    assert_eq!(alloc_count(ledger, &op).await?, rows_after_second);
 
-    // Lost-response replay of R1's original command key AFTER R2 still replays R1 cleanly.
-    let r1_late_replay = l09_reallocator
+    // Lost-response replay of the first refund's original command key AFTER the second refund still replays cleanly.
+    let late_first_replay = l09_reallocator
         .reconcile(
             &ledger.ctx,
             id(313)?,
-            &r1_key,
+            &first_refund_key,
             ledger.at,
             &ConfirmedRefundReallocationRequest {
                 payment_ref: op.clone(),
@@ -224,9 +225,9 @@ pub(super) async fn verify_z73_and_z58(ledger: &Ledger) -> Res<()> {
             },
         )
         .await?;
-    let late = into_reallocated(r1_late_replay)?;
-    assert!(late.replayed && late.id == r1_id);
-    assert_eq!(alloc_count(ledger, &op).await?, rows_after_r2);
+    let late = into_reallocated(late_first_replay)?;
+    assert!(late.replayed && late.id == first_refund_id);
+    assert_eq!(alloc_count(ledger, &op).await?, rows_after_second);
 
     // Excess 14001 rejected; exact remainder 14000 leaves (0, 0) and reopened debt (12000, 19500).
     let hold_svc = PgRefundHold::with_approved_policy(
@@ -268,7 +269,7 @@ pub(super) async fn verify_z73_and_z58(ledger: &Ledger) -> Res<()> {
         observe_rev(ledger, next_obs_seq(), &intent, &op, 4, "315.00", "315.00").await?,
         PaymentObservationResult::Applied(_)
     ));
-    let r3 = l09_reallocator
+    let final_refund = l09_reallocator
         .reconcile(
             &ledger.ctx,
             id(325)?,
@@ -282,9 +283,9 @@ pub(super) async fn verify_z73_and_z58(ledger: &Ledger) -> Res<()> {
             },
         )
         .await?;
-    let r3_rec = into_reallocated(r3)?;
+    let final_receipt = into_reallocated(final_refund)?;
     assert_eq!(
-        accepted(&r3_rec)?.decode::<Value>()?["excess_minor"],
+        accepted(&final_receipt)?.decode::<Value>()?["excess_minor"],
         "14000"
     );
     assert_eq!(line_pair(ledger, &inv, &obl_a, &obl_b).await?, (0, 0));
