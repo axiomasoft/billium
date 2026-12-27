@@ -2,22 +2,20 @@ use std::sync::Arc;
 
 use billium_core::{ProblemCode, UtcTimestamp};
 use billium_execution::{
-    AttemptState, ExternalRefundRequest, PaymentAction, ProviderOutcome, ReadExternalRefund,
-    ReadRefundCapacity, RefundTarget,
+    AttemptState, DispatchPayment, ExecutionCommand, ExternalRefundRequest, PaymentAction,
+    ProviderOperation, ProviderOutcome, ReadExternalRefund, ReadRefundCapacity, RefundTarget,
+    ReserveRefundHold,
 };
-use billium_ledger::{REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LEGACY_V1};
-use billium_ports::SemanticQuery;
-use billium_store_pg::{ExecutionContext, PgExecution, PgRefundHold, TenantScope};
-use billium_testkit::TestPg19;
+use billium_ledger::REFUND_POLICY_L09_PROPORTIONAL_V1;
+use billium_platform::ReceiptResult;
+use billium_ports::{CommandBus, SemanticQuery};
+use billium_store_pg::{ExecutionContext, PgExecution, PgRefundHold};
 
 use super::{
-    AUTH, PerformMode, Res, ScriptedProvider, TestWriter,
-    helpers::{
-        deliver_callback, dispatch_refund, execute_root_payment, make_charge, observe_root_payment,
-        reserve_hold, seed_ab_allocated,
-    },
+    AUTH, PerformMode, Res, ScriptedProvider, TestWriter, cmd_id,
+    helpers::{deliver_callback, dispatch_refund, make_charge, reserve_hold, seed_ab_allocated},
     ledger::Ledger,
-    rub, support,
+    rub,
 };
 
 pub(super) async fn check_z60_lost_reply_race_callbacks_and_rollback(
@@ -79,7 +77,7 @@ pub(super) async fn check_z60_lost_reply_race_callbacks_and_rollback(
         operation_ref: "ref-z60-b".into(),
         policy_version: REFUND_POLICY_L09_PROPORTIONAL_V1.into(),
         amount: rub(19_500),
-        target: target_b,
+        target: target_b.clone(),
         expected_hold_id: Some(hb.hold_id),
     };
     let performs_before = provider.performs();
@@ -89,7 +87,7 @@ pub(super) async fn check_z60_lost_reply_race_callbacks_and_rollback(
     );
     assert_eq!(provider.performs(), performs_before + 1);
 
-    // While pending: B held, A=12000 available, 0 finish events emitted.
+    // While pending: B held, A=12000 available, second refund on B rejected, 0 finish events.
     let view = exec_l09
         .execute(
             ctx,
@@ -116,6 +114,34 @@ pub(super) async fn check_z60_lost_reply_race_callbacks_and_rollback(
         .map_err(|p| p.title)?;
     assert!(!cap.can_issue_line(&obl_b)? && cap.can_issue_line(&obl_a)?);
     assert_eq!(cap.total_refundable, rub(12_000));
+
+    // Second refund attempt on B while ref-z60-b is pending -> RefundCapacityExceeded, no perform.
+    let dup_hold = holds_l09
+        .dispatch(
+            &ledger.ctx,
+            "z60-hb-2",
+            ExecutionCommand {
+                id: cmd_id(453)?,
+                at: ledger.at,
+                input: ReserveRefundHold {
+                    source_authority: AUTH.into(),
+                    payment_ref: "op-z60".into(),
+                    operation_ref: "ref-z60-b-2".into(),
+                    amount: rub(19_500),
+                    policy_version: REFUND_POLICY_L09_PROPORTIONAL_V1.into(),
+                    target: target_b,
+                },
+            },
+        )
+        .await
+        .map_err(|p| p.title)?;
+    match dup_hold.result {
+        ReceiptResult::Refused(r) => assert_eq!(r.problem, ProblemCode::RefundCapacityExceeded),
+        ReceiptResult::Accepted { .. } => {
+            return Err("second refund hold on B must be refused while pending".into());
+        }
+    }
+    assert_eq!(provider.performs(), performs_before + 1);
 
     // Concurrent tokio::join! reconciliation (same key + new key) -> 0 new performs, 1 outcome.
     let (r1, r2) = tokio::join!(
@@ -220,8 +246,67 @@ pub(super) async fn check_z60_lost_reply_race_callbacks_and_rollback(
     assert_eq!(cap_after.total_refundable, rub(12_000));
     assert!(!cap_after.can_issue_line(&obl_b)? && cap_after.can_issue_line(&obl_a)?);
 
-    // Rollback check: disable new dispatches; keep read & reconciliation of pending attempts.
-    let (res_rb, _, _) = seed_ab_allocated(ledger, exec_l09, ctx, 500, "rb", 4, at).await?;
+    // Concurrent tokio::join! of two INITIAL dispatches before perform completes -> 1 perform, 1 event.
+    let (res_race, _, _) = seed_ab_allocated(ledger, exec_l09, ctx, 700, "race", 4, at).await?;
+    let h_race = reserve_hold(
+        holds_l09,
+        ledger,
+        740,
+        "race-h1",
+        "op-race",
+        "ref-race-init",
+        10_500,
+        REFUND_POLICY_L09_PROPORTIONAL_V1,
+        RefundTarget::AllEligible,
+    )
+    .await?;
+    provider.set_mode("ref-race-init", PerformMode::DelayedConfirmed);
+    let req_race = ExternalRefundRequest {
+        reservation_ref: res_race.reservation_ref,
+        source_authority: AUTH.into(),
+        payment_ref: "op-race".into(),
+        operation_ref: "ref-race-init".into(),
+        policy_version: REFUND_POLICY_L09_PROPORTIONAL_V1.into(),
+        amount: rub(10_500),
+        target: RefundTarget::AllEligible,
+        expected_hold_id: Some(h_race.hold_id),
+    };
+    let performs_race = provider.performs();
+    let (ir1, ir2) = tokio::join!(
+        dispatch_refund(exec_l09, ctx, 742, "race-init-1", req_race.clone(), at),
+        dispatch_refund(exec_l09, ctx, 744, "race-init-2", req_race.clone(), at),
+    );
+    let winner = match (ir1, ir2) {
+        (Ok(o1), Ok(o2)) => {
+            assert_eq!(o1.attempt_ref, o2.attempt_ref);
+            o1
+        }
+        (Ok(o), Err(ProblemCode::LookupUnavailable))
+        | (Err(ProblemCode::LookupUnavailable), Ok(o)) => {
+            let replay = dispatch_refund(exec_l09, ctx, 746, "race-init-2", req_race, at)
+                .await
+                .map_err(|p| format!("{p:?}"))?;
+            assert_eq!(replay.attempt_ref, o.attempt_ref);
+            o
+        }
+        (a, b) => return Err(format!("unexpected initial race outcomes: {a:?} / {b:?}").into()),
+    };
+    assert_eq!(winner.outcome, ProviderOutcome::Confirmed);
+    assert_eq!(winner.hold_state, AttemptState::Confirmed);
+    assert_eq!(provider.performs(), performs_race + 1);
+    let mut tx = ledger.store.begin_read(&ledger.ctx.scope).await?;
+    let race_ev_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM billium_outbox_event
+         WHERE type = 'execution.external_refund.confirmed.v1'
+           AND payload::jsonb->>'operationRef' = 'ref-race-init'",
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    tx.commit().await?;
+    assert_eq!(race_ev_count, 1);
+
+    // Rollback check: disable new dispatches (both ExternalRefund & DispatchPayment(Refund)).
+    let (res_rb, _, _) = seed_ab_allocated(ledger, exec_l09, ctx, 500, "rb", 5, at).await?;
     let h_pend = reserve_hold(
         holds_l09,
         ledger,
@@ -271,7 +356,7 @@ pub(super) async fn check_z60_lost_reply_race_callbacks_and_rollback(
         .with_refund_dispatch_enabled(false);
     let performs_rb = provider.performs();
     let req_new = ExternalRefundRequest {
-        reservation_ref: res_rb.reservation_ref,
+        reservation_ref: res_rb.reservation_ref.clone(),
         source_authority: AUTH.into(),
         payment_ref: "op-rb".into(),
         operation_ref: "ref-rb-new".into(),
@@ -284,6 +369,38 @@ pub(super) async fn check_z60_lost_reply_race_callbacks_and_rollback(
         dispatch_refund(&exec_rb, ctx, 556, "rb-new-blocked", req_new, at).await,
         Err(ProblemCode::CapabilityUnsupported)
     );
+    let direct_rb = exec_rb
+        .dispatch(
+            ctx,
+            "rb-direct-refund-blocked",
+            DispatchPayment {
+                command: ExecutionCommand {
+                    id: cmd_id(560)?,
+                    at,
+                    input: ProviderOperation {
+                        reservation_ref: res_rb.reservation_ref,
+                        operation_ref: "ref-rb-direct".into(),
+                        action: PaymentAction::Refund,
+                        money: rub(3_000),
+                    },
+                },
+                outcome_id: cmd_id(561)?,
+            },
+        )
+        .await;
+    match direct_rb {
+        Err(err) => assert_eq!(err.code(), ProblemCode::CapabilityUnsupported),
+        Ok(r) => match r.result {
+            ReceiptResult::Refused(refusal) => {
+                assert_eq!(refusal.problem, ProblemCode::CapabilityUnsupported);
+            }
+            ReceiptResult::Accepted { .. } => {
+                return Err(
+                    "Dispatch(PaymentAction::Refund) must be blocked in rollback mode".into(),
+                );
+            }
+        },
+    }
     assert_eq!(provider.performs(), performs_rb);
     let rb_view = exec_rb
         .execute(
@@ -302,187 +419,5 @@ pub(super) async fn check_z60_lost_reply_race_callbacks_and_rollback(
         .map_err(|p| format!("{p:?}"))?;
     assert_eq!(rb_rec.outcome, ProviderOutcome::Confirmed);
     assert!(rb_rec.reconciled_via_lookup);
-    Ok(())
-}
-
-#[expect(clippy::too_many_arguments, reason = "scenario grouping")]
-pub(super) async fn check_z62_unallocated_and_restart_rls(
-    pg: &TestPg19,
-    fx: &support::Fixture,
-    ledger: &Ledger,
-    exec_legacy: &PgExecution,
-    holds_legacy: &PgRefundHold,
-    ctx_p: &ExecutionContext,
-    ctx_f: &ExecutionContext,
-    scope_p: &TenantScope,
-    provider: &ScriptedProvider,
-    at: UtcTimestamp,
-) -> Res {
-    let res_z62 =
-        execute_root_payment(exec_legacy, ctx_p, 600, "int-z62", "op-z62", 100_000, at).await?;
-    let paid_62 = make_charge(
-        "evt-z62-p",
-        "eff-z62-p",
-        "op-z62",
-        PaymentAction::Execute,
-        100_000,
-        100_000,
-        0,
-        1,
-        at,
-    )?;
-    deliver_callback(
-        exec_legacy,
-        ctx_p,
-        provider,
-        608,
-        "arc-62-p1",
-        "evt-z62-p",
-        paid_62.clone(),
-        at,
-    )
-    .await?;
-    observe_root_payment(ledger, 5, "int-z62", "op-z62", 1, "1000.00", "0.00").await?;
-    let h_z62 = reserve_hold(
-        holds_legacy,
-        ledger,
-        610,
-        "z62-h1",
-        "op-z62",
-        "ref-z62-1",
-        25_000,
-        REFUND_POLICY_LEGACY_V1,
-        RefundTarget::AllEligible,
-    )
-    .await?;
-    let out = dispatch_refund(
-        exec_legacy,
-        ctx_p,
-        612,
-        "z62-d1",
-        ExternalRefundRequest {
-            reservation_ref: res_z62.reservation_ref,
-            source_authority: AUTH.into(),
-            payment_ref: "op-z62".into(),
-            operation_ref: "ref-z62-1".into(),
-            policy_version: REFUND_POLICY_LEGACY_V1.into(),
-            amount: rub(25_000),
-            target: RefundTarget::AllEligible,
-            expected_hold_id: Some(h_z62.hold_id),
-        },
-        at,
-    )
-    .await
-    .map_err(|p| format!("{p:?}"))?;
-    assert!(out.unallocated_payment && out.free_remaining_after == rub(75_000));
-
-    let ref_62 = make_charge(
-        "evt-z62-r",
-        "eff-z62-r",
-        "ref-z62-1",
-        PaymentAction::Refund,
-        25_000,
-        100_000,
-        25_000,
-        2,
-        at,
-    )?;
-    deliver_callback(
-        exec_legacy,
-        ctx_p,
-        provider,
-        622,
-        "arc-62-r1",
-        "evt-z62-r",
-        ref_62.clone(),
-        at,
-    )
-    .await?;
-    deliver_callback(
-        exec_legacy,
-        ctx_p,
-        provider,
-        624,
-        "arc-62-p2",
-        "evt-z62-p",
-        paid_62,
-        at,
-    )
-    .await?;
-    deliver_callback(
-        exec_legacy,
-        ctx_p,
-        provider,
-        626,
-        "arc-62-r2",
-        "evt-z62-r",
-        ref_62,
-        at,
-    )
-    .await?;
-    observe_root_payment(ledger, 6, "int-z62", "op-z62", 2, "1000.00", "250.00").await?;
-    observe_root_payment(ledger, 6, "int-z62", "op-z62", 2, "1000.00", "250.00").await?;
-
-    let view = exec_legacy
-        .execute(
-            ctx_p,
-            ReadExternalRefund {
-                source_authority: AUTH.into(),
-                payment_ref: "op-z62".into(),
-                operation_ref: "ref-z62-1".into(),
-            },
-        )
-        .await
-        .map_err(|p| p.title)?;
-    assert!(view.unallocated_payment && !view.has_issuance);
-    assert_eq!(view.free_remaining, rub(75_000));
-    assert_eq!(view.attempt_outcome, Some(ProviderOutcome::Confirmed));
-
-    // pg.restart() durability & seller-f FORCE RLS isolation.
-    pg.restart()?;
-    let (_, store2) = fx.connect().await?;
-    let exec2 = PgExecution::new(store2.clone(), None);
-    let after = exec2
-        .execute(
-            ctx_p,
-            ReadExternalRefund {
-                source_authority: AUTH.into(),
-                payment_ref: "op-z62".into(),
-                operation_ref: "ref-z62-1".into(),
-            },
-        )
-        .await
-        .map_err(|p| p.title)?;
-    assert_eq!(
-        (after.free_remaining, after.attempt_ref),
-        (rub(75_000), Some(out.attempt_ref))
-    );
-    let mut tx = store2.begin_read(scope_p).await?;
-    let (z62_fx, z62_alloc): (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM billium_execution_cash_effect
-                 WHERE stable_effect_id IN ('eff-z62-p', 'eff-z62-r')),
-                (SELECT count(*) FROM billium_allocation a
-                 JOIN billium_observed_payment p ON p.id = a.payment_id
-                 WHERE p.operation_ref = 'op-z62')",
-    )
-    .fetch_one(tx.conn())
-    .await?;
-    tx.commit().await?;
-    assert_eq!((z62_fx, z62_alloc), (2, 0));
-
-    match exec2
-        .execute(
-            ctx_f,
-            ReadExternalRefund {
-                source_authority: AUTH.into(),
-                payment_ref: "op-z62".into(),
-                operation_ref: "ref-z62-1".into(),
-            },
-        )
-        .await
-    {
-        Err(err_f) => assert_eq!(err_f.code(), ProblemCode::ReferenceUnknown),
-        Ok(_) => return Err("foreign seller must not read seller-p refund".into()),
-    }
     Ok(())
 }

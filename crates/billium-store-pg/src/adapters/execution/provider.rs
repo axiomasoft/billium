@@ -1,7 +1,10 @@
 use super::{ExecutionContext, PgExecution, applied, prepare, problem, with_prefix};
 use crate::{
     PgFinancialRunner, TenantTx,
-    adapters::collection::{self, egress},
+    adapters::{
+        collection::{self, egress},
+        financial_runner::{admit, admit_modules},
+    },
 };
 use billium_collection::SOURCE_CONTEXT;
 use billium_core::{PrefixedUlid, ProblemCode, UtcTimestamp};
@@ -35,10 +38,7 @@ pub(super) async fn check_hold(tx: &mut TenantTx, namespace: &str) -> Result<(),
     .fetch_one(tx.conn())
     .await
     .map_err(|e| tx.unavailable(e))?;
-    if held {
-        return Err(ProblemCode::RecoveryRequired);
-    }
-    Ok(())
+    (!held).then_some(()).ok_or(ProblemCode::RecoveryRequired)
 }
 
 /// Read the frozen root by its scoped reservation identity.
@@ -85,6 +85,7 @@ struct Start<'a> {
     reservation: Result<Reservation, ProblemCode>,
     lease: Result<WriterLease, ProblemCode>,
     driver: Option<&'a dyn billium_execution::PaymentDriver<crate::FinancialContext>>,
+    refund_dispatch_enabled: bool,
     at: UtcTimestamp,
 }
 
@@ -123,6 +124,9 @@ impl FinancialOperation<TenantTx> for Start<'_> {
             }
             PrefixedUlid::parse(&id).map_err(|_| ProblemCode::LookupUnavailable)?
         } else {
+            if op.action == PaymentAction::Refund && !self.refund_dispatch_enabled {
+                return Err(ProblemCode::CapabilityUnsupported.into());
+            }
             // Read the clock after the lock wait, before accepting a writer lease.
             let now: String = sqlx::query_scalar(
                 "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
@@ -151,14 +155,9 @@ impl FinancialOperation<TenantTx> for Start<'_> {
                 return Err(ProblemCode::CapabilityUnsupported.into());
             }
             if op.action == PaymentAction::Refund {
-                crate::adapters::financial_runner::admit_modules(
-                    tx,
-                    MODULES,
-                    OperationClass::OriginalOwnerRefund,
-                )
-                .await?;
+                admit_modules(tx, MODULES, OperationClass::OriginalOwnerRefund).await?;
             }
-            let (capturable, refundable): (i64,i64) = sqlx::query_as(
+            let (capturable, refundable): (i64, i64) = sqlx::query_as(
                 "SELECT coalesce(sum(CASE WHEN action='authorize' AND outcome='confirmed' THEN coalesce(actual_minor,requested_minor)
                     WHEN action IN ('capture','void') THEN -coalesce(actual_minor,requested_minor) ELSE 0 END),0)::bigint,
                  coalesce(sum(CASE WHEN action IN ('execute','capture') AND outcome='confirmed' THEN coalesce(actual_minor,requested_minor)
@@ -191,8 +190,7 @@ impl FinancialOperation<TenantTx> for Start<'_> {
             operation: op,
         };
         let publish_permit = if created && root.intent.source_context == SOURCE_CONTEXT {
-            crate::adapters::financial_runner::admit_modules(tx, collection::MODULES, Self::CLASS)
-                .await?;
+            admit_modules(tx, collection::MODULES, Self::CLASS).await?;
             egress::record_permit(tx, self.ctx, cmd, &attempt).await?
         } else {
             false
@@ -354,6 +352,7 @@ impl CommandBus<DispatchPayment> for PgExecution {
                 at: command.at,
                 lease,
                 driver: self.driver.as_deref(),
+                refund_dispatch_enabled: self.refund_dispatch_enabled,
             };
             let receipt = PgFinancialRunner::new(self.store.clone(), start)
                 .dispatch(&ctx.financial, &key, cmd)
@@ -410,7 +409,7 @@ impl CommandBus<DispatchPayment> for PgExecution {
                             .begin_write(&ctx.financial.scope)
                             .await
                             .map_err(problem)?;
-                        crate::adapters::financial_runner::admit(
+                        admit(
                             &mut tx,
                             &ctx.financial,
                             MODULES,

@@ -225,12 +225,20 @@ impl SemanticQuery<ReadExternalRefund> for PgExecution {
             let orig_rows = load_original_lines(&mut tx, &payment_id).await?;
             let free_remaining = load_payment_free_remaining(&mut tx, &payment_id).await?;
             let attempt_row: Option<(String, Option<String>, bool)> = sqlx::query_as(
-                "SELECT id, outcome, retry_at IS NULL OR retry_at <= clock_timestamp()
-                 FROM billium_execution_attempt
-                 WHERE namespace = $1 AND operation_ref = $2 AND action = 'refund'",
+                "SELECT a.id, a.outcome, a.retry_at IS NULL OR a.retry_at <= clock_timestamp()
+                 FROM billium_execution_attempt a
+                 JOIN billium_execution_reservation r
+                   ON r.id = a.reservation_ref AND r.namespace = a.namespace
+                 WHERE a.namespace = $1
+                   AND a.operation_ref = $2
+                   AND a.action = 'refund'
+                   AND r.operation_ref = $3
+                   AND r.body::jsonb #>> '{admission,merchant,route,executorRef}' = $4",
             )
             .bind(&ctx.namespace)
             .bind(&query.operation_ref)
+            .bind(&query.payment_ref)
+            .bind(&query.source_authority)
             .fetch_optional(tx.conn())
             .await
             .map_err(unavailable)?;

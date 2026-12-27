@@ -2,34 +2,32 @@
 //! - `reserveRefundHold`, `dispatchExternalRefund`, `readExternalRefund`, `readRefundCapacity`.
 //! - E51d policy gate over HTTP (unsupported policy rejected before dispatch).
 //! - Lost-reply recovery over HTTP (`503` -> retry -> `200` via `find`, single `perform`).
-//! - Z62 unallocated payment 100000 - 25000 = 75000, seller chief-accountant subledger balance,
-//!   buyer/foreign-seller denial on accounting endpoint (`403` / `AuthDenied`), and `seller-f` isolation.
+//! - Z62 unallocated payment 100000 - 25000 = 75000, chief-accountant `subledger-balance`
+//!   (`0 / 75000 / 0`), buyer denial in the same valid signing format (`401`/`403`), and `seller-f` isolation.
 
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicUsize, Ordering},
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
-use axum::{body::to_bytes, http::Request};
-use billium_api::{AccountingSubscriber, accounting_router};
-use billium_core::{ProblemCode, UtcTimestamp, scan_json_strict};
+use billium_core::{ProblemCode, UtcTimestamp};
 use billium_execution::{
-    DispatchPayment, ExecutionCommand, PaymentAction, PaymentAttempt, PaymentDriver, PaymentIntent,
-    ProviderOperation, ProviderOutcome, RegisterMerchant, Reservation,
+    ArchivedCallback, CallbackVerifier, DispatchPayment, ExecutionCommand, MerchantRevision,
+    PaymentAction, PaymentAttempt, PaymentDriver, PaymentIntent, ProviderOperation,
+    ProviderOutcome, RegisterMerchant, Reservation, VerifiedCharge,
 };
-use billium_ledger::{
-    PaymentObservationCommand, REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LEGACY_V1,
-};
-use billium_platform::{JsonObject, ObservationGrant};
+use billium_ledger::{REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LEGACY_V1};
+use billium_platform::JsonObject;
 use billium_ports::{CommandBus, PortFuture};
-use billium_store_pg::{
-    ExecutionContext, FinancialContext, ObservationContext, PaymentObservationContext, PgExecution,
-    PgPaymentObservations, TenantScope,
-};
+use billium_store_pg::{ExecutionContext, FinancialContext, PgExecution, TenantScope};
 use billium_testkit::TestPg19;
-use serde_json::{Value, json};
-use tower::ServiceExt;
+use serde_json::json;
 
+#[path = "external_refund_spi/accounting_z62.rs"]
+mod accounting_z62;
 #[path = "../../billium-store-pg/tests/support/active_session.rs"]
 mod active_session;
 #[expect(dead_code, reason = "shared test helper module")]
@@ -43,23 +41,31 @@ mod signed_request;
 #[path = "../../billium-store-pg/tests/support/mod.rs"]
 mod support;
 
+use accounting_z62::{observe_unallocated, seed_z62_buyer_intent, verify_z62_accounting_fence};
 use pf::{
     INST, NS, QualifiedHost, Res, SELLER_F, SELLER_P, accepted, id, kp, lease, make_router,
     merchant, post_exec, rub,
 };
 
 #[derive(Default)]
-struct FlakyRefundDriver {
+pub(crate) struct FlakyRefundDriver {
     performs: AtomicUsize,
     finds: AtomicUsize,
     lose_once_op: Mutex<Option<String>>,
-    outcomes: Mutex<std::collections::HashMap<String, ProviderOutcome>>,
+    outcomes: Mutex<HashMap<String, ProviderOutcome>>,
+    callbacks: Mutex<HashMap<String, VerifiedCharge>>,
 }
 
 impl FlakyRefundDriver {
     fn lose_reply_for(&self, op: &str) {
         if let Ok(mut guard) = self.lose_once_op.lock() {
             *guard = Some(op.to_owned());
+        }
+    }
+
+    pub(crate) fn archive(&self, key: &str, charge: VerifiedCharge) {
+        if let Ok(mut guard) = self.callbacks.lock() {
+            guard.insert(key.to_owned(), charge);
         }
     }
 }
@@ -112,61 +118,24 @@ impl PaymentDriver<FinancialContext> for FlakyRefundDriver {
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "test helper")]
-async fn observe_unallocated(
-    store: &billium_store_pg::PgStore,
-    scope: &TenantScope,
-    seq: i64,
-    op: &str,
-    rev: i64,
-    captured: &str,
-    refunded: &str,
-    at: UtcTimestamp,
-) -> Res {
-    let tpl =
-        include_str!("../../billium-store-pg/tests/fixtures/apply-gap-parked-then-drained.jsonl")
-            .lines()
-            .next()
-            .ok_or("missing observation fixture")?;
-    let mut obs: Value = serde_json::from_str(tpl)?;
-    obs["sourceAuthority"] = json!("remote-billium");
-    obs["installationRef"] = json!(INST);
-    obs["sellerRef"] = json!(SELLER_P);
-    obs["businessIntentRef"] = json!("int-z62-http");
-    obs["operationRef"] = json!(op);
-    obs["operationRevision"] = json!(rev);
-    obs["sourceSequence"] = json!(seq);
-    obs["eventId"] = json!(format!("01JBX5Q0Z8M3N4P7R9S6{seq:06}"));
-    obs["capturedTotal"]["amount"] = json!(captured);
-    obs["authorizedTotal"]["amount"] = json!(captured);
-    obs["requested"]["amount"] = json!(captured);
-    obs["refundedTotal"]["amount"] = json!(refunded);
-    obs["contentDigest"] =
-        json!(scan_json_strict(obs.to_string().as_bytes())?.envelope_digest("contentDigest")?);
-    let bytes = JsonObject::encode(&obs)?.canonical()?;
-    let ctx = PaymentObservationContext {
-        stream: ObservationContext {
-            financial: receivables::context(scope)?,
-            grant: ObservationGrant {
-                channel: "payment.observation".into(),
-                source: "remote-billium".into(),
-                lineage: "L1".into(),
-                partition: "part-1".into(),
-                origin: None,
-            },
-        },
-        proof: None,
-    };
-    let bus = PgPaymentObservations::new(store.clone(), at, vec![])?;
-    let key = billium_core::PrefixedUlid::from_parts("ibx", 1, 0, seq as u64)?;
-    bus.dispatch(
-        &ctx,
-        key.as_str(),
-        PaymentObservationCommand::Receive { bytes },
-    )
-    .await
-    .map_err(|p| p.title)?;
-    Ok(())
+impl CallbackVerifier<FinancialContext> for FlakyRefundDriver {
+    fn verify_charge<'a>(
+        &'a self,
+        _: &'a FinancialContext,
+        _: &'a str,
+        _: &'a MerchantRevision,
+        evidence: &'a ArchivedCallback,
+    ) -> PortFuture<'a, VerifiedCharge> {
+        let key = evidence.secure_payload_ref.clone();
+        Box::pin(async move {
+            self.callbacks
+                .lock()
+                .map_err(|_| ProblemCode::LookupUnavailable)?
+                .get(&key)
+                .cloned()
+                .ok_or_else(|| ProblemCode::AuthDenied.into())
+        })
+    }
 }
 
 #[tokio::test]
@@ -176,6 +145,13 @@ async fn signed_http_external_refund_lost_reply_z62_and_accounting_fence() -> Re
     let (_, store) = fx.connect().await?;
     let scope_p = TenantScope::new(support::TENANT, INST, SELLER_P, "test")?;
     let scope_f = TenantScope::new(support::TENANT, INST, SELLER_F, "test")?;
+    let store = store.with_accounting_export(
+        scope_p.clone(),
+        JsonObject::encode(&json!({
+            "taxabilityClass": "STANDARD_TAXABLE",
+            "priceIncludesVat": true
+        }))?,
+    )?;
     active_session::install_active_session(pg, &store, &scope_p).await?;
     let mut tx = store.begin_write(&scope_p).await?;
     sqlx::query(
@@ -191,6 +167,8 @@ async fn signed_http_external_refund_lost_reply_z62_and_accounting_fence() -> Re
     tx.commit().await?;
 
     let at: UtcTimestamp = "2026-12-27T12:00:00Z".parse()?;
+    seed_z62_buyer_intent(&store, &scope_p, at).await?;
+
     let fin_p = receivables::context(&scope_p)?;
     let fin_f = receivables::context(&scope_f)?;
     let op_ctx = ExecutionContext::new(fin_p.clone(), NS, true)?;
@@ -199,7 +177,9 @@ async fn signed_http_external_refund_lost_reply_z62_and_accounting_fence() -> Re
     let driver = Arc::new(FlakyRefundDriver::default());
 
     let mk_exec = |s, w: Option<Arc<QualifiedHost>>| {
-        PgExecution::new(s, w.map(|h| h as _)).with_driver(driver.clone())
+        PgExecution::new(s, w.map(|h| h as _))
+            .with_driver(driver.clone())
+            .with_callback_verifier(driver.clone())
     };
     let exec = mk_exec(store.clone(), Some(wr.clone()));
     accepted(
@@ -273,7 +253,7 @@ async fn signed_http_external_refund_lost_reply_z62_and_accounting_fence() -> Re
         store.clone(),
         scope_p.clone(),
         exec,
-        ExecutionContext::new(fin_p, NS, false)?,
+        ExecutionContext::new(fin_p.clone(), NS, false)?,
         51,
         52,
     )?;
@@ -402,7 +382,7 @@ async fn signed_http_external_refund_lost_reply_z62_and_accounting_fence() -> Re
     assert_eq!(driver.performs.load(Ordering::SeqCst), performs_before + 1);
     assert_eq!(driver.finds.load(Ordering::SeqCst), 1);
 
-    // 4. ReadExternalRefund & ReadRefundCapacity via signed HTTP; seller-f isolated (404).
+    // 4. ReadExternalRefund via signed HTTP; seller-f isolated (403/404).
     let read_q = json!({
         "query": {
             "operation": "readExternalRefund",
@@ -444,46 +424,8 @@ async fn signed_http_external_refund_lost_reply_z62_and_accounting_fence() -> Re
     assert!(st_f == 403 || st_f == 404);
     assert!(body_f.get("result").is_none());
 
-    // 5. Z62 chief-accountant accounting endpoint rejects buyer/wrong key with 403.
-    let (acct_signer, acct_verifier) = kp(61, "chief-accountant");
-    let (buyer_signer, _) = kp(62, "buyer-p");
-    let (srv_signer, _) = kp(63, "acct-server");
-    let sub = Arc::new(AccountingSubscriber::new(
-        store,
-        scope_p,
-        "books".into(),
-        acct_verifier,
-        srv_signer,
-    )?);
-    let acct_app = accounting_router(sub);
-    let target = format!(
-        "/billium/v1/sellers/{SELLER_P}/accounting/reconciliation/subledger-balance?atCursorSeq=1&currency=RUB"
-    );
-    let buyer_ctx = JsonObject::encode(&json!({
-        "schema": "billium.accounting.request.v1",
-        "tenantRef": support::TENANT,
-        "installationRef": INST,
-        "sellerRef": SELLER_P,
-        "environment": "test",
-        "subscriberRef": "books",
-        "method": "GET",
-        "target": target,
-    }))?
-    .canonical()?;
-    let buyer_req = Request::builder()
-        .method("GET")
-        .uri(&target)
-        .header(
-            billium_wire::WIRE_SIGNATURE_HEADER,
-            billium_wire::sign_json(&buyer_signer, buyer_ctx.as_bytes())?,
-        )
-        .body(axum::body::Body::empty())?;
-    let resp = acct_app.oneshot(buyer_req).await?;
-    assert!(resp.status() == 401 || resp.status() == 403);
-    let body = to_bytes(resp.into_body(), 1024 * 64).await?;
-    let err_v: Value = serde_json::from_slice(&body)?;
-    assert!(err_v.get("unappliedCashMinor").is_none());
-    assert!(err_v.get("openReceivablesMinor").is_none());
-    let _ = acct_signer;
-    Ok(())
+    // 5. Z62 callbacks + chief-accountant subledger-balance (0/75000/0) vs buyer 401/403.
+    let exec_cb = mk_exec(store.clone(), Some(wr));
+    let ctx_cb = ExecutionContext::new(fin_p, NS, false)?;
+    verify_z62_accounting_fence(store, scope_p, &exec_cb, &ctx_cb, &driver, at).await
 }
