@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use billium_core::{Money, ProblemCode, UtcTimestamp};
 use billium_execution::{
-    AttemptState, ExecutionCommand, RefundAllocationPlan, RefundAllocationPolicy,
-    RefundAllocationRequest, RefundHoldOutcome, RefundHoldRecord, RefundLineBasis, RefundTarget,
-    ReserveRefundHold, SettleRefundHold, allocate_refund_over_remaining, plan_legacy_lifo_refund,
+    AttemptState, ExecutionCommand, RefundAllocationPolicy, RefundAllocationRequest,
+    RefundHoldOutcome, RefundHoldRecord, RefundLineBasis, RefundTarget, ReserveRefundHold,
+    SettleRefundHold, allocate_refund_over_remaining, plan_legacy_lifo_refund,
 };
 use billium_ledger::{
     REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LEGACY_V1, RefundPolicyTerms,
@@ -20,7 +20,7 @@ use super::{
     applied, prepare,
     refund_hold_query::{
         canonicalize_target, find_hold, fold_current_basis, load_holds, load_original_lines,
-        lock_payment_graph, parse_currency,
+        lock_payment_graph, parse_currency, summarize_holds,
     },
     with_prefix,
 };
@@ -149,23 +149,7 @@ impl FinancialOperation<TenantTx> for Reserve<'_> {
         }
 
         let holds = load_holds(tx, &payment_id).await?;
-        let mut pending_total = 0_i64;
-        let mut confirmed_total = 0_i64;
-        for h in &holds {
-            match h.state {
-                AttemptState::Pending => {
-                    pending_total = pending_total
-                        .checked_add(h.requested.minor)
-                        .ok_or(ProblemCode::ValidationInvalid)?;
-                }
-                AttemptState::Confirmed => {
-                    confirmed_total = confirmed_total
-                        .checked_add(h.requested.minor)
-                        .ok_or(ProblemCode::ValidationInvalid)?;
-                }
-                AttemptState::Declined => {}
-            }
-        }
+        let (pending_total, confirmed_total) = summarize_holds(&holds)?;
         let effective_refunded = refunded.max(confirmed_total);
         let payment_refundable = captured
             .checked_sub(effective_refunded)
@@ -181,6 +165,7 @@ impl FinancialOperation<TenantTx> for Reserve<'_> {
             .iter()
             .map(|r| (r.obligation_ref.as_str(), r.last_seq))
             .collect();
+        let refund_released: Vec<i64> = orig_rows.iter().map(|r| r.refund_released_minor).collect();
         let original_basis: Vec<RefundLineBasis> = orig_rows
             .iter()
             .map(|r| RefundLineBasis {
@@ -190,7 +175,7 @@ impl FinancialOperation<TenantTx> for Reserve<'_> {
                 held: zero,
             })
             .collect();
-        let current_basis = fold_current_basis(&original_basis, &holds)?;
+        let current_basis = fold_current_basis(&original_basis, &refund_released, &holds)?;
 
         let plan = match req.policy_version.as_str() {
             REFUND_POLICY_L09_PROPORTIONAL_V1 => allocate_refund_over_remaining(
@@ -203,35 +188,25 @@ impl FinancialOperation<TenantTx> for Reserve<'_> {
                 },
             )?,
             REFUND_POLICY_LEGACY_V1 => {
-                if current_basis.is_empty() {
-                    RefundAllocationPlan {
-                        operation_ref: req.operation_ref.clone(),
-                        policy: RefundAllocationPolicy::LegacyRefundV1,
-                        requested: req.amount,
-                        eligible_capacity_before: Money::new(payment_refundable, currency),
-                        total_capacity_before: Money::new(payment_refundable, currency),
-                        total_capacity_after: Money::new(
-                            payment_refundable - req.amount.minor,
-                            currency,
-                        ),
-                        lines: Vec::new(),
-                    }
-                } else {
-                    let mut lifo = current_basis.clone();
-                    lifo.sort_by(|a, b| {
-                        let sa = seq_by_obl
-                            .get(a.obligation_ref.as_str())
-                            .copied()
-                            .unwrap_or(0);
-                        let sb = seq_by_obl
-                            .get(b.obligation_ref.as_str())
-                            .copied()
-                            .unwrap_or(0);
-                        sb.cmp(&sa)
-                            .then_with(|| a.obligation_ref.cmp(&b.obligation_ref))
-                    });
-                    plan_legacy_lifo_refund(&lifo, &req.operation_ref, req.amount)?
-                }
+                let mut lifo = current_basis.clone();
+                lifo.sort_by(|a, b| {
+                    let sa = seq_by_obl
+                        .get(a.obligation_ref.as_str())
+                        .copied()
+                        .unwrap_or(0);
+                    let sb = seq_by_obl
+                        .get(b.obligation_ref.as_str())
+                        .copied()
+                        .unwrap_or(0);
+                    sb.cmp(&sa)
+                        .then_with(|| a.obligation_ref.cmp(&b.obligation_ref))
+                });
+                plan_legacy_lifo_refund(
+                    &lifo,
+                    &req.operation_ref,
+                    req.amount,
+                    Money::new(payment_refundable, currency),
+                )?
             }
             _ => return Err(ProblemCode::PolicyUnknown.into()),
         };

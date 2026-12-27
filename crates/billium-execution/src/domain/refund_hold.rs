@@ -193,20 +193,29 @@ impl RefundCapacitySnapshot {
 
 /// Compute a legacy `refund/1` LIFO release plan in the caller-supplied `posted_seq DESC` order.
 ///
+/// Spends unallocated payment cash (`free_available = payment_refundable - sum(line_remaining)`)
+/// first and touches lines in `posted_seq DESC` order only for the excess
+/// (`line_needed = max(0, amount - free_available)`).
 /// Kept strictly separate from L09 proportional allocation (`allocate_refund_over_remaining`).
 pub fn plan_legacy_lifo_refund(
     basis_in_lifo_order: &[RefundLineBasis],
     operation_ref: &str,
     amount: Money,
+    payment_refundable: Money,
 ) -> Result<RefundAllocationPlan, ProblemCode> {
-    if !valid_reference(operation_ref) || amount.minor <= 0 {
+    if !valid_reference(operation_ref) || amount.minor <= 0 || payment_refundable.minor < 0 {
         return Err(ProblemCode::ValidationInvalid);
     }
     let cur = amount.currency;
+    if payment_refundable.currency != cur {
+        return Err(ProblemCode::MoneyCurrencyMismatch);
+    }
+    if amount.minor > payment_refundable.minor {
+        return Err(ProblemCode::RefundCapacityExceeded);
+    }
     let mut seen = BTreeSet::new();
-    let mut total_capacity_before = 0_i64;
-    let mut needed = amount.minor;
-    let mut shares = Vec::with_capacity(basis_in_lifo_order.len());
+    let mut lines_remaining = 0_i64;
+    let mut remainders = Vec::with_capacity(basis_in_lifo_order.len());
     for line in basis_in_lifo_order {
         if line.confirmed.currency != cur {
             return Err(ProblemCode::MoneyCurrencyMismatch);
@@ -215,13 +224,19 @@ pub fn plan_legacy_lifo_refund(
         if !seen.insert(line.obligation_ref.as_str()) {
             return Err(ProblemCode::ValidationInvalid);
         }
-        total_capacity_before = total_capacity_before
+        lines_remaining = lines_remaining
             .checked_add(rem.minor)
             .ok_or(ProblemCode::ValidationInvalid)?;
+        remainders.push((line.obligation_ref.clone(), rem));
+    }
+    let free_available = (payment_refundable.minor - lines_remaining).max(0);
+    let mut needed = (amount.minor - free_available).max(0);
+    let mut shares = Vec::with_capacity(remainders.len());
+    for (obligation_ref, rem) in remainders {
         let take = rem.minor.min(needed);
         needed -= take;
         shares.push(RefundLineShare {
-            obligation_ref: line.obligation_ref.clone(),
+            obligation_ref,
             available_before: rem,
             share: Money::new(take, cur),
             remaining_after: Money::new(rem.minor - take, cur),
@@ -235,9 +250,9 @@ pub fn plan_legacy_lifo_refund(
         operation_ref: operation_ref.to_owned(),
         policy: RefundAllocationPolicy::LegacyRefundV1,
         requested: amount,
-        eligible_capacity_before: Money::new(total_capacity_before, cur),
-        total_capacity_before: Money::new(total_capacity_before, cur),
-        total_capacity_after: Money::new(total_capacity_before - amount.minor, cur),
+        eligible_capacity_before: payment_refundable,
+        total_capacity_before: payment_refundable,
+        total_capacity_after: Money::new(payment_refundable.minor - amount.minor, cur),
         lines: shares,
     })
 }
@@ -266,7 +281,8 @@ mod tests {
                 held: rub(0),
             },
         ];
-        let plan = plan_legacy_lifo_refund(&basis_lifo, "ref-lifo-1", rub(10500)).expect("plan");
+        let plan =
+            plan_legacy_lifo_refund(&basis_lifo, "ref-lifo-1", rub(10500), rub(31500)).expect("p");
         assert_eq!(plan.policy, RefundAllocationPolicy::LegacyRefundV1);
         assert_eq!(plan.lines[0].obligation_ref, "obl-a");
         assert_eq!(plan.lines[0].share, rub(0));
@@ -275,9 +291,41 @@ mod tests {
         assert_eq!(plan.total_capacity_after, rub(21000));
 
         assert_eq!(
-            plan_legacy_lifo_refund(&basis_lifo, "ref-lifo-2", rub(31501)),
+            plan_legacy_lifo_refund(&basis_lifo, "ref-lifo-2", rub(31501), rub(31500)),
             Err(ProblemCode::RefundCapacityExceeded)
         );
+    }
+
+    #[test]
+    fn legacy_lifo_plan_spends_free_cash_before_lines_and_handles_unallocated() {
+        let basis_lifo = vec![RefundLineBasis {
+            obligation_ref: "obl-a".into(),
+            confirmed: rub(12000),
+            refunded: rub(0),
+            held: rub(0),
+        }];
+        let p1 =
+            plan_legacy_lifo_refund(&basis_lifo, "ref-free-1", rub(15000), rub(31500)).expect("p1");
+        assert_eq!(p1.eligible_capacity_before, rub(31500));
+        assert_eq!(p1.total_capacity_before, rub(31500));
+        assert_eq!(p1.total_capacity_after, rub(16500));
+        assert_eq!(p1.lines[0].obligation_ref, "obl-a");
+        assert_eq!(p1.lines[0].share, rub(0));
+        assert_eq!(p1.lines[0].remaining_after, rub(12000));
+
+        let p2 =
+            plan_legacy_lifo_refund(&basis_lifo, "ref-free-2", rub(10000), rub(16500)).expect("p2");
+        assert_eq!(p2.eligible_capacity_before, rub(16500));
+        assert_eq!(p2.total_capacity_before, rub(16500));
+        assert_eq!(p2.total_capacity_after, rub(6500));
+        assert_eq!(p2.lines[0].share, rub(5500));
+        assert_eq!(p2.lines[0].remaining_after, rub(6500));
+
+        let unalloc =
+            plan_legacy_lifo_refund(&[], "ref-unalloc", rub(25000), rub(100000)).expect("unalloc");
+        assert!(unalloc.lines.is_empty());
+        assert_eq!(unalloc.total_capacity_before, rub(100000));
+        assert_eq!(unalloc.total_capacity_after, rub(75000));
     }
 
     #[test]

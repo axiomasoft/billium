@@ -15,6 +15,7 @@ use crate::{PgStore, TenantScope, TenantTx};
 pub(super) struct LineBasisRow {
     pub(super) obligation_ref: String,
     pub(super) confirmed_minor: i64,
+    pub(super) refund_released_minor: i64,
     pub(super) last_seq: i64,
 }
 
@@ -69,7 +70,9 @@ pub(super) async fn load_original_lines(
         "SELECT o.obligation_ref,
                 coalesce(sum(CASE WHEN a.cause <> 'refund'
                                   THEN a.placed_minor - a.reversed_minor ELSE 0 END), 0)::bigint AS confirmed_minor,
-                max(a.posted_seq)::bigint AS last_seq
+                coalesce(sum(CASE WHEN a.cause = 'refund'
+                                  THEN a.reversed_minor - a.placed_minor ELSE 0 END), 0)::bigint AS refund_released_minor,
+                max(a.posted_seq) FILTER (WHERE a.cause <> 'refund')::bigint AS last_seq
          FROM billium_allocation a
          JOIN billium_obligation o ON o.id = a.obligation_id
          WHERE a.payment_id = $1
@@ -88,6 +91,7 @@ pub(super) async fn load_original_lines(
             Ok(LineBasisRow {
                 obligation_ref: row.try_get("obligation_ref").map_err(unavailable)?,
                 confirmed_minor: row.try_get("confirmed_minor").map_err(unavailable)?,
+                refund_released_minor: row.try_get("refund_released_minor").map_err(unavailable)?,
                 last_seq: row.try_get("last_seq").map_err(unavailable)?,
             })
         })
@@ -229,8 +233,30 @@ pub(super) async fn find_hold(
     row.map(decode_hold_row).transpose()
 }
 
+pub(super) fn summarize_holds(holds: &[RefundHoldRecord]) -> Result<(i64, i64), ProblemCode> {
+    let mut pending_total = 0_i64;
+    let mut confirmed_total = 0_i64;
+    for h in holds {
+        match h.state {
+            AttemptState::Pending => {
+                pending_total = pending_total
+                    .checked_add(h.requested.minor)
+                    .ok_or(ProblemCode::ValidationInvalid)?;
+            }
+            AttemptState::Confirmed => {
+                confirmed_total = confirmed_total
+                    .checked_add(h.requested.minor)
+                    .ok_or(ProblemCode::ValidationInvalid)?;
+            }
+            AttemptState::Declined => {}
+        }
+    }
+    Ok((pending_total, confirmed_total))
+}
+
 pub(super) fn fold_current_basis(
     original: &[RefundLineBasis],
+    refund_released: &[i64],
     holds: &[RefundHoldRecord],
 ) -> Result<Vec<RefundLineBasis>, ProblemCode> {
     let mut current = original.to_vec();
@@ -270,6 +296,12 @@ pub(super) fn fold_current_basis(
             }
         }
     }
+    for (line, &released) in current.iter_mut().zip(refund_released.iter()) {
+        if released < 0 {
+            return Err(ProblemCode::ValidationInvalid);
+        }
+        line.refunded.minor = line.refunded.minor.max(released);
+    }
     for line in &current {
         let _ = line.remaining()?;
     }
@@ -290,16 +322,24 @@ impl SemanticQuery<ReadRefundCapacity> for PgStore {
                 return Err(ProblemCode::ValidationInvalid.into());
             }
             let mut tx = self.begin_read(ctx).await.map_err(problem)?;
-            let (payment_id, currency_raw): (String, String) = sqlx::query_as(
-                "SELECT id, currency FROM billium_observed_payment
-                 WHERE source_authority = $1 AND operation_ref = $2 AND parent_id IS NULL",
-            )
-            .bind(&query.source_authority)
-            .bind(&query.payment_ref)
-            .fetch_optional(tx.conn())
-            .await
-            .map_err(unavailable)?
-            .ok_or(ProblemCode::ReferenceUnknown)?;
+            let (payment_id, currency_raw, captured, refunded): (String, String, i64, i64) =
+                sqlx::query_as(
+                    "SELECT p.id, p.currency,
+                            coalesce(r.captured_minor, 0)::bigint AS captured,
+                            coalesce(r.refunded_minor, 0)::bigint AS refunded
+                     FROM billium_observed_payment p
+                     LEFT JOIN billium_payment_revision r
+                       ON r.payment_id = p.id AND r.revision = p.applied_revision
+                     WHERE p.source_authority = $1
+                       AND p.operation_ref = $2
+                       AND p.parent_id IS NULL",
+                )
+                .bind(&query.source_authority)
+                .bind(&query.payment_ref)
+                .fetch_optional(tx.conn())
+                .await
+                .map_err(unavailable)?
+                .ok_or(ProblemCode::ReferenceUnknown)?;
 
             let currency = parse_currency(&currency_raw)?;
             let orig_rows = load_original_lines(&mut tx, &payment_id).await?;
@@ -307,6 +347,8 @@ impl SemanticQuery<ReadRefundCapacity> for PgStore {
             tx.commit().await.map_err(problem)?;
 
             let zero = Money::new(0, currency);
+            let refund_released: Vec<i64> =
+                orig_rows.iter().map(|r| r.refund_released_minor).collect();
             let original_distribution: Vec<RefundLineBasis> = orig_rows
                 .into_iter()
                 .map(|r| RefundLineBasis {
@@ -316,22 +358,16 @@ impl SemanticQuery<ReadRefundCapacity> for PgStore {
                     held: zero,
                 })
                 .collect();
-            let current_basis = fold_current_basis(&original_distribution, &holds)?;
+            let current_basis =
+                fold_current_basis(&original_distribution, &refund_released, &holds)?;
 
-            let mut total_refundable = 0_i64;
-            let mut total_held = 0_i64;
-            let mut total_refunded = 0_i64;
-            for line in &current_basis {
-                total_refundable = total_refundable
-                    .checked_add(line.remaining()?.minor)
-                    .ok_or(ProblemCode::ValidationInvalid)?;
-                total_held = total_held
-                    .checked_add(line.held.minor)
-                    .ok_or(ProblemCode::ValidationInvalid)?;
-                total_refunded = total_refunded
-                    .checked_add(line.refunded.minor)
-                    .ok_or(ProblemCode::ValidationInvalid)?;
-            }
+            let (total_held, confirmed_total) = summarize_holds(&holds)?;
+            let total_refunded = refunded.max(confirmed_total);
+            let total_refundable = captured
+                .checked_sub(total_refunded)
+                .and_then(|v| v.checked_sub(total_held))
+                .ok_or(ProblemCode::ValidationInvalid)?
+                .max(0);
 
             Ok(RefundCapacitySnapshot {
                 source_authority: query.source_authority,
