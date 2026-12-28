@@ -376,6 +376,17 @@ async fn route_profile_blocks_on_single_legacy_call_and_preserves_generation_and
     let mut bad = cfg.clone();
     bad["accounting_subscriber"]["owner_keys"] = json!({"bad;kid": "new"});
     assert!(!check_config(&bad)?.status.success());
+    let mut unconfigured_owner = cfg.clone();
+    unconfigured_owner["accounting_subscriber"]["owner_keys"] = json!({"old-kid": "old"});
+    assert!(!check_config(&unconfigured_owner)?.status.success());
+    let mut bad_pubkey = cfg.clone();
+    bad_pubkey["accounting_subscriber"]["public_key"] = json!("not-hex");
+    assert!(!check_config(&bad_pubkey)?.status.success());
+    let mut multi_key = cfg.clone();
+    multi_key["accounting_subscriber"]["additional_keys"] =
+        json!({"old-kid": hex::encode(old_vk.as_bytes())});
+    multi_key["accounting_subscriber"]["owner_keys"] = json!({"new-kid": "new", "old-kid": "old"});
+    assert!(check_config(&multi_key)?.status.success());
     let mut unknown = cfg.clone();
     unknown["accounting_subscriber"]["legacy_alias"] = json!(true);
     assert!(!check_config(&unknown)?.status.success());

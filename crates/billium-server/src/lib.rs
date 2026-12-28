@@ -175,9 +175,11 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
     grant.key()?;
     let client = VerifyingKey::from_bytes(&key(&config.client_key)?)?;
     let schema = BillingSchema::new(&config.schema)?;
-    if let Some(settings) = &config.accounting_subscriber {
-        adapters::accounting_compat::validate_owner_keys(&settings.owner_keys)?;
-    }
+    let accounting_keys = config
+        .accounting_subscriber
+        .as_ref()
+        .map(accounting::ExportConfig::build_verifier_keys)
+        .transpose()?;
     if argument.as_deref() == Some(std::ffi::OsStr::new("--check-config")) {
         println!("{}", serde_json::to_string(&composition)?);
         return Ok(());
@@ -199,14 +201,14 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "remote")]
     let mut wakeup_subscriber = None;
     if let Some(settings) = config.accounting_subscriber {
-        let verifying_key = VerifyingKey::from_bytes(&key(&settings.public_key)?)?;
-        let verifier = Ed25519Verifier::new(HashMap::from([(settings.kid.clone(), verifying_key)]));
+        let verifying_keys = accounting_keys.ok_or("missing validated accounting verifier keys")?;
+        let verifier = Ed25519Verifier::new(verifying_keys.clone());
         let server_signer = Ed25519Signer::new(config.server_kid.clone(), signer.clone());
         let compat = Arc::new(CompatibilityAccounting::new(
             store.clone(),
             scope.clone(),
             settings.subscriber.clone(),
-            Ed25519Verifier::new(HashMap::from([(settings.kid, verifying_key)])),
+            Ed25519Verifier::new(verifying_keys),
             Ed25519Signer::new(config.server_kid.clone(), signer.clone()),
             settings.owner_keys.clone(),
         )?);
