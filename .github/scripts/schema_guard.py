@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-DYNAMIC = "crates/billium-store-pg/migrations/20261214_multiseller_rls_host_tasks.sql"
+DYNAMIC = "crates/store-pg/migrations/20261214_multiseller_rls_host_tasks.sql"
 
 
 def validate(root, previous):

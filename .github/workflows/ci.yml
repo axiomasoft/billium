@@ -169,7 +169,7 @@ jobs:
         run: cargo build --locked -p billium-ci -p billium-ctx
       - name: Gate scripts parse
         run: |
-          for script in tools/bin/*.sh tools/build-cache-lock.sh .github/scripts/*.sh crates/billium-ci/tests/*.sh; do
+          for script in tools/bin/*.sh tools/build-cache-lock.sh .github/scripts/*.sh crates/ci/tests/*.sh; do
             bash -n "$script"
           done
       - name: Test shards cover every workspace member

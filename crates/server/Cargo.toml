@@ -1,0 +1,46 @@
+[package]
+name = "billium-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+remote = []
+
+[dependencies]
+reqwest = { workspace = true }
+axum.workspace = true
+billium-api = { path = "../api" }
+billium-core = { path = "../kernel" }
+billium-collection = { path = "../collection" }
+billium-finbridge = { path = "../finbridge" }
+billium-import = { path = "../import" }
+billium-documents = { path = "../documents" }
+billium-execution = { path = "../execution" }
+billium-ports = { path = "../ports" }
+base64.workspace = true
+getrandom = "0.4"
+billium-platform = { path = "../platform" }
+billium-store-pg = { path = "../store-pg" }
+billium-wire = { path = "../wire" }
+ed25519-dalek.workspace = true
+hex.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+reqwest.workspace = true
+billium-testkit = { path = "../testkit" }
+tempfile = "3"
+
+[[test]]
+name = "accounting_wakeup"
+required-features = ["remote"]

@@ -11,6 +11,10 @@ sys.path.insert(0, str(ROOT / "conformance"))
 from release_parity import FINBRIDGE_ID, VECTOR_IDS, VECTOR_ID
 
 
+def package_for_dir(folder):
+    return "billium-core" if folder == "kernel" else f"billium-{folder}"
+
+
 def coverage(path, packages):
     counts = {}
     seen = set()
@@ -21,14 +25,15 @@ def coverage(path, packages):
         lines = record.strip().splitlines()
         filename, = (line for line in lines if line.startswith("SF:"))
         source = re.fullmatch(r"SF:(?:.*/)?crates/([^/]+)/src/.+\.rs", filename)
-        if not source or source[1] not in packages or filename in seen:
+        package = package_for_dir(source[1]) if source else None
+        if not package or package not in packages or filename in seen:
             raise ValueError(f"Unexpected or duplicate LCOV source: {filename}")
         seen.add(filename)
         found, = map(int, re.findall(r"^LF:(\d+)$", record, re.M))
         hits, = map(int, re.findall(r"^LH:(\d+)$", record, re.M))
         if not 0 <= hits <= found:
             raise ValueError(f"Inconsistent LCOV counts: {filename}")
-        totals = counts.setdefault(source[1], [0, 0])
+        totals = counts.setdefault(package, [0, 0])
         totals[0] += hits
         totals[1] += found
     if not any(hits for hits, _ in counts.values()):

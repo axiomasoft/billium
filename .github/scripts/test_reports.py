@@ -16,7 +16,7 @@ class QualityReports(unittest.TestCase):
 
     def test_lcov_is_shard_specific_and_has_no_percentage_threshold(self):
         path = self.root / "domain.lcov"
-        record = "SF:/repo/crates/billium-core/src/lib.rs\nDA:1,1\nLF:100\nLH:1\nend_of_record\n"
+        record = "SF:/repo/crates/kernel/src/lib.rs\nDA:1,1\nLF:100\nLH:1\nend_of_record\n"
         path.write_text(record)
         self.assertEqual(reports.coverage(path, ["billium-core"]), {"billium-core": [1, 100]})
         with self.assertRaises(ValueError):
