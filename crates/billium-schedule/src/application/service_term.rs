@@ -27,7 +27,7 @@ pub struct ServiceTermLedger {
     records: BTreeMap<String, ServiceTermRecord>,
     seen_event_ids: BTreeMap<String, BTreeSet<String>>,
     adjustments: Vec<TermShiftAdjustmentRequest>,
-    applied_adjustments: BTreeSet<String>,
+    applied_adjustments: BTreeMap<String, String>,
     halted: bool,
     transition_count: u64,
 }
@@ -377,6 +377,7 @@ impl ServiceTermLedger {
         request: &TermShiftAdjustmentRequest,
         approval_ref: &str,
     ) -> Result<(TransitionOutcome, ServiceTermRecord), ServiceTermError> {
+        self.ensure_not_halted()?;
         if !valid_reference(approval_ref) {
             return Err(ServiceTermError::new(
                 ProblemCode::ValidationInvalid,
@@ -387,9 +388,18 @@ impl ServiceTermLedger {
         let record = self.load_cloned(&request.transition_key)?;
         let approval_key = format!("{}:approval:{approval_ref}", request.transition_key);
         let digest_key = format!("{}:digest:{}", request.transition_key, request.digest);
-        if self.applied_adjustments.contains(&approval_key)
-            || self.applied_adjustments.contains(&digest_key)
-        {
+        if let Some(prev_digest) = self.applied_adjustments.get(&approval_key) {
+            if prev_digest == &request.digest {
+                return Ok((TransitionOutcome::Replayed, record));
+            }
+            return Err(ServiceTermError::new(
+                ProblemCode::IdempotencyConflict,
+                "approval_ref_conflict",
+                "approval reference already used for a different adjustment",
+            )
+            .with_record(record));
+        }
+        if self.applied_adjustments.contains_key(&digest_key) {
             return Ok((TransitionOutcome::Replayed, record));
         }
         let registered = self
@@ -421,8 +431,10 @@ impl ServiceTermLedger {
         updated.readiness_receipt_requested = false;
         updated.revision = next_revision(updated.revision)?;
         updated.reseal()?;
-        self.applied_adjustments.insert(approval_key);
-        self.applied_adjustments.insert(digest_key);
+        self.applied_adjustments
+            .insert(approval_key, request.digest.clone());
+        self.applied_adjustments
+            .insert(digest_key, request.digest.clone());
         self.transition_count += 1;
         self.records
             .insert(request.transition_key.clone(), updated.clone());

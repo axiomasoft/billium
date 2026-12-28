@@ -204,3 +204,47 @@ fn foreign_contract_stale_check_version_conflict_and_rollback_halt() -> Result<(
     );
     Ok(())
 }
+
+#[test]
+fn mark_past_due_validates_command_id_and_refuses_frozen_subscription() -> Result<(), Box<dyn Error>>
+{
+    let end = ts("2027-03-01T00:00:00Z")?;
+    let mut ledger = ledger_with_p()?;
+    let bad_cmd = ledger
+        .mark_past_due("sub-p", "P", "ctr-p", "", ts("2027-02-02T00:00:00Z")?)
+        .err()
+        .ok_or("expected invalid_command_id")?;
+    assert_eq!(bad_cmd.code, "invalid_command_id");
+    ledger.request_freeze(FreezeSubscriptionRequest {
+        command_id: "cmd-freeze-ok".into(),
+        subscription_ref: "sub-p".into(),
+        contract_ref: "ctr-p".into(),
+        tenant_ref: "P".into(),
+        expected_check_version: DecimalId::new(1)?,
+        check: FreezeReadinessCheck {
+            check_version: DecimalId::new(1)?,
+            open_shifts: 0,
+            unconfirmed_documents: 0,
+            pending_queues: 0,
+            checked_at: ts("2027-02-02T00:00:00Z")?,
+            source_receipt_refs: vec!["rcpt-ok".into()],
+        },
+        requested_at: ts("2027-02-02T00:00:00Z")?,
+    })?;
+    let frozen = ledger
+        .mark_past_due(
+            "sub-p",
+            "P",
+            "ctr-p",
+            "cmd-past-due-frz",
+            ts("2027-02-03T00:00:00Z")?,
+        )
+        .err()
+        .ok_or("expected subscription_frozen")?;
+    assert_eq!(frozen.code, "subscription_frozen");
+    assert_eq!(
+        ledger.evaluate_renewal("sub-p", "P", "ctr-p", end),
+        RenewalDecision::BlockedFrozen
+    );
+    Ok(())
+}

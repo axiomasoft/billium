@@ -122,10 +122,14 @@ pub enum AttemptState {
 pub struct PriorInvoiceAttempt {
     /// Reservation identifier.
     pub reservation_ref: PrefixedUlid,
+    /// Caller source context frozen at reservation time.
+    pub source_context: String,
     /// Business intent identifier.
     pub intent_ref: String,
     /// Provider operation identifier.
     pub operation_ref: String,
+    /// Merchant revision reference frozen at reservation time.
+    pub merchant_revision_ref: String,
     /// Billing account owning the invoice.
     pub billing_account_ref: String,
     /// Invoice reference bound to the reservation.
@@ -166,8 +170,10 @@ pub fn evaluate_invoice_attempt(
     request.validate()?;
     if let Some(prev) = prior {
         if prev.intent_ref == request.intent_ref || prev.operation_ref == request.operation_ref {
-            let same = prev.intent_ref == request.intent_ref
+            let same = prev.source_context == request.source_context
+                && prev.intent_ref == request.intent_ref
                 && prev.operation_ref == request.operation_ref
+                && prev.merchant_revision_ref == request.merchant_revision_ref
                 && prev.billing_account_ref == request.billing_account_ref
                 && prev.invoice_ref == request.invoice_ref
                 && prev.payment_method == request.payment_method
@@ -312,17 +318,19 @@ pub fn classify_payment_arrival(
             ],
         });
     }
-    let late = matches!(
-        (started_at, deadline),
-        (Some(s), Some(d)) if s.inner() < d.inner() && confirmed_at.inner() > d.inner()
-    );
-    if late && late_policy == LateConfirmationPolicy::SettlementReview {
-        return Ok(PaymentArrivalDisposition::LateAfterDeadlineHeld {
-            reason: LATE_CONFIRMATION_REASON.into(),
-            received,
-            auto_charge: false,
-            auto_issue: false,
-        });
+    if let Some(d) = deadline
+        && confirmed_at.inner() > d.inner()
+    {
+        let permitted_late = late_policy == LateConfirmationPolicy::AllowStartedBeforeDeadline
+            && started_at.is_some_and(|s| s.inner() < d.inner());
+        if !permitted_late {
+            return Ok(PaymentArrivalDisposition::LateAfterDeadlineHeld {
+                reason: LATE_CONFIRMATION_REASON.into(),
+                received,
+                auto_charge: false,
+                auto_issue: false,
+            });
+        }
     }
     Ok(PaymentArrivalDisposition::SettleEligible)
 }

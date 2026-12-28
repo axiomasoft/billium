@@ -125,8 +125,10 @@ fn decode_binding(row: BindingRow) -> Result<LoadedBinding, ProblemCode> {
         .map_err(|_| ProblemCode::LookupUnavailable)?;
     let prior = PriorInvoiceAttempt {
         reservation_ref: reservation.reservation_ref.clone(),
+        source_context: reservation.intent.source_context.clone(),
         intent_ref: reservation.intent.intent_ref.clone(),
         operation_ref: reservation.intent.operation_ref.clone(),
+        merchant_revision_ref: reservation.intent.merchant_revision_ref.clone(),
         billing_account_ref: account,
         invoice_ref,
         payment_method: method,
@@ -224,14 +226,16 @@ pub(super) async fn late_confirmation_violation(
     .fetch_optional(tx.conn())
     .await
     .map_err(unavailable)?;
-    let Some((Some(started), deadline, policy)) = row else {
+    let Some((started, deadline, policy)) = row else {
         return Ok(None);
     };
-    let (started, deadline) = (parse_ts(started)?, parse_ts(deadline)?);
+    let deadline = parse_ts(deadline)?;
+    let started = started.map(parse_ts).transpose()?;
     let policy = LateConfirmationPolicy::parse(&policy)?;
-    let late = started.inner() < deadline.inner() && observed_at.inner() > deadline.inner();
-    Ok((late && policy == LateConfirmationPolicy::SettlementReview)
-        .then_some(LATE_CONFIRMATION_REASON))
+    let permitted_late = policy == LateConfirmationPolicy::AllowStartedBeforeDeadline
+        && started.is_some_and(|s| s.inner() < deadline.inner());
+    let late_violation = observed_at.inner() > deadline.inner() && !permitted_late;
+    Ok(late_violation.then_some(LATE_CONFIRMATION_REASON))
 }
 
 impl SemanticQuery<ReadInvoicePayment> for PgExecution {
@@ -387,7 +391,9 @@ impl SemanticQuery<ReadPartialSettlement> for PgExecution {
                 return Ok(None);
             };
             let lines: Vec<(String, i64, i64)> = sqlx::query_as(
-                "SELECT o.obligation_ref, o.amount_due_minor, o.allocated_minor
+                "SELECT o.obligation_ref,
+                        (o.amount_due_minor + o.adjusted_minor)::bigint,
+                        (o.allocated_minor + o.credited_minor)::bigint
                  FROM billium_invoice_line l
                  JOIN billium_obligation o ON o.id = l.obligation_id
                  WHERE l.invoice_id = $1 AND l.billing_account_ref = $2

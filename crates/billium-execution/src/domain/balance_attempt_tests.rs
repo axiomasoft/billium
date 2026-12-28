@@ -35,8 +35,10 @@ fn basis(status: &str, open: i64, due_at: Option<&str>) -> InvoiceBasisSnapshot 
 fn prior(state: AttemptState, intent: &str, op: &str) -> PriorInvoiceAttempt {
     PriorInvoiceAttempt {
         reservation_ref: PrefixedUlid::from_parts("exe", 0, 0, 1).expect("ulid"),
+        source_context: "checkout".into(),
         intent_ref: intent.into(),
         operation_ref: op.into(),
+        merchant_revision_ref: "merchant-a".into(),
         billing_account_ref: "acct-p".into(),
         invoice_ref: "inv-q8".into(),
         payment_method: "card".into(),
@@ -132,6 +134,18 @@ fn guards_balance_method_status_deadline_and_prior_state() {
         ),
         Err(ProblemCode::IdempotencyConflict)
     );
+    let mut changed_ctx = req.clone();
+    changed_ctx.source_context = "portal".into();
+    assert_eq!(
+        evaluate_invoice_attempt(&changed_ctx, &open, Some(&pending), &["card"], now),
+        Err(ProblemCode::IdempotencyConflict)
+    );
+    let mut changed_merchant = req.clone();
+    changed_merchant.merchant_revision_ref = "merchant-b".into();
+    assert_eq!(
+        evaluate_invoice_attempt(&changed_merchant, &open, Some(&pending), &["card"], now),
+        Err(ProblemCode::IdempotencyConflict)
+    );
     let declined = prior(AttemptState::Declined, "int-1", "op-1");
     assert_eq!(
         evaluate_invoice_attempt(
@@ -208,4 +222,36 @@ fn classifies_closed_invoice_and_late_confirmation_cases() {
     )
     .expect("late allowed");
     assert_eq!(late_allowed, PaymentArrivalDisposition::SettleEligible);
+    // Fail-closed: started at/after deadline or missing start time must hold under both policies.
+    for (started, policy) in [
+        (
+            Some(ts("2026-12-28T00:00:00Z")),
+            LateConfirmationPolicy::SettlementReview,
+        ),
+        (
+            Some(ts("2026-12-28T00:00:00Z")),
+            LateConfirmationPolicy::AllowStartedBeforeDeadline,
+        ),
+        (None, LateConfirmationPolicy::SettlementReview),
+        (None, LateConfirmationPolicy::AllowStartedBeforeDeadline),
+    ] {
+        let held = classify_payment_arrival(
+            "issued",
+            rub(31500),
+            rub(31500),
+            started,
+            ts("2026-12-28T00:00:01Z"),
+            Some(ts("2026-12-28T00:00:00Z")),
+            None,
+            policy,
+        )
+        .expect("late fail-closed");
+        assert!(
+            matches!(
+                held,
+                PaymentArrivalDisposition::LateAfterDeadlineHeld { .. }
+            ),
+            "expected hold for started={started:?} policy={policy:?}, got {held:?}"
+        );
+    }
 }
