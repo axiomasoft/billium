@@ -16,13 +16,13 @@
     {
       "name": "billium-money-and-ar-ledger-core",
       "code": [
-        "crates/billium-core/**",
-        "crates/billium-ledger/**"
+        "crates/kernel/**",
+        "crates/ledger/**"
       ],
       "notIn": [
         "bridges/**",
-        "crates/billium-api/**",
-        "crates/billium-server/**"
+        "crates/api/**",
+        "crates/server/**"
       ],
       "thresholds": {
         "minTokens": 30,

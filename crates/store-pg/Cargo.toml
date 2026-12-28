@@ -1,0 +1,44 @@
+[package]
+name = "billium-store-pg"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sha2.workspace = true
+serde.workspace = true
+billium-collection = { path = "../collection" }
+billium-core = { path = "../kernel" }
+billium-documents = { path = "../documents" }
+billium-execution = { path = "../execution" }
+billium-finbridge = { path = "../finbridge" }
+billium-import = { path = "../import" }
+billium-ledger = { path = "../ledger" }
+billium-platform = { path = "../platform" }
+billium-ports = { path = "../ports" }
+billium-rating = { path = "../rating" }
+billium-schedule = { path = "../schedule" }
+billium-usage = { path = "../usage" }
+sea-query.workspace = true
+serde_json.workspace = true
+sea-query-sqlx.workspace = true
+sqlx.workspace = true
+# Enable the migration engine and its PostgreSQL adapter only.
+sqlx-core = { version = "0.9.1", default-features = false, features = ["migrate"] }
+sqlx-postgres = { version = "0.9.1", default-features = false, features = ["migrate"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+billium-wire = { path = "../wire" }
+ed25519-dalek.workspace = true
+billium-testkit = { path = "../testkit" }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
+
+[package.metadata.cargo-machete]
+# Feature-only: sqlx-postgres "migrate" provides the PgConnection Migrate impl that
+# sqlx-core's Migrator drives; no item is imported from it directly.
+ignored = ["sqlx-postgres"]

@@ -30,7 +30,7 @@ Use `PaymentObservation::fromCanonicalJson($bytes)` with the source's complete c
 
 ## Seller routing
 
-The [dynamic router](../../crates/billium-api/src/middleware/envelope_v2_auth.rs) exposes receivables, execution tasks, observations, receipt recovery, usage, event pull, payment status and legal document listing. Call `EventFeedClient::pullDomainEvents($sellerRef, $afterSeq, $authorityEpoch, $limit)` with a decimal cursor value that fits a PHP integer.
+The [dynamic router](../../crates/api/src/middleware/envelope_v2_auth.rs) exposes receivables, execution tasks, observations, receipt recovery, usage, event pull, payment status and legal document listing. Call `EventFeedClient::pullDomainEvents($sellerRef, $afterSeq, $authorityEpoch, $limit)` with a decimal cursor value that fits a PHP integer.
 
 Commercial, collection and legal document commands use the [single-seller host interface](../../conformance/clients/host-operations.md) with the appropriate grants. The dynamic router does not mount these three command routes. The Envelope V2 methods on `CommercialClient`, `CollectionClient` and `DocumentsClient` cannot submit those commands to this server. Use the single-seller `LedgerClient` for quote and invoice issuance operations.
 

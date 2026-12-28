@@ -1,0 +1,16 @@
+[package]
+name = "billium-ledger"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+billium-core = { path = "../kernel" }
+billium-platform = { path = "../platform" }
+serde.workspace = true
+serde_json.workspace = true
+percent-encoding = "2"

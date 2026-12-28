@@ -94,7 +94,8 @@ class Routing(unittest.TestCase):
         for case in deep:
             package = "billium-server" if case in probes.SERVER else "billium-store-pg"
             for suite in probes.targets(case):
-                self.assertTrue(Path(f"crates/{package}/tests/{suite}.rs").is_file(), suite)
+                crate_dir = "kernel" if package == "billium-core" else package.removeprefix("billium-")
+            self.assertTrue(Path(f"crates/{crate_dir}/tests/{suite}.rs").is_file(), suite)
 
 
 class Evidence(unittest.TestCase):

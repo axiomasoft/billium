@@ -31,7 +31,7 @@ $app->instance('config', new Repository());
 $app->register(BilliumServiceProvider::class);
 $client = $app->make(LedgerClient::class);
 
-$fixture = dirname(__DIR__, 3).'/crates/billium-store-pg/tests/fixtures/apply-gap-parked-then-drained.jsonl';
+$fixture = dirname(__DIR__, 3).'/crates/store-pg/tests/fixtures/apply-gap-parked-then-drained.jsonl';
 $line = (new SplFileObject($fixture))->fgets();
 $observation = PaymentObservation::fromCanonicalJson(rtrim($line, "\r\n"));
 try {
