@@ -173,7 +173,7 @@ async fn draft_accept_revision_invariance_and_purpose_drift_pg19() -> Result<(),
     assert_eq!(accepted.expires_at, snap.expires_at);
 
     // New purpose (8) requires a new quote; previous purpose-7 snapshot remains in history.
-    let p8_rcpt = pricing
+    let next_purpose_rcpt = pricing
         .dispatch(
             &scope,
             "draft-p8",
@@ -185,12 +185,16 @@ async fn draft_accept_revision_invariance_and_purpose_drift_pg19() -> Result<(),
         )
         .await
         .map_err(|p| p.title)?;
-    let ReceiptResult::Accepted { body: p8_body, .. } = p8_rcpt.result else {
+    let ReceiptResult::Accepted {
+        body: next_purpose_body,
+        ..
+    } = next_purpose_rcpt.result
+    else {
         return Err("expected accepted purpose-8 draft".into());
     };
-    let p8: QuoteSnapshot = p8_body.decode()?;
-    assert_ne!(p8.quote_id, snap.quote_id);
-    assert_ne!(p8.revision_digest, snap.revision_digest);
+    let next_purpose: QuoteSnapshot = next_purpose_body.decode()?;
+    assert_ne!(next_purpose.quote_id, snap.quote_id);
+    assert_ne!(next_purpose.revision_digest, snap.revision_digest);
     assert_eq!(
         pricing
             .execute(&scope, ReadQuote(snap.quote_id.clone()))
