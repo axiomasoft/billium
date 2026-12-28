@@ -1,5 +1,7 @@
-use super::super::{query::problem, receipt::unavailable};
-use super::admission::{AckAdmission, AckAdmissionState, lock_admission, read_admission};
+use super::super::query::problem;
+use super::admission::{
+    AckAdmission, AckAdmissionState, lock_admission, lock_subscriber_admission, read_admission,
+};
 use crate::{PgStore, TenantScope, TenantTx};
 use billium_core::{DecimalId, ProblemCode};
 use billium_finbridge::{AckFacts, FactPage, FactWatermark, ReadFacts};
@@ -89,7 +91,7 @@ async fn watermark(tx: &mut TenantTx) -> Result<i64, ProblemCode> {
     sqlx::query_scalar("SELECT coalesce(max(cursor_seq),0) FROM billium_accounting_fact")
         .fetch_one(tx.conn())
         .await
-        .map_err(unavailable)
+        .map_err(|e| tx.unavailable(e))
 }
 
 async fn ensure_cursor_exists(tx: &mut TenantTx, cursor: i64) -> Result<(), ProblemCode> {
@@ -99,7 +101,7 @@ async fn ensure_cursor_exists(tx: &mut TenantTx, cursor: i64) -> Result<(), Prob
     .bind(cursor)
     .fetch_one(tx.conn())
     .await
-    .map_err(unavailable)?;
+    .map_err(|e| tx.unavailable(e))?;
     if !exists {
         return Err(ProblemCode::ValidationInvalid);
     }
@@ -133,7 +135,7 @@ async fn find_attempt(
     .bind(attempt_ref)
     .fetch_optional(tx.conn())
     .await
-    .map_err(unavailable)?;
+    .map_err(|e| tx.unavailable(e))?;
     Ok(row.map(decode_receipt))
 }
 
@@ -159,7 +161,7 @@ impl SemanticQuery<ReadFacts> for PgStore {
             let mut tx = self.begin_read(ctx).await.map_err(problem)?;
             let rows: Vec<(i64, Vec<u8>)> = sqlx::query_as(
                 "SELECT cursor_seq,envelope FROM billium_accounting_fact WHERE cursor_seq > $1 ORDER BY cursor_seq LIMIT $2"
-            ).bind(query.after_cursor).bind(i64::from(query.limit)).fetch_all(tx.conn()).await.map_err(unavailable)?;
+            ).bind(query.after_cursor).bind(i64::from(query.limit)).fetch_all(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
             tx.commit().await.map_err(problem)?;
             Ok(FactPage {
                 through: rows.last().map_or(query.after_cursor, |row| row.0),
@@ -190,7 +192,7 @@ impl SemanticQuery<ReadAckState> for PgStore {
             .bind(&query.subscriber)
             .fetch_optional(tx.conn())
             .await
-            .map_err(unavailable)?;
+            .map_err(|e| tx.unavailable(e))?;
             let admission = read_admission(&mut tx, &query.subscriber).await?;
             tx.commit().await.map_err(problem)?;
             if ack.is_none() && admission.is_none() {
@@ -252,7 +254,7 @@ impl SemanticQuery<ReadAckOutcome> for PgStore {
             .bind(&query.subscriber)
             .fetch_optional(tx.conn())
             .await
-            .map_err(unavailable)?;
+            .map_err(|e| tx.unavailable(e))?;
             let admission = read_admission(&mut tx, &query.subscriber).await?;
             tx.commit().await.map_err(problem)?;
             Ok(AckOutcome {
@@ -279,6 +281,8 @@ impl CommandBus<AckFacts> for PgStore {
                 return Err(ProblemCode::ValidationInvalid.into());
             }
             let mut tx = self.begin_write(ctx).await.map_err(problem)?;
+            // Serialize legacy v1 ACKs against OpenClosed before a row exists to lock.
+            lock_subscriber_admission(&mut tx, ctx, &ack.subscriber).await?;
             // Once admission is configured for a subscriber (frozen or active),
             // generation-less legacy ACK calls are denied under the same row lock.
             if lock_admission(&mut tx, &ack.subscriber).await?.is_some() {
@@ -294,7 +298,7 @@ impl CommandBus<AckFacts> for PgStore {
             .bind(ack.through.get())
             .fetch_optional(tx.conn())
             .await
-            .map_err(unavailable)?
+            .map_err(|e| tx.unavailable(e))?
             .ok_or(ProblemCode::ValidationInvalid)?;
             let through = if let Some(through) = current.filter(|&n| n >= ack.through.get()) {
                 through
@@ -304,7 +308,7 @@ impl CommandBus<AckFacts> for PgStore {
                     "INSERT INTO billium_accounting_ack AS a (subscriber, through_seq) VALUES ($1,$2)
                      ON CONFLICT (tenant_id,installation_ref,seller_ref,environment,subscriber)
                      DO UPDATE SET through_seq=greatest(a.through_seq,excluded.through_seq) RETURNING through_seq"
-                ).bind(ack.subscriber).bind(ack.through.get()).fetch_one(tx.conn()).await.map_err(unavailable)?
+                ).bind(ack.subscriber).bind(ack.through.get()).fetch_one(tx.conn()).await.map_err(|e| tx.unavailable(e))?
             };
             tx.commit().await.map_err(problem)?;
             Ok(DecimalId::new(through).map_err(|_| ProblemCode::LookupUnavailable)?)
@@ -370,7 +374,7 @@ impl CommandBus<AdmittedAckFacts> for PgStore {
             .bind(ack.generation)
             .fetch_one(tx.conn())
             .await
-            .map_err(unavailable)?;
+            .map_err(|e| tx.unavailable(e))?;
             let receipt = AckReceipt {
                 subscriber: ack.subscriber,
                 attempt_ref: key.to_owned(),
@@ -392,7 +396,7 @@ impl CommandBus<AdmittedAckFacts> for PgStore {
             .bind(receipt.accepted_seq)
             .execute(tx.conn())
             .await
-            .map_err(unavailable)?;
+            .map_err(|e| tx.unavailable(e))?;
             tx.commit().await.map_err(problem)?;
             Ok(receipt)
         })

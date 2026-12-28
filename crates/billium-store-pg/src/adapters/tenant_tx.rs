@@ -95,15 +95,8 @@ impl PgStore {
     ) -> Result<TenantTx, StoreError> {
         let (observation, namespace) = profile.scoped_parameters()?;
         let tx = self.acquire_tx(profile.begin_sql()).await?;
-        self.bind_scope(
-            tx,
-            scope,
-            observation,
-            namespace,
-            profile.role(),
-            profile.expected_read_only(),
-        )
-        .await
+        self.bind_scope(tx, scope, observation, namespace, profile)
+            .await
     }
 
     async fn acquire_tx(
@@ -134,9 +127,14 @@ impl PgStore {
         scope: &TenantScope,
         observation: &str,
         namespace: &str,
-        role: &str,
-        expected_read_only: &str,
+        profile: TxProfile<'_>,
     ) -> Result<TenantTx, StoreError> {
+        let role = profile.role();
+        let expected_read_only = profile.expected_read_only();
+        let attach_accounting = matches!(
+            profile,
+            TxProfile::SellerWrite | TxProfile::Observation { write: true, .. }
+        );
         // First statement after BEGIN. Every setting is transaction-local, including
         // the search path. Put pg_temp last so temp relations cannot shadow our schema.
         let settings = sqlx::query(concat!(
@@ -180,7 +178,7 @@ impl PgStore {
         }
         Ok(TenantTx {
             tx,
-            accounting: if expected_read_only == "off" {
+            accounting: if attach_accounting {
                 self.accounting
                     .as_ref()
                     .filter(|export| &export.scope == scope)

@@ -152,6 +152,12 @@ pub fn validate_ack_prefix(
     let Some(idx) = committed_cursors.iter().position(|&c| c == target) else {
         return Err(ProblemCode::ValidationInvalid);
     };
+    if current_ack > 0
+        && committed_cursors[0] > current_ack
+        && committed_cursors[0] != current_ack + 1
+    {
+        return Err(ProblemCode::ValidationInvalid);
+    }
     if !committed_cursors[..=idx]
         .windows(2)
         .all(|w| w[1] == w[0] + 1)

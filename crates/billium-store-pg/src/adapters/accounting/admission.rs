@@ -1,4 +1,4 @@
-use super::super::{query::problem, receipt::unavailable};
+use super::super::query::problem;
 use crate::{PgStore, TenantScope, TenantTx};
 use billium_core::{ProblemCode, scan_json_strict, sha256_digest};
 use billium_platform::valid_reference;
@@ -200,6 +200,22 @@ fn decode_transition(row: TransitionRow) -> Result<AckTransitionRecord, ProblemC
     })
 }
 
+pub(super) async fn lock_subscriber_admission(
+    tx: &mut TenantTx,
+    ctx: &TenantScope,
+    subscriber: &str,
+) -> Result<(), ProblemCode> {
+    // Distinct domain salt from cursor assignment (26 in accounting/mod.rs).
+    // Serializes legacy v1 AckFacts against OpenClosed before a row exists to lock.
+    let lock_key = json!((ctx.parts(), subscriber)).to_string();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 27))")
+        .bind(lock_key)
+        .execute(tx.conn())
+        .await
+        .map_err(|e| tx.unavailable(e))?;
+    Ok(())
+}
+
 pub(super) async fn read_admission(
     tx: &mut TenantTx,
     subscriber: &str,
@@ -211,7 +227,7 @@ pub(super) async fn read_admission(
     .bind(subscriber)
     .fetch_optional(tx.conn())
     .await
-    .map_err(unavailable)?;
+    .map_err(|e| tx.unavailable(e))?;
     row.map(decode_admission).transpose()
 }
 
@@ -226,7 +242,7 @@ pub(super) async fn lock_admission(
     .bind(subscriber)
     .fetch_optional(tx.conn())
     .await
-    .map_err(unavailable)?;
+    .map_err(|e| tx.unavailable(e))?;
     row.map(decode_admission).transpose()
 }
 
@@ -245,7 +261,7 @@ async fn find_transition(
     .bind(operation_ref)
     .fetch_optional(tx.conn())
     .await
-    .map_err(unavailable)?;
+    .map_err(|e| tx.unavailable(e))?;
     row.map(decode_transition).transpose()
 }
 
@@ -270,7 +286,7 @@ async fn insert_transition(
     .bind(&record.request_digest)
     .execute(tx.conn())
     .await
-    .map_err(unavailable)?;
+    .map_err(|e| tx.unavailable(e))?;
     Ok(())
 }
 
@@ -288,6 +304,7 @@ impl CommandBus<AckTransitionCommand> for PgStore {
             validate_transition(&cmd, key)?;
             let digest = transition_digest(&cmd)?;
             let mut tx = self.begin_write(ctx).await.map_err(problem)?;
+            lock_subscriber_admission(&mut tx, ctx, &cmd.subscriber).await?;
             let mut inserted_closed = false;
             let mut current = lock_admission(&mut tx, &cmd.subscriber).await?;
             if current.is_none() && cmd.action == AckAdmissionAction::OpenClosed {
@@ -302,7 +319,7 @@ impl CommandBus<AckTransitionCommand> for PgStore {
                 .bind(key)
                 .execute(tx.conn())
                 .await
-                .map_err(unavailable)?
+                .map_err(|e| tx.unavailable(e))?
                 .rows_affected();
                 inserted_closed = inserted == 1;
                 current = lock_admission(&mut tx, &cmd.subscriber).await?;
@@ -350,7 +367,7 @@ impl CommandBus<AckTransitionCommand> for PgStore {
                     .bind(key)
                     .execute(tx.conn())
                     .await
-                    .map_err(unavailable)?;
+                    .map_err(|e| tx.unavailable(e))?;
                     AckTransitionRecord {
                         subscriber: cmd.subscriber,
                         operation_ref: key.to_owned(),
@@ -387,7 +404,7 @@ impl CommandBus<AckTransitionCommand> for PgStore {
                     .bind(key)
                     .execute(tx.conn())
                     .await
-                    .map_err(unavailable)?;
+                    .map_err(|e| tx.unavailable(e))?;
                     AckTransitionRecord {
                         subscriber: cmd.subscriber,
                         operation_ref: key.to_owned(),
