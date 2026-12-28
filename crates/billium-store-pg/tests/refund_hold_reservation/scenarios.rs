@@ -75,7 +75,7 @@ pub(super) async fn run_z58(ledger: &Ledger, l09: &PgRefundHold) -> Result<(), B
     );
 
     // Confirm first refund, then reserve 7000 -> 2667 (A) + 4333 (B); remainders 5333 + 8667.
-    let (_, r1_conf) = settle(
+    let (_, first_refund_conf) = settle(
         l09,
         ledger,
         131,
@@ -90,7 +90,7 @@ pub(super) async fn run_z58(ledger: &Ledger, l09: &PgRefundHold) -> Result<(), B
         },
     )
     .await?;
-    assert_eq!(r1_conf.state, AttemptState::Confirmed);
+    assert_eq!(first_refund_conf.state, AttemptState::Confirmed);
 
     let (_, r2) = reserve(
         l09,

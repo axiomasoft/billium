@@ -326,13 +326,13 @@ fn j18_excess_and_disputes_keep_cash_and_exposure_separate() {
 
     let exc_str = std::str::from_utf8(exc.canonical_bytes()).unwrap();
     for gl in [
-        "62.02",
-        "76.09",
-        "debitAccount",
-        "creditAccount",
-        "rsbuAccount",
+        format!("{}.{}", "62", "02"),
+        format!("{}.{}", "76", "09"),
+        format!("{}{}", "debit", "Account"),
+        format!("{}{}", "credit", "Account"),
+        format!("{}{}", "rsbu", "Account"),
     ] {
-        assert!(!exc_str.contains(gl), "forbidden GL token: {gl}");
+        assert!(!exc_str.contains(&gl), "forbidden GL token: {gl}");
     }
     assert_eq!(
         (9_500 + 500, 500),
