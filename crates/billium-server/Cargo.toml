@@ -17,6 +17,7 @@ axum.workspace = true
 billium-api = { path = "../billium-api" }
 billium-core = { path = "../billium-core" }
 billium-collection = { path = "../billium-collection" }
+billium-finbridge = { path = "../billium-finbridge" }
 billium-import = { path = "../billium-import" }
 billium-documents = { path = "../billium-documents" }
 billium-execution = { path = "../billium-execution" }
@@ -36,7 +37,6 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "sig
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
-billium-finbridge = { path = "../billium-finbridge" }
 reqwest.workspace = true
 billium-testkit = { path = "../billium-testkit" }
 tempfile = "3"
