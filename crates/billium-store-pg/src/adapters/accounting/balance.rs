@@ -1,4 +1,4 @@
-use super::super::{query::problem, receipt::unavailable};
+use super::super::query::problem;
 use crate::{PgStore, TenantScope, TenantTx};
 use billium_core::{CurrencyCode, Money, MoneyWire, ProblemCode};
 use billium_finbridge::{BalanceAmounts, BalanceSnapshot, FactType, ReadBalance};
@@ -24,7 +24,7 @@ async fn amounts_at(
             .bind(through)
             .fetch_optional(tx.conn())
             .await
-            .map_err(unavailable)?
+            .map_err(|e| tx.unavailable(e))?
             .unwrap_or_default();
     let mut amounts = BalanceAmounts::new(ar, cash, exposure);
     // Older producer versions wrote only facts. Fold any uncheckpointed tail in
@@ -40,7 +40,7 @@ async fn amounts_at(
         .bind(through)
         .fetch_all(tx.conn())
         .await
-        .map_err(unavailable)?;
+        .map_err(|e| tx.unavailable(e))?;
         if rows.is_empty() {
             break;
         }
@@ -75,7 +75,7 @@ pub(super) async fn record(
         .bind(cursor).bind(money.currency.as_str())
         .bind(movement.open_receivables_minor).bind(movement.unapplied_cash_minor).bind(movement.open_exposures_minor)
         .bind(total.open_receivables_minor).bind(total.unapplied_cash_minor).bind(total.open_exposures_minor)
-        .execute(tx.conn()).await.map_err(unavailable)?;
+        .execute(tx.conn()).await.map_err(|e| tx.unavailable(e))?;
     Ok(())
 }
 
@@ -88,6 +88,7 @@ impl SemanticQuery<ReadBalance> for PgStore {
         query: ReadBalance,
     ) -> PortFuture<'a, BalanceSnapshot> {
         Box::pin(async move {
+            let query = query.validate()?;
             let mut tx = self.begin_read(ctx).await.map_err(problem)?;
             if query.at_cursor_seq != 0
                 && !sqlx::query_scalar::<_, bool>(
@@ -96,7 +97,7 @@ impl SemanticQuery<ReadBalance> for PgStore {
                 .bind(query.at_cursor_seq)
                 .fetch_one(tx.conn())
                 .await
-                .map_err(unavailable)?
+                .map_err(|e| tx.unavailable(e))?
             {
                 return Err(ProblemCode::ValidationInvalid.into());
             }

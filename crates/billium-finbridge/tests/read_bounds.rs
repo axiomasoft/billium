@@ -289,4 +289,10 @@ fn ack_accepts_only_committed_gap_free_prefix_and_never_regresses() {
         validate_ack_prefix(&gapped, 11, &ack(13)),
         Err(ProblemCode::ValidationInvalid)
     );
+    // Gap between current_ack and the start of the supplied committed slice must fail.
+    assert_eq!(
+        validate_ack_prefix(&[5, 6], 3, &ack(6)),
+        Err(ProblemCode::ValidationInvalid)
+    );
+    assert_eq!(validate_ack_prefix(&[4, 5, 6], 3, &ack(6)), Ok(6));
 }
