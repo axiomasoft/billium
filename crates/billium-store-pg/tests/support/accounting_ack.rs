@@ -225,9 +225,11 @@ pub(super) async fn upgrade_from_47_preserves_legacy_ack(pg: &TestPg19, tenant: 
     legacy_tx.commit().await?;
     let report =
         migrate_platform_paritone(PgConnection::connect_with(&owner_opts).await?, &schema).await?;
+    let expected_total = steps.len();
+    let expected_applied = expected_total - 47;
     assert_eq!(
         (report.adopted, report.applied, report.total_versions),
-        (47, 1, 48)
+        (47, expected_applied, expected_total)
     );
     let state = store
         .execute(
