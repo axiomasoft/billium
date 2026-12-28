@@ -246,7 +246,7 @@ pub fn match_verified_callback(
     if material.action == PaymentAction::Authorize {
         return Ok(CallbackMatchOutcome::AuthorizedOnly);
     }
-    if charge.money.minor > attempt.operation.money.minor {
+    if expected.require_invoice_coordinates && charge.money.minor > attempt.operation.money.minor {
         return Err(CallbackMismatchReason::AmountExceedsAttempt);
     }
     if charge.money.minor < attempt.operation.money.minor {
