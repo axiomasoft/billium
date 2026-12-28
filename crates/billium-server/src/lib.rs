@@ -14,11 +14,15 @@ use adapters::lifecycle::{self, Readiness};
 use application::Composition;
 #[path = "adapters/host_spi/mod.rs"]
 mod host_spi;
+pub use adapters::accounting_compat::{CompatibilityAccounting, accounting_export_router};
+pub use adapters::accounting_routes::{
+    BlockingInstallation, InstallationKey, LegacyRoute, LegacyRouteMonitor, ObservationWindow,
+    RetirementBlockReason, RetirementDecision,
+};
 use adapters::pool::{default_connections, pool_options};
 use billium_api::{
     AccountingSubscriber, HOST_OPERATIONS_OPENAPI, HostOperations, HttpProfile, LedgerHost,
-    SELLER_OPENAPI, accounting_router, ledger_bindings, router_with_host_spi,
-    router_with_remote_operations,
+    SELLER_OPENAPI, ledger_bindings, router_with_host_spi, router_with_remote_operations,
 };
 use billium_core::UtcTimestamp;
 use billium_platform::ObservationGrant;
@@ -171,6 +175,9 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
     grant.key()?;
     let client = VerifyingKey::from_bytes(&key(&config.client_key)?)?;
     let schema = BillingSchema::new(&config.schema)?;
+    if let Some(settings) = &config.accounting_subscriber {
+        adapters::accounting_compat::validate_owner_keys(&settings.owner_keys)?;
+    }
     if argument.as_deref() == Some(std::ffi::OsStr::new("--check-config")) {
         println!("{}", serde_json::to_string(&composition)?);
         return Ok(());
@@ -192,22 +199,34 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "remote")]
     let mut wakeup_subscriber = None;
     if let Some(settings) = config.accounting_subscriber {
-        let verifier = Ed25519Verifier::new(HashMap::from([(
-            settings.kid,
-            VerifyingKey::from_bytes(&key(&settings.public_key)?)?,
-        )]));
-        let subscriber = Arc::new(AccountingSubscriber::new(
+        let verifying_key = VerifyingKey::from_bytes(&key(&settings.public_key)?)?;
+        let verifier = Ed25519Verifier::new(HashMap::from([(settings.kid.clone(), verifying_key)]));
+        let server_signer = Ed25519Signer::new(config.server_kid.clone(), signer.clone());
+        let compat = Arc::new(CompatibilityAccounting::new(
             store.clone(),
             scope.clone(),
-            settings.subscriber,
-            verifier,
+            settings.subscriber.clone(),
+            Ed25519Verifier::new(HashMap::from([(settings.kid, verifying_key)])),
             Ed25519Signer::new(config.server_kid.clone(), signer.clone()),
+            settings.owner_keys.clone(),
         )?);
+        let subscriber = Arc::new(
+            AccountingSubscriber::new(
+                store.clone(),
+                scope.clone(),
+                settings.subscriber,
+                verifier,
+                server_signer,
+            )?
+            .with_owner_keys(settings.owner_keys)?,
+        );
         #[cfg(feature = "remote")]
         if composition.accounting_wakeup {
             wakeup_subscriber = Some(subscriber.clone());
         }
-        export = accounting_router(subscriber);
+        let monitor = LegacyRouteMonitor::open();
+        monitor.register_installation(InstallationKey::from_scope(&scope));
+        export = accounting_export_router(subscriber, compat, settings.seller_routes_only, monitor);
     }
     if let Some(settings) = config.history_import {
         export = export.merge(settings.router(
