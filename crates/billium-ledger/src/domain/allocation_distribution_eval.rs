@@ -225,8 +225,14 @@ pub fn evaluate_allocation_distribution(
 
     let mut eligible_lines = Vec::new();
     let mut waiting_lines = Vec::new();
+    let payable_status = matches!(
+        input.invoice_status.as_str(),
+        "issued" | "partially_paid" | "paid"
+    );
     let reason = if has_discrepancy {
         reconciliation_reasons.first().cloned()
+    } else if !payable_status {
+        Some("invoice_not_payable".into())
     } else if payment.as_ref().is_some_and(|p| p.pending) {
         Some("pending_observation".into())
     } else if payment.is_none() && input.invoice_remaining.minor > 0 {

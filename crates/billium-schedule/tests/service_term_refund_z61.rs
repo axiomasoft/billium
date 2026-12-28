@@ -131,6 +131,22 @@ fn z61_retract_and_double_apply_approved_term_shift_preserves_installation_and_a
     assert_eq!(first_out, TransitionOutcome::Updated);
     assert_eq!(second_out, TransitionOutcome::Replayed);
     assert_eq!(updated_b_1, updated_b_2);
+    // Reusing the same approval_ref for a different adjustment fails closed.
+    let mut conflicting_adj = adj.clone();
+    conflicting_adj.digest = "sha256:different-digest".into();
+    let conflict = ledger
+        .apply_approved_term_shift(&conflicting_adj, "appr-z61-b-1")
+        .err()
+        .ok_or("expected approval_ref_conflict")?;
+    assert_eq!(conflict.code, "approval_ref_conflict");
+    // Halted ledger rejects approved term shifts.
+    ledger.halt_new_transitions();
+    let halted = ledger
+        .apply_approved_term_shift(&adj, "appr-z61-b-2")
+        .err()
+        .ok_or("expected transitions_halted")?;
+    assert_eq!(halted.code, "transitions_halted");
+    ledger.resume_transitions();
     assert_eq!(updated_b_1.status, ServiceTermStatus::Started);
     assert_eq!(updated_b_1.revision.get(), retracted_b.revision.get() + 1);
     assert_eq!(

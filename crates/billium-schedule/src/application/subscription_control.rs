@@ -281,11 +281,26 @@ impl SubscriptionControlLedger {
         command_id: &str,
         observed_at: UtcTimestamp,
     ) -> Result<(ControlOutcome, ControlReceipt), SubscriptionControlError> {
+        if !valid_reference(command_id) {
+            return Err(SubscriptionControlError::new(
+                ProblemCode::ValidationInvalid,
+                "invalid_command_id",
+                "command_id must be a valid reference",
+            ));
+        }
         let mut state = self.load_owned(subscription_ref, tenant_ref, contract_ref)?;
         let cmd_digest =
             control_command_digest(&("mark_past_due", subscription_ref, contract_ref, tenant_ref))?;
         if let Some(existing) = self.check_replay(command_id, &cmd_digest, &state)? {
             return Ok((ControlOutcome::Replayed, existing));
+        }
+        if state.lifecycle == SubscriptionLifecycleState::Frozen {
+            return Err(SubscriptionControlError::new(
+                ProblemCode::IdempotencyConflict,
+                "subscription_frozen",
+                "cannot transition frozen subscription to past_due",
+            )
+            .with_state(state));
         }
         state.lifecycle = SubscriptionLifecycleState::PastDue;
         state.revision = bump_control_rev(state.revision)?;

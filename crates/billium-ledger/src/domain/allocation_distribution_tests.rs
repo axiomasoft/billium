@@ -303,4 +303,24 @@ fn detects_quarantine_and_conservation_drift_and_fails_closed() {
             .iter()
             .any(|r| r == "refund_reallocation_required")
     );
+
+    // Non-payable invoice statuses fail closed even when lines have zero remaining.
+    for status in ["draft", "void", "uncollectible", "closed_no_effect"] {
+        let out = evaluate_allocation_distribution(DistributionEvalInput {
+            billing_account_ref: "acct-p".into(),
+            invoice_ref: "inv-q8".into(),
+            invoice_status: status.into(),
+            invoice_revision: 1,
+            invoice_total: rub(12_000),
+            invoice_remaining: rub(0),
+            contract_allows_partial: true,
+            requested_split_policy: None,
+            lines: vec![line(0, "obl-a", "site-a", 12_000, 12_000, 0)],
+            payment: Some(payment(12_000, 0, 12_000)),
+        })
+        .expect("non-payable");
+        assert!(!out.issuance_allowed, "status={status}");
+        assert!(out.eligible_lines.is_empty(), "status={status}");
+        assert_eq!(out.reason.as_deref(), Some("invoice_not_payable"));
+    }
 }
