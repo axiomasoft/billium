@@ -66,8 +66,8 @@ async fn closed_basis_and_late_confirmation_hold_without_repricing_or_auto_charg
     let after_ttl: UtcTimestamp = "2026-12-27T12:00:00Z".parse()?;
     let period_start: UtcTimestamp = "2027-01-01T00:00:00Z".parse()?;
     let period_end: UtcTimestamp = "2027-02-01T00:00:00Z".parse()?;
-    let deadline: UtcTimestamp = "2026-12-28T00:00:00Z".parse()?;
-    let after_dl: UtcTimestamp = "2026-12-28T00:05:00Z".parse()?;
+    let deadline: UtcTimestamp = "2099-12-28T00:00:00Z".parse()?;
+    let after_dl: UtcTimestamp = "2099-12-28T00:05:00Z".parse()?;
     let ctx_p = context(&scope_p)?;
     let pricing = PgPricing::new(store.clone());
 

@@ -326,7 +326,7 @@ pub(super) async fn bind_invoice_policy(
                         invoice_ref: spec.inv_ref.into(),
                         payment_method: "card".into(),
                         money: spec.money,
-                        deadline: "2026-12-28T12:00:00Z".parse()?,
+                        deadline: "2099-12-28T12:00:00Z".parse()?,
                         late_policy: LateConfirmationPolicy::SettlementReview,
                         allow_partial_settlement: spec.allow_partial_settlement,
                     },
