@@ -35,6 +35,10 @@ syn = { version = "2.0", default-features = false, features = ["parsing"] }
 toml_edit = { version = "0.22", default-features = false, features = ["parse"] }
 walkdir = "2.5"
 
+# Shared platform foundation crates (Acyclic DAG: paritone -> tenant -> billium)
+axioma-tenant-core = { path = "../tenant/crates/core" }
+axioma-tenant-pg = { path = "../tenant/crates/pg" }
+
 # Shared pins from the billing core wire and storage contracts.
 tokio = "1.43"
 axum = "0.8.9"

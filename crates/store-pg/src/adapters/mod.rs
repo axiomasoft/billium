@@ -54,7 +54,7 @@ pub use inbox::{InboxQuery, ObservationContext, PgInbox};
 pub use migration::migrate_platform;
 pub use paritone_migration::{ParitoneMigrationReport, migrate_platform_paritone};
 pub use receipt::BackfillReceiptLookup;
-pub use tenant_tx::{PgStore, TenantTx};
+pub use tenant_tx::{BilliumGucBinder, GucBinder, PgStore, TaintTracker, TenantTx};
 
 use thiserror::Error;
 

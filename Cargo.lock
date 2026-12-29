@@ -53,6 +53,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "axioma-paritone-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "hex",
+ "regex",
+ "serde",
+ "serde_json",
+ "serde_json_canonicalizer",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
+name = "axioma-tenant-core"
+version = "0.1.0"
+dependencies = [
+ "axioma-paritone-core",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "axioma-tenant-pg"
+version = "0.1.0"
+dependencies = [
+ "axioma-tenant-core",
+ "sqlx",
+ "tokio",
+]
+
+[[package]]
 name = "axum"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -340,6 +374,8 @@ dependencies = [
 name = "billium-store-pg"
 version = "0.1.0"
 dependencies = [
+ "axioma-tenant-core",
+ "axioma-tenant-pg",
  "billium-collection",
  "billium-core",
  "billium-documents",
@@ -1676,6 +1712,18 @@ dependencies = [
  "parking_lot",
  "percent-encoding",
  "serde_json",
+]
+
+[[package]]
+name = "regex"
+version = "1.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
+dependencies = [
+ "aho-corasick",
+ "memchr",
+ "regex-automata",
+ "regex-syntax",
 ]
 
 [[package]]
