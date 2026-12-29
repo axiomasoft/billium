@@ -10,6 +10,8 @@
 mod adapters;
 mod domain;
 
+pub use axioma_paritone_core as paritone_core;
+
 pub use adapters::{
     DecimalId, JcsError, MoneyWire, ProblemDetails, ProblemViolation, StrictJson, WireMoney,
     decimal_i64, scan_json_strict,

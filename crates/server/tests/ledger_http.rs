@@ -49,7 +49,7 @@ async fn signed_observation_status_and_recovery() -> Result<(), Box<dyn Error>> 
     if laravel {
         let smoke = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../bridges/billium-laravel/tests/smoke.php"
+            "/../../php/laravel/tests/smoke.php"
         );
         let observation = concat!(
             env!("CARGO_MANIFEST_DIR"),

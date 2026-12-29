@@ -79,7 +79,7 @@ else
 fi
 
 # Include removed or renamed bridge paths when deciding whether PHP checks apply.
-bridge=bridges/billium-laravel
+bridge=php/laravel
 git diff --name-only --no-renames -z "$BASE_SHA" -- "$bridge/" > "$scratch/bridge"
 git ls-files --others --exclude-standard -z -- "$bridge/" >> "$scratch/bridge"
 if [[ -s "$scratch/bridge" ]]; then

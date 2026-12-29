@@ -16,7 +16,7 @@ mod process;
 #[path = "../../store-pg/tests/support/mod.rs"]
 mod support;
 
-const EXAMPLE: &str = "bridges/billium-laravel/examples/first-payment.php";
+const EXAMPLE: &str = "php/laravel/examples/first-payment.php";
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 fn signing_key() -> Result<SigningKey> {

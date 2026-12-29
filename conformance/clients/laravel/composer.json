@@ -4,7 +4,7 @@
     "repositories": [
         {
             "type": "path",
-            "url": "../../../bridges/billium-laravel",
+            "url": "../../../php/laravel",
             "options": {
                 "symlink": false,
                 "versions": {"billium/laravel": "dev-smoke"}

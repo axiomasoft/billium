@@ -1,0 +1,11 @@
+{
+  "format": "paritone-package.v1",
+  "package": "axiomasoft/billium-rust",
+  "version": "v1",
+  "migrations": "migrations/manifest.json",
+  "sql_dir": "migrations/pg19",
+  "schema": "migrations/schema.sql",
+  "conformance": "conformance",
+  "crates": "crates",
+  "php": "php"
+}

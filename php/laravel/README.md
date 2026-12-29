@@ -58,6 +58,6 @@ To refresh an existing fixture after bridge source changes, run `composer --work
 From the repository root, install the bridge's dev dependencies and invoke the ledger server fixture with the Laravel client selected. The fixture runs the workspace migrations on PG 19 and starts the standalone server. The five-second smoke budget starts after the PG fixture has been installed.
 
 ```sh
-composer --working-dir=bridges/billium-laravel install
+composer --working-dir=php/laravel install
 BILLIUM_LEDGER_SMOKE_CLIENT=laravel cargo test --locked -p billium-server --test ledger_http -- --nocapture
 ```

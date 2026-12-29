@@ -1,0 +1,21 @@
+{
+    "name": "axiomasoft/billium-monorepo",
+    "description": "Development workspace for Billium polyglot package (Rust core/PG19/server + Laravel client bridge).",
+    "type": "project",
+    "license": "proprietary",
+    "repositories": [
+        {
+            "type": "path",
+            "url": "php/*",
+            "options": {
+                "symlink": true
+            }
+        }
+    ],
+    "require": {
+        "billium/laravel": "*"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
