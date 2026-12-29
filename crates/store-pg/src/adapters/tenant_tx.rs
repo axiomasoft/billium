@@ -36,7 +36,10 @@ impl GucBinder for BilliumGucBinder<'_> {
             ("billium.installation_ref", self.scope.installation.clone()),
             ("billium.seller_ref", self.scope.seller.clone()),
             ("billium.environment", self.scope.environment.clone()),
-            ("billium.observation_scope", self.observation_scope.to_owned()),
+            (
+                "billium.observation_scope",
+                self.observation_scope.to_owned(),
+            ),
             (
                 "billium.intent_owner_namespace",
                 self.intent_owner_namespace.to_owned(),

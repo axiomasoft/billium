@@ -1,6 +1,8 @@
 use super::migration::{platform_scripts, sqlx_migration};
 use super::{BillingSchema, StoreError};
-use axioma_paritone_migrate::{Manifest, sha256_hex, validate_prefixes as paritone_validate_prefixes};
+use axioma_paritone_migrate::{
+    Manifest, sha256_hex, validate_prefixes as paritone_validate_prefixes,
+};
 use sqlx::{AssertSqlSafe, Connection, PgConnection};
 
 const MANIFEST_JSON: &str = include_str!("../../../../migrations/manifest.json");
