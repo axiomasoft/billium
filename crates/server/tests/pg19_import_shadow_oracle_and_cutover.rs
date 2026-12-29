@@ -91,7 +91,7 @@ async fn invoice(host: &mut Host) -> Result {
 
 fn worker(host: &Host, key: &str, mode: &str) -> Result<Value> {
     let script = r#"
-require '../../bridges/billium-laravel/vendor/autoload.php';
+require '../../php/laravel/vendor/autoload.php';
 $transport = new Billium\Laravel\Wire\SignedTransport(new Illuminate\Http\Client\Factory,
     $argv[1],'host',str_repeat('0b',32),'server',$argv[2],
     ['tenant'=>'tenant','installation_ref'=>'inst','environment'=>'test']);
@@ -119,7 +119,7 @@ if ($argv[5]==='crash') exit(73);
 
 fn complete_worker_task(host: &Host, task: &Value) -> Result<Value> {
     let script = r#"
-require '../../bridges/billium-laravel/vendor/autoload.php';
+require '../../php/laravel/vendor/autoload.php';
 $transport = new Billium\Laravel\Wire\SignedTransport(new Illuminate\Http\Client\Factory,
     $argv[1],'host',str_repeat('0b',32),'server',$argv[2],
     ['tenant'=>'tenant','installation_ref'=>'inst','environment'=>'test']);

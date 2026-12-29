@@ -35,6 +35,12 @@ syn = { version = "2.0", default-features = false, features = ["parsing"] }
 toml_edit = { version = "0.22", default-features = false, features = ["parse"] }
 walkdir = "2.5"
 
+# Shared platform foundation crates (Acyclic DAG: paritone -> tenant -> billium)
+axioma-paritone-core = { git = "https://github.com/axiomasoft/paritone.git", rev = "dde09b7ff0c91d93f4ac2c8d8bbe717af7789658" }
+axioma-paritone-migrate = { git = "https://github.com/axiomasoft/paritone.git", rev = "dde09b7ff0c91d93f4ac2c8d8bbe717af7789658" }
+axioma-tenant-core = { git = "https://github.com/axiomasoft/tenant.git", rev = "6f29e3f6d51c0c31b6046cedb8321281c1f30f25" }
+axioma-tenant-pg = { git = "https://github.com/axiomasoft/tenant.git", rev = "6f29e3f6d51c0c31b6046cedb8321281c1f30f25" }
+
 # Shared pins from the billing core wire and storage contracts.
 tokio = "1.43"
 axum = "0.8.9"

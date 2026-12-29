@@ -12,7 +12,7 @@ runs:
     - shell: bash
       run: |
         set -euo pipefail
-        composer install --no-interaction --no-progress --prefer-dist --working-dir=bridges/billium-laravel
+        composer install --no-interaction --no-progress --prefer-dist --working-dir=php/laravel
         composer install --no-interaction --no-progress --prefer-dist --working-dir=conformance/clients/laravel
         if ! command -v psql >/dev/null; then
           sudo apt-get update -qq

@@ -34,7 +34,7 @@ through lookup.
 ## Laravel bindings
 
 Enable `billium.spi.enabled` to register `POST /billium/host-spi/v1`. The endpoint
-uses the same [tenant, installation, seller, environment and server verification key](../../bridges/billium-laravel/README.md)
+uses the same [tenant, installation, seller, environment and server verification key](../../php/laravel/README.md)
 as the client. Set `BILLIUM_TENANT_ID` once for both directions. Set
 `BILLIUM_SPI_NAMESPACE` for the payment namespace and `BILLIUM_SPI_KID` and
 `BILLIUM_SPI_SEED` for the Laravel response signer.

@@ -7,6 +7,6 @@ if (( $# > 1 )) || [[ -n ${1:-} && $1 != --check ]]; then
   exit 2
 fi
 docker info >/dev/null
-composer install --working-dir=bridges/billium-laravel --no-progress --no-interaction --prefer-dist
+composer install --working-dir=php/laravel --no-progress --no-interaction --prefer-dist
 cargo build --locked -p billium-server --bin billium-server --example local_stand
 exec "${CARGO_TARGET_DIR:-target}/debug/examples/local_stand" "$@"

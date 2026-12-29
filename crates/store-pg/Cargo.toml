@@ -9,6 +9,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+axioma-paritone-migrate.workspace = true
+axioma-tenant-core.workspace = true
+axioma-tenant-pg.workspace = true
 sha2.workspace = true
 serde.workspace = true
 billium-collection = { path = "../collection" }

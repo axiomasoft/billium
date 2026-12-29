@@ -2,8 +2,51 @@ use super::accounting::AccountingExport;
 use super::metrics::{StoreMetrics, StoreMetricsSnapshot};
 use super::{BillingSchema, StoreError};
 use crate::TenantScope;
+pub use axioma_tenant_pg::{GucBinder, TaintTracker};
 use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Row, SqlSafeStr, Transaction};
 use std::{sync::Arc, time::Instant};
+
+/// Shared [`GucBinder`] profile for Billium's 6 transaction-local `billium.*` GUCs.
+#[derive(Debug, Clone)]
+pub struct BilliumGucBinder<'a> {
+    scope: &'a TenantScope,
+    observation_scope: &'a str,
+    intent_owner_namespace: &'a str,
+}
+
+impl<'a> BilliumGucBinder<'a> {
+    /// Creates a new binder for the given tenant scope and optional observation/routing parameters.
+    pub fn new(
+        scope: &'a TenantScope,
+        observation_scope: &'a str,
+        intent_owner_namespace: &'a str,
+    ) -> Self {
+        Self {
+            scope,
+            observation_scope,
+            intent_owner_namespace,
+        }
+    }
+}
+
+impl GucBinder for BilliumGucBinder<'_> {
+    fn guc_pairs(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("billium.tenant_id", self.scope.tenant.as_str().to_owned()),
+            ("billium.installation_ref", self.scope.installation.clone()),
+            ("billium.seller_ref", self.scope.seller.clone()),
+            ("billium.environment", self.scope.environment.clone()),
+            (
+                "billium.observation_scope",
+                self.observation_scope.to_owned(),
+            ),
+            (
+                "billium.intent_owner_namespace",
+                self.intent_owner_namespace.to_owned(),
+            ),
+        ]
+    }
+}
 
 /// Runtime entry point, configured with the billium_app pool and its installation schema.
 #[derive(Clone)]
@@ -444,5 +487,33 @@ mod tests {
             store.begin_routing(&scope, "bad\0ns", true).await,
             Err(StoreError::RuntimeRole)
         ));
+    }
+
+    #[test]
+    fn billium_guc_binder_emits_all_six_gucs() {
+        let Ok(scope) = TenantScope::new(
+            "ten_01J00000000000000000000000",
+            "inst-s",
+            "seller-s",
+            "test",
+        ) else {
+            panic!("valid scope must parse");
+        };
+        let binder = BilliumGucBinder::new(&scope, "obs-1", "ns-1");
+        let pairs = binder.guc_pairs();
+        assert_eq!(
+            pairs,
+            vec![
+                (
+                    "billium.tenant_id",
+                    "ten_01J00000000000000000000000".to_owned()
+                ),
+                ("billium.installation_ref", "inst-s".to_owned()),
+                ("billium.seller_ref", "seller-s".to_owned()),
+                ("billium.environment", "test".to_owned()),
+                ("billium.observation_scope", "obs-1".to_owned()),
+                ("billium.intent_owner_namespace", "ns-1".to_owned()),
+            ]
+        );
     }
 }

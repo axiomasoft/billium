@@ -1,7 +1,8 @@
 use super::migration::{platform_scripts, sqlx_migration};
 use super::{BillingSchema, StoreError};
-use billium_core::sha256_hex;
-use serde::Deserialize;
+use axioma_paritone_migrate::{
+    Manifest, sha256_hex, validate_prefixes as paritone_validate_prefixes,
+};
 use sqlx::{AssertSqlSafe, Connection, PgConnection};
 
 const MANIFEST_JSON: &str = include_str!("../../../../migrations/manifest.json");
@@ -35,28 +36,12 @@ pub struct ParitoneMigrationReport {
     pub total_versions: usize,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Manifest {
-    format: String,
-    package_name: String,
-    schema_namespace: String,
-    dialect: String,
-    owned_prefixes: Vec<String>,
-    owner_runtime: String,
-    min_reader_version: String,
-    min_writer_version: String,
-    migrations: Vec<ManifestStep>,
+fn drift(code: &str) -> StoreError {
+    StoreError::MigrationDrift(code.to_owned())
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ManifestStep {
-    version: i64,
-    file: String,
-    sha256: String,
-    baseline: Option<String>,
-    concurrently: Option<bool>,
+fn validate_prefixes(prefixes: &[String], others: &[String]) -> Result<(), StoreError> {
+    paritone_validate_prefixes(prefixes, others).map_err(|err| drift(&err.to_string()))
 }
 
 struct VerifiedStep {
@@ -66,34 +51,6 @@ struct VerifiedStep {
     template_sha256: String,
     rendered_sql: String,
     rendered_sha256: String,
-}
-
-fn drift(code: &str) -> StoreError {
-    StoreError::MigrationDrift(code.to_owned())
-}
-
-fn validate_prefixes(prefixes: &[String], others: &[String]) -> Result<(), StoreError> {
-    if prefixes.is_empty() {
-        return Err(drift("INVALID_PREFIX"));
-    }
-    for (idx, p) in prefixes.iter().enumerate() {
-        let valid = p.len() >= 2
-            && p.ends_with('_')
-            && p.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-            && p.bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-        if !valid || ["pg_", "ax_", "sql_"].iter().any(|r| p.starts_with(r)) {
-            return Err(drift("INVALID_PREFIX"));
-        }
-        if others
-            .iter()
-            .chain(&prefixes[..idx])
-            .any(|q| p.starts_with(q) || q.starts_with(p))
-        {
-            return Err(drift("PREFIX_COLLISION"));
-        }
-    }
-    Ok(())
 }
 
 fn load_verified_plan(schema: &str) -> Result<(Manifest, Vec<VerifiedStep>), StoreError> {
@@ -120,21 +77,22 @@ fn load_verified_plan(schema: &str) -> Result<(Manifest, Vec<VerifiedStep>), Sto
             && step.file[..step.file.len() - 4]
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-        if step.version != version
-            || step.version <= last_ver
+        let step_version = i64::try_from(step.version).map_err(|_| drift("INVALID_MANIFEST"))?;
+        if step_version != version
+            || step_version <= last_ver
             || !valid_file
             || step.baseline.is_some()
             || step.concurrently == Some(true)
         {
             return Err(drift("INVALID_MANIFEST"));
         }
-        let template_sha256 = sha256_hex(template_sql.as_bytes());
+        let template_sha256 = sha256_hex(template_sql);
         if template_sha256 != step.sha256 {
             return Err(drift(DRIFT));
         }
-        last_ver = step.version;
+        last_ver = step_version;
         let rendered_sql = template_sql.replace("__SCHEMA__", schema);
-        let rendered_sha256 = sha256_hex(rendered_sql.as_bytes());
+        let rendered_sha256 = sha256_hex(&rendered_sql);
         steps.push(VerifiedStep {
             version,
             description,

@@ -28,6 +28,8 @@ impl TenantScope {
         seller: &str,
         environment: &str,
     ) -> Result<Self, ProblemCode> {
+        let _ = axioma_tenant_core::TenantId::parse(tenant)
+            .map_err(|_| ProblemCode::ValidationInvalid)?;
         let tenant = PrefixedUlid::parse_with_prefix("ten", tenant)
             .map_err(|_| ProblemCode::ValidationInvalid)?;
         for value in [installation, seller] {
@@ -44,6 +46,12 @@ impl TenantScope {
             seller: seller.to_owned(),
             environment: environment.to_owned(),
         })
+    }
+
+    /// Returns the shared [`axioma_tenant_core::TenantId`] validated for this scope.
+    pub fn tenant_id(&self) -> Result<axioma_tenant_core::TenantId, ProblemCode> {
+        axioma_tenant_core::TenantId::parse(self.tenant.as_str())
+            .map_err(|_| ProblemCode::ValidationInvalid)
     }
 }
 
