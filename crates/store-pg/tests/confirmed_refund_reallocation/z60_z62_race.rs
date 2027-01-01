@@ -4,7 +4,7 @@ use billium_execution::{
     SettleRefundHold,
 };
 use billium_ledger::{
-    PaymentObservationResult, REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LEGACY_V1,
+    PaymentObservationResult, REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LIFO_V1,
     ReadPaymentStatus, ReallocationMode,
 };
 use billium_ports::{CommandBus, SemanticQuery};
@@ -223,7 +223,7 @@ pub(super) async fn verify_z60_z62_races_restart_rls(
             &ConfirmedRefundReallocationRequest {
                 payment_ref: z62_op.into(),
                 expected_refunded_minor: Some(25_000),
-                policy_version: REFUND_POLICY_LEGACY_V1.into(),
+                policy_version: REFUND_POLICY_LIFO_V1.into(),
                 mode: ReallocationMode::Reversal,
             },
         )

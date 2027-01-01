@@ -9,12 +9,12 @@ use crate::{PaymentAction, ProviderCapacity, ProviderOperation, Reservation};
 /// Refund allocation policy identifier.
 ///
 /// L09 proportional allocation over remaining line capacity is kept strictly
-/// separate from legacy `refund/1` (LIFO release by `posted_seq DESC`).
+/// separate from `refund/1` (LIFO release by `posted_seq DESC`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RefundAllocationPolicy {
     /// Existing `refund/1` policy: releases allocations in reverse `posted_seq` order.
-    LegacyRefundV1,
+    LifoRefundV1,
     /// L09 proposal: Hamilton largest-remainder over remaining line capacities sorted by stable ref.
     ProportionalRemainingL09,
 }
@@ -23,7 +23,7 @@ impl RefundAllocationPolicy {
     /// Canonical policy identifier.
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::LegacyRefundV1 => "refund/1",
+            Self::LifoRefundV1 => "refund/1",
             Self::ProportionalRemainingL09 => "l09_proportional_remaining/1",
         }
     }
@@ -31,7 +31,7 @@ impl RefundAllocationPolicy {
     /// Parse a policy identifier.
     pub fn parse(raw: &str) -> Result<Self, ProblemCode> {
         match raw {
-            "refund/1" => Ok(Self::LegacyRefundV1),
+            "refund/1" => Ok(Self::LifoRefundV1),
             "l09_proportional_remaining/1" => Ok(Self::ProportionalRemainingL09),
             _ => Err(ProblemCode::PolicyUnknown),
         }

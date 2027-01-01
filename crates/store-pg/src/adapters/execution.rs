@@ -102,7 +102,7 @@ impl PgExecution {
             replay: None,
             active_driver: None,
             allowed_methods: None,
-            approved_refund_policy: billium_ledger::REFUND_POLICY_LEGACY_V1.to_owned(),
+            approved_refund_policy: billium_ledger::REFUND_POLICY_LIFO_V1.to_owned(),
             refund_dispatch_enabled: true,
             driver: None,
             verifier: None,

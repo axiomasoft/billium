@@ -3,8 +3,8 @@ use std::error::Error;
 use billium_core::{Money, ProblemCode};
 use billium_execution::{RefundTarget, ReserveRefundHold};
 use billium_ledger::{
-    REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LEGACY_V1, ReallocatePayment,
-    ReallocationMode, ReverseAllocation, prepare_command,
+    REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LIFO_V1, ReallocatePayment, ReallocationMode,
+    ReverseAllocation, prepare_command,
 };
 use billium_ports::CommandBus;
 use billium_store_pg::PgRefundHold;
@@ -60,7 +60,7 @@ async fn reallocate_payment(
         source_authority: AUTHORITY.into(),
         payment_ref: payment_ref.into(),
         refunded_minor,
-        policy_version: REFUND_POLICY_LEGACY_V1.into(),
+        policy_version: REFUND_POLICY_LIFO_V1.into(),
         mode: ReallocationMode::Reversal,
     };
     let receipt = billium_store_pg::PgFinancialRunner::new(
@@ -106,7 +106,7 @@ pub(super) async fn run_capacity_and_reversal_guards(
             payment_ref: "pay-part".into(),
             operation_ref: "ref-part-1".into(),
             amount: rub(15000),
-            policy_version: REFUND_POLICY_LEGACY_V1.into(),
+            policy_version: REFUND_POLICY_LIFO_V1.into(),
             target: RefundTarget::AllEligible,
         },
     )
@@ -130,7 +130,7 @@ pub(super) async fn run_capacity_and_reversal_guards(
             payment_ref: "pay-part".into(),
             operation_ref: "ref-part-2".into(),
             amount: rub(10000),
-            policy_version: REFUND_POLICY_LEGACY_V1.into(),
+            policy_version: REFUND_POLICY_LIFO_V1.into(),
             target: RefundTarget::AllEligible,
         },
     )
@@ -163,7 +163,7 @@ pub(super) async fn run_capacity_and_reversal_guards(
             payment_ref: "pay-unalloc".into(),
             operation_ref: "ref-unalloc-1".into(),
             amount: rub(25000),
-            policy_version: REFUND_POLICY_LEGACY_V1.into(),
+            policy_version: REFUND_POLICY_LIFO_V1.into(),
             target: RefundTarget::AllEligible,
         },
     )
@@ -214,7 +214,7 @@ pub(super) async fn run_capacity_and_reversal_guards(
             payment_ref: "pay-lifo".into(),
             operation_ref: "ref-lifo-1".into(),
             amount: rub(2000),
-            policy_version: REFUND_POLICY_LEGACY_V1.into(),
+            policy_version: REFUND_POLICY_LIFO_V1.into(),
             target: RefundTarget::AllEligible,
         },
     )

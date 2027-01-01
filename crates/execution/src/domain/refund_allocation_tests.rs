@@ -285,23 +285,23 @@ fn z60_targeted_refund_holds_line_blocks_launch_and_reads_separately_from_origin
 }
 
 #[test]
-fn z73_l09_is_explicitly_separate_from_legacy_refund_v1() {
+fn z73_l09_is_explicitly_separate_from_lifo_refund_v1() {
     let ab = [line("obl_A", 12_000, 0, 0), line("obl_B", 19_500, 0, 0)];
     let ba = [line("obl_B", 19_500, 0, 0), line("obl_A", 12_000, 0, 0)];
 
-    let legacy_req = RefundAllocationRequest {
-        operation_ref: "ref-z73-legacy".into(),
+    let lifo_req = RefundAllocationRequest {
+        operation_ref: "ref-z73-lifo".into(),
         amount: rub(10_500),
-        policy: RefundAllocationPolicy::LegacyRefundV1,
+        policy: RefundAllocationPolicy::LifoRefundV1,
         target: RefundTarget::AllEligible,
     };
     assert_eq!(
-        allocate_refund_over_remaining(&ab, &legacy_req),
+        allocate_refund_over_remaining(&ab, &lifo_req),
         Err(ProblemCode::PolicyUnknown)
     );
     assert_eq!(
         RefundAllocationPolicy::parse("refund/1"),
-        Ok(RefundAllocationPolicy::LegacyRefundV1)
+        Ok(RefundAllocationPolicy::LifoRefundV1)
     );
     assert_eq!(
         RefundAllocationPolicy::parse("l09_proportional_remaining/1"),

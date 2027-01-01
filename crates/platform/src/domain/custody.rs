@@ -28,7 +28,7 @@ pub struct ObservationGrant {
     pub origin: Option<ObservationOrigin>,
 }
 
-/// Custody-relevant fields of the legacy signed observation envelope.
+/// Custody-relevant fields of the signed observation envelope.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Observation {
@@ -44,11 +44,11 @@ pub struct Observation {
     pub partition_ref: String,
     /// Position within the source partition.
     pub source_sequence: i64,
-    /// Legacy seller reference.
+    /// Seller reference.
     pub seller_ref: String,
     /// Billing environment.
     pub environment: String,
-    /// Legacy installation reference, when emitted.
+    /// Installation reference, when emitted.
     pub installation_ref: Option<String>,
     /// Provider account, when emitted.
     pub provider_account_ref: Option<String>,

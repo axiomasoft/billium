@@ -1,6 +1,6 @@
 use billium_core::{ProblemCode, UtcTimestamp, decimal_i64};
 use billium_ledger::{
-    REFUND_POLICY_LEGACY_V1, ReallocationMode, RefundPolicyTerms, validate_executor_refund_policy,
+    REFUND_POLICY_LIFO_V1, ReallocationMode, RefundPolicyTerms, validate_executor_refund_policy,
 };
 use billium_platform::{
     AppliedCommand, BusinessRefusal, FinancialCommand, FinancialOperation, ReceiptResult,
@@ -25,7 +25,7 @@ impl PaymentReallocation {
     pub fn new(source: String, at: UtcTimestamp) -> Self {
         Self {
             source,
-            approved_policy: REFUND_POLICY_LEGACY_V1.to_owned(),
+            approved_policy: REFUND_POLICY_LIFO_V1.to_owned(),
             at,
         }
     }
@@ -96,7 +96,7 @@ impl FinancialOperation<TenantTx> for PaymentReallocation {
         reject_unsupported_split_fields(command)?;
         let input: Input = command.input().decode()?;
         // Fail closed before reading balances or writing any ledger rows.
-        if self.approved_policy == REFUND_POLICY_LEGACY_V1 {
+        if self.approved_policy == REFUND_POLICY_LIFO_V1 {
             validate_executor_refund_policy(&input.policy_version, None)?;
         } else if input.policy_version != self.approved_policy {
             return Err(ProblemCode::PolicyUnknown.into());

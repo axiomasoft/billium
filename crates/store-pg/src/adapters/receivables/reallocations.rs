@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use billium_core::{ProblemCode, UtcTimestamp};
 use billium_ledger::{
-    AllocationReleaseStep, REFUND_POLICY_LEGACY_V1, ReallocatePayment, ReallocationMode,
+    AllocationReleaseStep, REFUND_POLICY_LIFO_V1, ReallocatePayment, ReallocationMode,
     RefundReallocationPlan, plan_confirmed_refund_reallocation, validate_executor_refund_policy,
 };
 use billium_platform::{AppliedCommand, FinancialCommand, JsonObject, valid_reference};
@@ -262,7 +262,7 @@ impl Mutation for ReallocatePayment {
             &self.payment_ref,
             Some(self.refunded_minor),
             &self.policy_version,
-            REFUND_POLICY_LEGACY_V1,
+            REFUND_POLICY_LIFO_V1,
             self.mode,
             at,
             false,

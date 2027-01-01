@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use billium_core::{CurrencyCode, PrefixedUlid, ProblemCode, UtcTimestamp};
 use billium_ledger::{
-    ActiveAllocationLine, ConfirmedHoldShare, REFUND_POLICY_LEGACY_V1, ReallocationMode,
+    ActiveAllocationLine, ConfirmedHoldShare, REFUND_POLICY_LIFO_V1, ReallocationMode,
     RefundPolicyTerms, RefundReallocationContext, RefundReallocationPlan,
     plan_confirmed_refund_reallocation, prepare_command,
 };
@@ -262,7 +262,7 @@ impl PgRefundReallocator {
         Self {
             store,
             source_authority: source_authority.into(),
-            approved_policy: REFUND_POLICY_LEGACY_V1.to_owned(),
+            approved_policy: REFUND_POLICY_LIFO_V1.to_owned(),
         }
     }
 

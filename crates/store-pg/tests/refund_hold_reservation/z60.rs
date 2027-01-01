@@ -5,7 +5,7 @@ use billium_execution::{
     AttemptState, RefundHoldOutcome, RefundHoldRecord, RefundTarget, ReserveRefundHold,
     SettleRefundHold,
 };
-use billium_ledger::{REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LEGACY_V1};
+use billium_ledger::{REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LIFO_V1};
 use billium_store_pg::PgRefundHold;
 
 use super::{
@@ -225,7 +225,7 @@ pub(super) async fn run_z60_and_concurrency(
             payment_ref: "pay-race".into(),
             operation_ref: "ref-race-free".into(),
             amount: rub(12000),
-            policy_version: REFUND_POLICY_LEGACY_V1.into(),
+            policy_version: REFUND_POLICY_LIFO_V1.into(),
             target: RefundTarget::AllEligible,
         },
     )
@@ -343,7 +343,7 @@ pub(super) async fn run_z60_and_concurrency(
                 payment_ref: "pay-arace".into(),
                 operation_ref: "ref-arace-1".into(),
                 amount: rub(19500),
-                policy_version: REFUND_POLICY_LEGACY_V1.into(),
+                policy_version: REFUND_POLICY_LIFO_V1.into(),
                 target: RefundTarget::AllEligible,
             },
         )

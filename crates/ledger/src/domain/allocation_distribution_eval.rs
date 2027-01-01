@@ -268,7 +268,6 @@ pub fn evaluate_allocation_distribution(
     } else {
         reason.or_else(|| Some("missing_allocation_basis".into()))
     };
-    let legacy_single_line_compatible = lines.len() == 1;
     let distribution_version = format!(
         "v1:{}:{payment_rev}:{max_posted_seq}",
         input.invoice_revision
@@ -297,7 +296,6 @@ pub fn evaluate_allocation_distribution(
         issuance_allowed,
         reason: final_reason,
         lines,
-        legacy_single_line_compatible,
         digest: String::new(),
     };
     let bytes = serde_json::to_vec(&out).map_err(|_| ProblemCode::LookupUnavailable)?;

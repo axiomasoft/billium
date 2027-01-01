@@ -31,7 +31,7 @@ pub struct OutboxCommand {
     pub business_ref: String,
     /// Installed command owner module.
     pub owner_module: String,
-    /// Legacy command schema.
+    /// Command schema.
     pub schema: String,
     /// Registered command type.
     pub command_type: String,

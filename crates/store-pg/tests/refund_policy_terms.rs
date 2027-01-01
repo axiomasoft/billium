@@ -173,12 +173,10 @@ async fn refund_policy_terms_enforce_fail_closed_guard_and_reconcile_z58_z59_z60
 -> Result<(), Box<dyn Error>> {
     let cur = CurrencyCode::parse("RUB")?;
     let rub = |m| Money::new(m, cur);
-    assert!(RefundPolicyTerms::legacy_refund_v1().allows_legacy_read());
-    assert!(!RefundPolicyTerms::l09_proportional_remaining_v1().allows_legacy_read());
     assert_eq!(
         verify_refund_policy_compatibility(
             REFUND_POLICY_L09_PROPORTIONAL_V1,
-            REFUND_POLICY_LEGACY_V1,
+            REFUND_POLICY_LIFO_V1,
             None
         ),
         Err(ProblemCode::PolicyUnknown)
@@ -272,7 +270,7 @@ async fn refund_policy_terms_enforce_fail_closed_guard_and_reconcile_z58_z59_z60
             seq + 8,
             &format!("z73-{tag}-refund"),
             json!({
-                "paymentRef": op, "policyVersion": REFUND_POLICY_LEGACY_V1, "mode": "reversal"
+                "paymentRef": op, "policyVersion": REFUND_POLICY_LIFO_V1, "mode": "reversal"
             }),
         )
         .await?;
@@ -300,7 +298,7 @@ async fn refund_policy_terms_enforce_fail_closed_guard_and_reconcile_z58_z59_z60
         40,
         "z58-pg-175",
         json!({
-            "paymentRef": "pay-z73-ab", "policyVersion": REFUND_POLICY_LEGACY_V1, "mode": "reversal"
+            "paymentRef": "pay-z73-ab", "policyVersion": REFUND_POLICY_LIFO_V1, "mode": "reversal"
         }),
     )
     .await?;
@@ -336,7 +334,7 @@ async fn refund_policy_terms_enforce_fail_closed_guard_and_reconcile_z58_z59_z60
         50,
         "z60-target",
         json!({
-            "paymentRef": "pay-z73-ba", "policyVersion": REFUND_POLICY_LEGACY_V1,
+            "paymentRef": "pay-z73-ba", "policyVersion": REFUND_POLICY_LIFO_V1,
             "mode": "reversal", "targetObligationRefs": ["obl-z73-ba-b"]
         }),
     )
@@ -350,7 +348,7 @@ async fn refund_policy_terms_enforce_fail_closed_guard_and_reconcile_z58_z59_z60
         28,
         "z73-ba-refund",
         json!({
-            "paymentRef": "pay-z73-ba", "policyVersion": REFUND_POLICY_LEGACY_V1, "mode": "reversal"
+            "paymentRef": "pay-z73-ba", "policyVersion": REFUND_POLICY_LIFO_V1, "mode": "reversal"
         }),
     )
     .await?;
@@ -373,7 +371,7 @@ async fn refund_policy_terms_enforce_fail_closed_guard_and_reconcile_z58_z59_z60
         60,
         "z73-ba-refund",
         json!({
-            "paymentRef": "pay-z73-ba", "policyVersion": REFUND_POLICY_LEGACY_V1, "mode": "reversal"
+            "paymentRef": "pay-z73-ba", "policyVersion": REFUND_POLICY_LIFO_V1, "mode": "reversal"
         }),
     )
     .await?;
