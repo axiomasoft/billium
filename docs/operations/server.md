@@ -14,7 +14,8 @@ The default build starts `ledger-only` or `embedded-commerz`. PostgreSQL backs t
 
 The `remote` build also accepts `"profile": "remote-billium"`. It mounts only the selected interfaces and excludes external payment observation intake. Outgoing payments default to disabled and readiness reports `billium.server.outgoing_disabled`. To enable execution, set `outgoing_payments` to `true` and configure `host_spi.payment` with a writer-admission endpoint, namespace, active driver and signed driver registry. The server mounts `/billium/v1/sellers/{sellerRef}/execution-commands` and checks the execution module in readiness. Each reservation still requires a valid writer lease; driver configuration alone does not grant financial authority. A payment SPI with outgoing payments disabled is rejected in the remote profile. Payment routes are advertised only when their own adapters are bound.
 
-- Configure `accounting_subscriber` with `subscriber`, `kid` and `public_key` to publish the four [accounting endpoints](../../contracts/openapi/accounting-export.json) under `/billium/v1/sellers/{sellerRef}/accounting/`. Embedded Rust hosts mount `billium_api::accounting_router`. The server rejects unknown configuration fields. Sign the exact seller path and query for every request.
+- Configure `accounting_subscriber` with `subscriber`, `kid` and `public_key` to publish the [accounting endpoints](../../contracts/openapi/accounting-export.json) under `/billium/v1/sellers/{sellerRef}/accounting/`. Embedded Rust hosts mount `billium_api::accounting_router`. The server rejects unknown configuration fields. Sign the exact seller path and query for every request.
+- To let only one named consumer acknowledge facts, see [ACK owner](#ack-owner).
 - Set `accounting_write_off_reversals` to `true` only after every accounting consumer accepts the `write_off.reversed` fact. Until then, with accounting export on, Billium refuses a payment or credit note above the part of the debt that was not written off with `billium.capability.unsupported`. The money stays unapplied and the same command can be retried after the switch. Without accounting export the written-off debt is always restored.
 - Set `accounting_observed_payments` to `true` to export `payment.captured` and `refund.succeeded` for payments that an external executor reports through `/observations`. Leave it `false` if that executor already reports the same cash to accounting, or the consumer counts it twice. While it is `false`, allocations of such payments are still exported, so `unappliedCashMinor` becomes negative unless the executor's own facts cover them. Each applied revision exports the difference to the previous one. A payment without a settlement intent has no buyer yet; its cash is exported with its first allocation. Payments observed before the switch follow with their next revision or allocation, or through the backfill. `economicDate` is the observation date, or the date Billium received it if the outbox event was pruned.
 - To turn accounting export on for a seller with history, see [Accounting backfill](#accounting-backfill).
@@ -33,6 +34,17 @@ Facts exist only for commands accepted while export is on. A write-off, credit n
 4. Compare the [subledger balance](../../plan/accounting-integration.md) with the consumer, activate the successor session and start the server with its configuration.
 
 Releases before the write-off capacity check could record more write-offs than open debt. Run [the audit query](excess-write-offs.sql) under each seller's scope. Reverse the excess of every listed invoice with `reverseWriteOff`; otherwise its next settlement does so automatically.
+
+## ACK owner
+
+By default any configured subscriber key may acknowledge with `billium.accounting.ack.v1`. During a consumer replacement two processes could then move the same cursor. Give the right to one named owner instead:
+
+1. Bind each signing key to its owner: `accounting_subscriber.owner_keys` maps `kid` to `ownerRef`. Add keys of a second owner under `additional_keys`. Restart the server.
+2. Apply transitions with `billium-server --accounting-ack-owner transition.json` and the same `BILLIUM_HOST_CONFIG`, `DATABASE_URL` and signing seed. The file holds `operationRef`, `action`, `expectedGeneration` and, for `assign`, `ownerRef`. The server may keep running.
+3. Start with `{"operationRef":"open","action":"openClosed","expectedGeneration":"0"}`, then `assign` the first owner at generation `"0"`. The output names the new generation. From the first step on `ack.v1` is refused, and there is no way back to it, so switch the consumer to `billium.accounting.ack.v2` at the same time. Reading facts is not affected.
+4. To replace the owner, `freeze` at the current generation and `assign` the next one. The cursor stays where the previous owner left it.
+
+Repeating a transition with the same `operationRef` returns the recorded result. After a lost ACK response, read `/cursors/ack/outcome?attemptRef=…`.
 
 ## Seller interfaces
 
