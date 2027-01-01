@@ -69,7 +69,7 @@ impl CommandBus<PublishPrice> for PgPricing {
 
             module_barrier(&mut tx, false).await?;
             admit_modules(&mut tx, &["platform", "rating"], OperationClass::NewIntent).await?;
-            StrategyRegistry::validate(&price)?;
+            StrategyRegistry::validate_publication(&price)?;
 
             let body = claimant.input().canonical()?;
             let inserted = sqlx::query(

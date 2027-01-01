@@ -4,7 +4,7 @@ pub use correction::{rerate_usage, rerate_usage_with_tax};
 mod run;
 pub use run::RatingEngine;
 
-use billium_core::ProblemCode;
+use billium_core::{ProblemCode, RoundingMode};
 
 use crate::{Decimal, PriceQuote, PriceVersion, PricingInput, StrategyId};
 
@@ -31,6 +31,18 @@ impl StrategyRegistry {
         price
             .quantity_rules
             .validate(strategy == (StrategyId::PerUnit, 2))
+    }
+
+    /// Check a new edition before it becomes immutable.
+    ///
+    /// Whole-unit rounding is a donor rule for two-decimal currencies. Elsewhere it would
+    /// round JPY to hundreds. Stored editions stay quotable, so replay keeps its amounts.
+    pub fn validate_publication(price: &PriceVersion) -> Result<(), ProblemCode> {
+        Self::validate(price)?;
+        if price.rounding_mode == RoundingMode::WholeUnitHalfUp && price.currency.scale() != 2 {
+            return Err(ProblemCode::ValidationInvalid);
+        }
+        Ok(())
     }
 
     /// Quote the requested edition using its exact registered strategy version.
