@@ -208,6 +208,16 @@ async fn corrections_preserve_the_issued_bundle_and_its_source() -> Result<(), B
         reason: "small_balance_write_off".into(),
     };
     accepted(&ledger.dispatch(12, "cmd-wo-1", &write_off).await?)?;
+    // 1549 less 779 credited and 500 written off leaves 270.
+    let excess = RecordWriteOff {
+        correction_ref: "corr-wo-excess".into(),
+        money: Money::new(271, eur),
+        ..write_off
+    };
+    assert_eq!(
+        accepted(&ledger.dispatch(14, "cmd-wo-excess", &excess).await?),
+        Err(ProblemCode::AllocationExceedsOpen)
+    );
     let current = ledger
         .store
         .execute(&scope, read())
