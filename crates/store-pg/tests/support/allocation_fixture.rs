@@ -30,6 +30,26 @@ pub(super) async fn observe_payment(
     op_ref: &str,
     captured_amount: &str,
 ) -> Result<(), Box<dyn Error>> {
+    observe_totals(
+        ledger,
+        seq,
+        intent_ref,
+        op_ref,
+        1,
+        (captured_amount, "0.00"),
+    )
+    .await
+}
+
+/// Deliver one revision of a charge with its cumulative captured and refunded totals.
+pub(super) async fn observe_totals(
+    ledger: &Ledger,
+    seq: i64,
+    intent_ref: &str,
+    op_ref: &str,
+    revision: i64,
+    (captured_amount, refunded_amount): (&str, &str),
+) -> Result<(), Box<dyn Error>> {
     let tpl = include_str!("../fixtures/apply-gap-parked-then-drained.jsonl")
         .lines()
         .next()
@@ -39,11 +59,11 @@ pub(super) async fn observe_payment(
     obs["sellerRef"] = json!(seller_ref);
     obs["businessIntentRef"] = json!(intent_ref);
     obs["operationRef"] = json!(op_ref);
-    obs["operationRevision"] = json!(1);
+    obs["operationRevision"] = json!(revision);
     obs["sourceSequence"] = json!(seq);
     obs["authorizedTotal"]["amount"] = json!(captured_amount);
     obs["capturedTotal"]["amount"] = json!(captured_amount);
-    obs["refundedTotal"]["amount"] = json!("0.00");
+    obs["refundedTotal"]["amount"] = json!(refunded_amount);
     obs["eventId"] = json!(format!("01JBX5Q0Z8M3N4P7R9S3{seq:06}"));
     obs["contentDigest"] =
         json!(scan_json_strict(obs.to_string().as_bytes())?.envelope_digest("contentDigest")?);

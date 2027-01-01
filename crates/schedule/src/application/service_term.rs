@@ -7,8 +7,8 @@ use billium_usage::digest;
 
 use super::service_term_eval::{
     ProrationContext, check_readiness_prerequisites, finalize_record, hold_record, is_payment_hold,
-    is_readiness_hold, next_revision, resolve_separate_period, same_payment_semantics,
-    same_readiness_semantics, verify_readiness_binding,
+    is_readiness_hold, keep_payment_hold, next_revision, resolve_separate_period,
+    same_payment_semantics, same_readiness_semantics, verify_readiness_binding,
 };
 use crate::{
     OrderLineRef, PaymentBasis, PaymentCheck, ReadinessEvidence, SERVICE_TERM_TRANSITION_SCHEMA_V1,
@@ -261,7 +261,17 @@ impl ServiceTermLedger {
             check_readiness_prerequisites(&evidence, &record.order_line)
         {
             self.record_event(transition_key, event_id);
-            let out = hold_record(&mut record, reason, detail, escalate, evidence.observed_at)?;
+            let retracted = record
+                .obstacle
+                .as_ref()
+                .is_some_and(|o| is_payment_hold(o.reason))
+                && record.payment_basis.is_some();
+            let out = if retracted {
+                // A readiness hold here would let the next valid probe start the service.
+                keep_payment_hold(&mut record)?
+            } else {
+                hold_record(&mut record, reason, detail, escalate, evidence.observed_at)?
+            };
             self.records.insert(transition_key.into(), record.clone());
             return Ok((out, record));
         }
@@ -411,6 +421,8 @@ impl ServiceTermLedger {
             || (record.status == ServiceTermStatus::Waiting
                 && record.service_period.is_none()
                 && record.obstacle.is_some()
+                && record.payment_basis.is_some()
+                && record.readiness_evidence.is_some()
                 && registered);
         if !compatible_state {
             return Err(ServiceTermError::new(

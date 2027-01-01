@@ -4,6 +4,7 @@ mod backfill;
 mod balance;
 mod cursors;
 mod ledger;
+mod observed;
 mod payments;
 
 pub use admission::{
@@ -27,6 +28,24 @@ pub(super) struct AccountingExport {
     tax: JsonObject,
     projector: FactProjector,
 }
+
+/// Events that `publish` maps to facts. Backfill reads the same list.
+const TOPICS: [&str; 14] = [
+    "invoice.issued.v1",
+    "credit_note.issued.v1",
+    "write_off.recorded.v1",
+    "write_off.reversed.v1",
+    "allocation.applied.v1",
+    "payment.outcome.v1",
+    "payment.observation.v1",
+    "discrepancy.recorded.v1",
+    "exposure.over_refund.v1",
+    "exposure.over_capture.v1",
+    "exposure.discrepancy.v1",
+    "payment.effect.outcome.v1",
+    "payment.captured.v1",
+    "refund.succeeded.v1",
+];
 
 // Source coordinates come from the posted journal or authenticated provider effect.
 struct Source {
@@ -54,7 +73,13 @@ impl AccountingExport {
         receipt: &PrefixedUlid,
         event: &OutboxEvent,
     ) -> Result<(), ProblemCode> {
-        let sources = match event.topic.as_str() {
+        if !TOPICS.contains(&event.topic.as_str()) {
+            return Ok(());
+        }
+        let mut sources = match event.topic.as_str() {
+            "payment.outcome.v1" if tx.observed_payment_cash => {
+                observed::sources(tx, &self.scope, receipt).await?
+            }
             // The consumer cannot read this fact yet. Refusing it rolls the settlement back,
             // so its money stays unapplied, and keeps backfill from publishing it early.
             "write_off.reversed.v1" if !tx.write_off_reversals => {
@@ -85,6 +110,10 @@ impl AccountingExport {
             }
             _ => return Ok(()),
         };
+        if tx.observed_payment_cash && event.topic == "allocation.applied.v1" {
+            let cash = observed::sources(tx, &self.scope, receipt).await?;
+            sources.splice(0..0, cash);
+        }
         if sources.is_empty() {
             return Ok(());
         }

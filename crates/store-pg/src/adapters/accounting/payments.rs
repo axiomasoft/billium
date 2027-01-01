@@ -8,11 +8,14 @@ use billium_platform::OutboxEvent;
 use serde_json::{Value, json};
 use sqlx::Row;
 
-async fn buyer(tx: &mut TenantTx, intent: &str) -> Result<String, ProblemCode> {
-    let customers:Vec<String> = sqlx::query_scalar("SELECT DISTINCT o.customer_ref FROM billium_settlement_intent i
+pub(super) async fn buyers(tx: &mut TenantTx, intent: &str) -> Result<Vec<String>, ProblemCode> {
+    sqlx::query_scalar("SELECT DISTINCT o.customer_ref FROM billium_settlement_intent i
         JOIN billium_settlement_target t ON t.intent_id=i.id JOIN billium_obligation o ON o.id=t.obligation_id
-        WHERE i.business_intent_ref=$1 LIMIT 2").bind(intent).fetch_all(tx.conn()).await.map_err(unavailable)?;
-    match customers.as_slice() {
+        WHERE i.business_intent_ref=$1 LIMIT 2").bind(intent).fetch_all(tx.conn()).await.map_err(unavailable)
+}
+
+async fn buyer(tx: &mut TenantTx, intent: &str) -> Result<String, ProblemCode> {
+    match buyers(tx, intent).await?.as_slice() {
         [one] => Ok(one.clone()),
         _ => Err(ProblemCode::RecoveryRequired),
     }
@@ -146,7 +149,7 @@ async fn callback(
     }))
 }
 
-fn digest(identity: &Value) -> Result<String, ProblemCode> {
+pub(super) fn digest(identity: &Value) -> Result<String, ProblemCode> {
     scan_json_strict(identity.to_string().as_bytes())
         .and_then(|v| v.envelope_digest("digest"))
         .map_err(|_| ProblemCode::ValidationInvalid)

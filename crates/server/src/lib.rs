@@ -3,10 +3,13 @@
 //! Optional `accounting_subscriber` provisions a stable `subscriber`, `kid` and hex
 //! `public_key` for pull, ack and file export. Set `wakeup_url` for push hints and
 //! `wakeup_ca_pem` to the trusted CA certificate for an HTTPS consumer.
+//! `--backfill-accounting` publishes the accounting facts of a sealed seller's history.
 #![forbid(unsafe_code)]
 mod accounting;
 mod adapters;
 mod application;
+#[path = "adapters/backfill_cli.rs"]
+mod backfill_cli;
 #[path = "adapters/cutover_cli.rs"]
 mod cutover_cli;
 mod history;
@@ -59,6 +62,8 @@ struct HostConfig {
     accounting_tax_context: Option<billium_platform::JsonObject>,
     #[serde(default)]
     accounting_write_off_reversals: bool,
+    #[serde(default)]
+    accounting_observed_payments: bool,
     #[serde(default)]
     outgoing_payments: bool,
     otlp_metrics: Option<OtlpConfig>,
@@ -139,7 +144,11 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
     }
     let raw = fs::read(env::var_os("BILLIUM_HOST_CONFIG").ok_or("missing BILLIUM_HOST_CONFIG")?)?;
     let fields: serde_json::Value = serde_json::from_slice(&raw)?;
+    let backfill = argument.as_deref() == Some(std::ffi::OsStr::new("--backfill-accounting"));
     if fields.get("seller_routing").is_some() {
+        if backfill {
+            return Err("accounting backfill needs a single-seller configuration".into());
+        }
         return run_dynamic(
             serde_json::from_value(fields)?,
             argument.as_deref() == Some(std::ffi::OsStr::new("--check-config")),
@@ -194,13 +203,18 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
         .connect_lazy(&credential("DATABASE_URL", "BILLIUM_DATABASE_URL_FILE")?)
         .map_err(|_| "invalid PostgreSQL runtime connection settings")?;
     let mut store = PgStore::new(pool.clone(), schema);
-    #[cfg(feature = "remote")]
     let accounting_projection = config.accounting_tax_context.is_some();
     if let Some(tax) = config.accounting_tax_context {
         store = store.with_accounting_export(scope.clone(), tax)?;
         if config.accounting_write_off_reversals {
             store = store.with_write_off_reversals();
         }
+        if config.accounting_observed_payments {
+            store = store.with_observed_payment_cash();
+        }
+    }
+    if backfill {
+        return backfill_cli::run(&store, &scope, accounting_projection).await;
     }
     let mut export = axum::Router::new();
     #[cfg(feature = "remote")]

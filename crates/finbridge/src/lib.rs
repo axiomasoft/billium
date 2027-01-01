@@ -11,7 +11,8 @@ pub use application::ProjectedFact;
 pub use domain::balance::{BalanceAmounts, BalanceSnapshot, ReadBalance};
 pub use domain::export::{
     AckFacts, BackfillAccountingEvent, FactPage, FactWatermark, MAX_PAGE_LIMIT, MIN_PAGE_LIMIT,
-    READ_BOUNDS_SCHEMA_V1, ReadFacts, parse_archive_ndjson, validate_ack_prefix,
+    READ_BOUNDS_SCHEMA_V1, ReadExportableEvents, ReadFacts, parse_archive_ndjson,
+    validate_ack_prefix,
 };
 pub use domain::subscription::{
     RecipientTarget, SUBSCRIPTION_SCHEMA_V1, SubscriptionCoordinates, SubscriptionCoverage,
