@@ -58,6 +58,7 @@
     {"version": 48, "file": "0048_accounting_ack_admission.sql", "sha256": "949deb626d0b328c3daa70cc7d4ed398285ca5928a1be007e6afa4fef7290a81"},
     {"version": 49, "file": "0049_invoice_payment_attempt.sql", "sha256": "797fc2cefbc08269c3b15fdef894aa98fc72ef3e19ce8adf13fb405b6f6959ac"},
     {"version": 50, "file": "0050_callback_quarantine.sql", "sha256": "715f8228dd1ff25692be1d5bad73d3da60ad8bc085739d0501f9452c09744413"},
-    {"version": 51, "file": "0051_refund_holds.sql", "sha256": "c8f8dfe5a31acd23470c0239744cdedca0a67d706c23a38afb733d2d71ef6731"}
+    {"version": 51, "file": "0051_refund_holds.sql", "sha256": "c8f8dfe5a31acd23470c0239744cdedca0a67d706c23a38afb733d2d71ef6731"},
+    {"version": 52, "file": "0052_write_off_reversals.sql", "sha256": "f71f52d1a68198cbacd6cedff2ae62b385369cf1325cab944a34ba6282d34de0"}
   ]
 }

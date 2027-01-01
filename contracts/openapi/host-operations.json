@@ -484,6 +484,12 @@
                         "additionalProperties": false,
                         "required": ["operation", "input"],
                         "properties": {"operation": {"const": "recordWriteOff"}, "input": {"type": "object"}}
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["operation", "input"],
+                        "properties": {"operation": {"const": "reverseWriteOff"}, "input": {"type": "object"}}
                       }
                     ]
                   },

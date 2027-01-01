@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-//! H12 J17 boundary diagnostics: sign flips across all 10 `FactType` variants,
+//! H12 J17 boundary diagnostics: sign flips across all 11 `FactType` variants,
 //! `i64` negation/addition overflow, invalid wire money/cursors, and currency isolation.
 use billium_core::{CurrencyCode, Money, MoneyError, MoneyWire, ProblemCode};
 use billium_finbridge::{BalanceAmounts, FactProjector, FactType, ReadBalance};
@@ -18,6 +18,7 @@ fn j17_sign_flip_and_i64_overflow_guards() {
         (FactType::InvoiceIssued, (100, 0, 0)),
         (FactType::CreditNoteIssued, (-100, 0, 0)),
         (FactType::WriteOffRecorded, (-100, 0, 0)),
+        (FactType::WriteOffReversed, (100, 0, 0)),
         (FactType::AllocationApplied, (-100, -100, 0)),
         (FactType::AllocationReversed, (100, 100, 0)),
         (FactType::ExposureOverRefund, (0, 0, 100)),

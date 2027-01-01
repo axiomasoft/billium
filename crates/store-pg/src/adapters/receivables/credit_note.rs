@@ -11,6 +11,7 @@ use super::{
     event, part_id,
     reallocations::{Release, ReleaseScope},
     write_error,
+    write_off::{Cause, reinstate},
 };
 use crate::TenantTx;
 
@@ -37,6 +38,7 @@ impl Mutation for IssueCreditNote {
 pub(super) struct CreditParts {
     pub(super) notes: i32,
     releases: i32,
+    journal: i32,
 }
 
 pub(super) async fn write_part(
@@ -125,9 +127,9 @@ pub(super) async fn write_part(
     .execute(tx.conn())
     .await
     .map_err(write_error)?;
-    let (revision,status): (i32,String) = sqlx::query_as(
+    let (revision,status,open): (i32,String,i64) = sqlx::query_as(
             "UPDATE billium_invoice SET credited_minor=$2,status=billium_collection_status(total_minor,allocated_minor+$2),revision=revision+$3
-            WHERE id=$1 RETURNING revision,status",
+            WHERE id=$1 RETURNING revision,status,total_minor-credited_minor-allocated_minor",
         )
         .bind(&invoice.id)
         .bind(credited)
@@ -135,6 +137,20 @@ pub(super) async fn write_part(
         .fetch_one(tx.conn())
         .await
         .map_err(write_error)?;
+    let mut events = reinstate(
+        tx,
+        cmd,
+        (&note.billing_account_ref, &note.invoice_ref, &invoice),
+        open,
+        Cause {
+            kind: "credit_note",
+            reference,
+            reason: None,
+        },
+        at,
+        &mut parts.journal,
+    )
+    .await?;
     let body = json!({"receipt_ref":reference,"credit_note_ref":note.credit_note_ref,"invoice_ref":note.invoice_ref,
             "mode":note.mode,"reason":note.reason,"legal_document_ref":note.legal_document_ref,"currency":currency,"lines":lines});
     let mut payload = body.clone();
@@ -144,8 +160,13 @@ pub(super) async fn write_part(
     let mut publication = event(cmd, "credit_note.issued.v1", at, payload)?;
     publication.id = part_id(cmd, "evt", parts.notes, at)?;
     source
-        .record_part(tx, cmd, &publication, parts.notes)
+        .record_part(tx, cmd, &publication, parts.journal)
         .await?;
+    parts.journal = parts
+        .journal
+        .checked_add(1)
+        .ok_or(ProblemCode::ValidationInvalid)?;
+    events.push(publication);
     parts.notes = parts
         .notes
         .checked_add(1)
@@ -154,6 +175,6 @@ pub(super) async fn write_part(
     Ok(AppliedCommand {
         class: IssueCreditNote::KIND.into(),
         body: JsonObject::encode(&body)?,
-        events: vec![publication],
+        events,
     })
 }

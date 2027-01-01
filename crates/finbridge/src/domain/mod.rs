@@ -23,6 +23,9 @@ pub enum FactType {
     /// Documented receivable write-off.
     #[serde(rename = "write_off.recorded")]
     WriteOffRecorded,
+    /// Written-off debt restored because it was settled after all.
+    #[serde(rename = "write_off.reversed")]
+    WriteOffReversed,
     /// Noncash allocation of a payment.
     #[serde(rename = "allocation.applied")]
     AllocationApplied,
@@ -118,7 +121,7 @@ impl Draft {
         let invalid = |msg: &str| FactError::Contract(msg.to_owned());
         if matches!(
             self.fact_type,
-            RefundSucceeded | CreditNoteIssued | AllocationReversed
+            RefundSucceeded | CreditNoteIssued | WriteOffReversed | AllocationReversed
         ) && self.original_fact_ref.is_none()
         {
             return Err(invalid("originalFactRef required for a linked fact"));
@@ -137,6 +140,7 @@ impl Draft {
                 InvoiceIssued
                     | CreditNoteIssued
                     | WriteOffRecorded
+                    | WriteOffReversed
                     | AllocationApplied
                     | AllocationReversed
             ))

@@ -55,9 +55,15 @@ impl AccountingExport {
         event: &OutboxEvent,
     ) -> Result<(), ProblemCode> {
         let sources = match event.topic.as_str() {
+            // The consumer cannot read this fact yet. Refusing it rolls the settlement back,
+            // so its money stays unapplied, and keeps backfill from publishing it early.
+            "write_off.reversed.v1" if !tx.write_off_reversals => {
+                return Err(ProblemCode::CapabilityUnsupported);
+            }
             "invoice.issued.v1"
             | "credit_note.issued.v1"
             | "write_off.recorded.v1"
+            | "write_off.reversed.v1"
             | "allocation.applied.v1" => ledger::sources(tx, receipt, event).await?,
             "payment.observation.v1" | "discrepancy.recorded.v1" => {
                 payments::posted(tx, receipt, event)

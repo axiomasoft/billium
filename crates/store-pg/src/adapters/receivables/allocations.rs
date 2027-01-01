@@ -1,4 +1,9 @@
-use super::{Mutation, corrections::identity, event, part_id, unavailable, write_error};
+use super::{
+    Mutation,
+    corrections::identity,
+    event, part_id, unavailable, write_error,
+    write_off::{Cause, lock_written_off, reinstate},
+};
 use crate::TenantTx;
 use billium_core::{ProblemCode, UtcTimestamp};
 use billium_ledger::{Allocate, AllocationSource, ReverseAllocation};
@@ -160,7 +165,8 @@ impl Mutation for Allocate {
         reference: &str,
         at: UtcTimestamp,
     ) -> Result<AppliedCommand, ProblemCode> {
-        let (debt,currency):(String,String)=sqlx::query_as("SELECT id,currency FROM billium_obligation WHERE billing_account_ref=$1 AND obligation_ref=$2")
+        // The posting trigger locks in this order too: obligation, invoice, then payment.
+        let (debt,currency):(String,String)=sqlx::query_as("SELECT id,currency FROM billium_obligation WHERE billing_account_ref=$1 AND obligation_ref=$2 FOR UPDATE")
             .bind(&self.billing_account_ref).bind(&self.obligation_ref).fetch_optional(tx.conn()).await.map_err(|e| tx.unavailable(e))?.ok_or(ProblemCode::ReferenceUnknown)?;
         if self.money.currency.as_str() != currency {
             return Err(ProblemCode::MoneyCurrencyMismatch);
@@ -192,14 +198,35 @@ impl Mutation for Allocate {
             original_ref: None,
             original_id: None,
         };
+        let written_off =
+            lock_written_off(tx, &self.billing_account_ref, &posting.obligation).await?;
         let mut body = posting
             .record(tx, cmd, reference, 0, &self.cause, at)
             .await?;
         body["source_ref"] = json!(source_ref);
+        let mut events = Vec::new();
+        if let Some((invoice_ref, invoice)) = &written_off {
+            let cause = Cause {
+                kind: "allocation",
+                reference,
+                reason: None,
+            };
+            events = reinstate(
+                tx,
+                cmd,
+                (&self.billing_account_ref, invoice_ref, invoice),
+                invoice.open - self.money.minor,
+                cause,
+                at,
+                &mut 0,
+            )
+            .await?;
+        }
+        events.push(event(cmd, "allocation.applied.v1", at, body.clone())?);
         Ok(AppliedCommand {
             class: Self::KIND.into(),
             body: JsonObject::encode(&body)?,
-            events: vec![event(cmd, "allocation.applied.v1", at, body)?],
+            events,
         })
     }
 }

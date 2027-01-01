@@ -58,6 +58,8 @@ struct HostConfig {
     accounting_subscriber: Option<accounting::ExportConfig>,
     accounting_tax_context: Option<billium_platform::JsonObject>,
     #[serde(default)]
+    accounting_write_off_reversals: bool,
+    #[serde(default)]
     outgoing_payments: bool,
     otlp_metrics: Option<OtlpConfig>,
     schema: String,
@@ -196,6 +198,9 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
     let accounting_projection = config.accounting_tax_context.is_some();
     if let Some(tax) = config.accounting_tax_context {
         store = store.with_accounting_export(scope.clone(), tax)?;
+        if config.accounting_write_off_reversals {
+            store = store.with_write_off_reversals();
+        }
     }
     let mut export = axum::Router::new();
     #[cfg(feature = "remote")]
