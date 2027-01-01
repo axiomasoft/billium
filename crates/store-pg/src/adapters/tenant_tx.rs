@@ -53,6 +53,7 @@ impl GucBinder for BilliumGucBinder<'_> {
 pub struct PgStore {
     pool: PgPool,
     accounting: Option<Arc<AccountingExport>>,
+    write_off_reversals: bool,
     metrics: Arc<StoreMetrics>,
     pub(super) schema: BillingSchema,
 }
@@ -64,6 +65,7 @@ impl PgStore {
             pool,
             schema,
             accounting: None,
+            write_off_reversals: false,
             metrics: Arc::new(StoreMetrics::default()),
         }
     }
@@ -81,6 +83,14 @@ impl PgStore {
     ) -> Result<Self, billium_core::ProblemCode> {
         self.accounting = Some(Arc::new(AccountingExport::new(scope, tax_context)?));
         Ok(self)
+    }
+
+    /// Publish `write_off.reversed` facts. Enable only after every accounting consumer
+    /// accepts them. Until then, settling a written-off debt is refused.
+    #[must_use]
+    pub fn with_write_off_reversals(mut self) -> Self {
+        self.write_off_reversals = true;
+        self
     }
 
     /// Starts a read-only repeatable snapshot under the caller's RLS scope.
@@ -221,6 +231,7 @@ impl PgStore {
         }
         Ok(TenantTx {
             tx,
+            write_off_reversals: self.write_off_reversals,
             accounting: if attach_accounting {
                 self.accounting
                     .as_ref()
@@ -313,6 +324,8 @@ fn is_valid_scope_parameter(value: &str) -> bool {
 /// Active, scoped transaction. Dropping it without committing rolls it back.
 pub struct TenantTx {
     pub(super) accounting: Option<Arc<AccountingExport>>,
+    /// Accounting consumers can read `write_off.reversed`.
+    pub(super) write_off_reversals: bool,
     metrics: Arc<StoreMetrics>,
     tx: Transaction<'static, Postgres>,
     pub(super) event_destinations: Vec<String>,

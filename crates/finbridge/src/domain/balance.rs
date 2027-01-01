@@ -37,7 +37,7 @@ impl BalanceAmounts {
         let (ar, cash, exposure) = match kind {
             PaymentCaptured => (0, minor, 0),
             RefundSucceeded => (0, subtract()?, 0),
-            InvoiceIssued => (minor, 0, 0),
+            InvoiceIssued | WriteOffReversed => (minor, 0, 0),
             CreditNoteIssued | WriteOffRecorded => (subtract()?, 0, 0),
             AllocationApplied => (subtract()?, subtract()?, 0),
             AllocationReversed => (minor, minor, 0),

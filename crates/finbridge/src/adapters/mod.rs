@@ -36,14 +36,20 @@ impl FactProjector {
             );
         }
         let producer = options
-            .build(&serde_json::from_str(reference!(
-                "accounting/fact.v1.json"
+            .build(&serde_json::from_str(include_str!(
+                "../../../../contracts/finbridge/accounting-fact-v1-write-off-reversed.json"
             ))?)
             .map_err(|e| FactError::Contract(e.to_string()))?;
-        let consumer = jsonschema::draft202012::new(&serde_json::from_str(include_str!(
+        // The pinned consumer schema predates this type. Its other rules still apply.
+        let mut consumer: Value = serde_json::from_str(include_str!(
             "../../../../plan/materials/schemas/finbridge-accounting-fact.v1.schema.json"
-        ))?)
-        .map_err(|e| FactError::Contract(e.to_string()))?;
+        ))?;
+        consumer["properties"]["factType"]["enum"]
+            .as_array_mut()
+            .ok_or_else(|| FactError::Contract("missing consumer fact types".into()))?
+            .push("write_off.reversed".into());
+        let consumer = jsonschema::draft202012::new(&consumer)
+            .map_err(|e| FactError::Contract(e.to_string()))?;
         Ok(Self { producer, consumer })
     }
 

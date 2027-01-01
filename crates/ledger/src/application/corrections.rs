@@ -123,6 +123,24 @@ pub struct RecordWriteOff {
     pub reason: String,
 }
 
+/// Restore written-off debt by hand, for example before settling an uncollectible invoice.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReverseWriteOff {
+    /// Account owning the invoice.
+    pub billing_account_ref: String,
+    /// Unique reversal identity.
+    pub reversal_ref: String,
+    /// Write-off being reversed.
+    pub correction_ref: String,
+    /// Original issued invoice.
+    pub invoice_ref: String,
+    /// Positive amount restored, at most what the write-off still holds.
+    pub money: Money,
+    /// Source reason.
+    pub reason: String,
+}
+
 /// Flag an issued or partially paid invoice as uncollectible.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

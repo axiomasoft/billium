@@ -412,7 +412,7 @@
             "type": "array",
             "maxItems": 100,
             "items": {
-              "$ref": "../reference/billium/specs/versions/0.3.0/schema/accounting/fact.v1.json"
+              "$ref": "../finbridge/accounting-fact-v1-write-off-reversed.json"
             }
           }
         }

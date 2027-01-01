@@ -149,3 +149,42 @@ fn vector_009_reexport_preserves_the_original_and_parks_changed_economics()
     );
     Ok(())
 }
+
+#[test]
+fn reversed_write_off_extends_the_donor_contract_by_one_linked_type() {
+    let donor: Value = serde_json::from_slice(include_bytes!(
+        "../../../contracts/reference/billium/specs/versions/0.3.0/schema/accounting/fact.v1.json"
+    ))
+    .unwrap();
+    let mut extended: Value = serde_json::from_slice(include_bytes!(
+        "../../../contracts/finbridge/accounting-fact-v1-write-off-reversed.json"
+    ))
+    .unwrap();
+    extended["$id"] = donor["$id"].clone();
+    for list in ["/properties/factType/enum", "/if/properties/factType/enum"] {
+        let kinds = extended.pointer_mut(list).unwrap().as_array_mut().unwrap();
+        let before = kinds.len();
+        kinds.retain(|kind| kind != "write_off.reversed");
+        assert_eq!(kinds.len() + 1, before, "{list}");
+    }
+    assert_eq!(extended, donor);
+
+    let projector = FactProjector::new().unwrap();
+    let examples: Vec<Value> = serde_json::from_slice(EXAMPLES).unwrap();
+    let recorded = examples
+        .iter()
+        .find(|fact| fact["factType"] == "write_off.recorded")
+        .unwrap();
+    let mut reversal = draft(recorded);
+    reversal["factType"] = json!("write_off.reversed");
+    let project = |fact: &Value| projector.project(&serde_json::to_vec(fact).unwrap());
+    assert!(
+        project(&reversal).is_err(),
+        "a reversal names its write-off"
+    );
+    reversal["originalFactRef"] = recorded["sourceFactRef"].clone();
+    assert_eq!(
+        project(&reversal).unwrap().fact_type(),
+        FactType::WriteOffReversed
+    );
+}

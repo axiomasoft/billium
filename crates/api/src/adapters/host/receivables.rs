@@ -2,7 +2,7 @@ use billium_ledger::{
     ALLOCATION_DISTRIBUTION_SCHEMA_V1, AdjustObligation, Allocate, CreateInvoice,
     DeclareSettlementIntent, IssueCreditNote, IssueInvoice, MarkUncollectible,
     ReadAllocationDistribution, RecordCustomerCredit, RecordObligation, RecordWriteOff,
-    ReverseAllocation, prepare_command, validate_distribution_version,
+    ReverseAllocation, ReverseWriteOff, prepare_command, validate_distribution_version,
 };
 use billium_ports::{CommandBus, SemanticQuery};
 use billium_store_pg::{PgFinancialRunner, ReceivableHandler};
@@ -29,6 +29,7 @@ enum Command {
     MarkUncollectible(MarkUncollectible),
     RecordCustomerCredit(RecordCustomerCredit),
     RecordWriteOff(RecordWriteOff),
+    ReverseWriteOff(ReverseWriteOff),
 }
 
 pub(super) async fn command(host: &LedgerHost, body: serde_json::Value) -> Outcome {
@@ -60,6 +61,7 @@ pub(super) async fn command(host: &LedgerHost, body: serde_json::Value) -> Outco
         Command::MarkUncollectible(input) => dispatch!(input, MarkUncollectible),
         Command::RecordCustomerCredit(input) => dispatch!(input, RecordCustomerCredit),
         Command::RecordWriteOff(input) => dispatch!(input, RecordWriteOff),
+        Command::ReverseWriteOff(input) => dispatch!(input, ReverseWriteOff),
     };
     receipt(host, outcome)
 }

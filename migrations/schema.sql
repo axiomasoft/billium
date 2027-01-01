@@ -1,6 +1,6 @@
 -- Canonical declarative PostgreSQL 19 schema for axiomasoft/billium-rust
--- Synchronized with migrations/manifest.json (51 steps, owned_prefixes: ["billium_"]).
--- Do not edit by hand; regenerate from migrations/pg19/0001..0051.
+-- Synchronized with migrations/manifest.json (52 steps, owned_prefixes: ["billium_"]).
+-- Do not edit by hand; regenerate from migrations/pg19/0001..0052.
 
 --
 -- PostgreSQL database dump
@@ -2684,7 +2684,7 @@ CREATE TABLE billing_public.billium_receivable_correction (
     CONSTRAINT billium_receivable_correction_check CHECK (
 CASE
     WHEN (kind = 'obligation.adjusted.v1'::text) THEN ((obligation_id IS NOT NULL) AND (issue_receipt_id IS NULL))
-    ELSE ((kind = ANY (ARRAY['credit_note.issued.v1'::text, 'write_off.recorded.v1'::text])) AND (invoice_id IS NOT NULL) AND (issue_receipt_id IS NOT NULL))
+    ELSE ((kind = ANY (ARRAY['credit_note.issued.v1'::text, 'write_off.recorded.v1'::text, 'write_off.reversed.v1'::text])) AND (invoice_id IS NOT NULL) AND (issue_receipt_id IS NOT NULL))
 END),
     CONSTRAINT billium_receivable_correction_evidence_check CHECK ((jsonb_typeof((evidence)::jsonb) = 'object'::text)),
     CONSTRAINT billium_receivable_correction_part_check CHECK ((part >= 0))

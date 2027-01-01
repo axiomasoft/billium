@@ -103,6 +103,11 @@ pub(super) async fn sources(
                 amount,
             )
         }
+        "write_off.reversed.v1" => (
+            "write_off.reversed",
+            field(&body, "reversal_ref")?,
+            minor(&body, "amount_minor")?,
+        ),
         _ => (
             "write_off.recorded",
             field(&body, "correction_ref")?,
@@ -196,11 +201,12 @@ async fn receivable(
             None,
         )
     } else {
-        (
-            reference.to_owned(),
-            1,
-            Some(original(tx, &id, &["invoice.issued"]).await?),
-        )
+        let link = if kind == "write_off.reversed" {
+            original(tx, field(body, "correction_ref")?, &["write_off.recorded"]).await?
+        } else {
+            original(tx, &id, &["invoice.issued"]).await?
+        };
+        (reference.to_owned(), 1, Some(link))
     };
     let metadata = invoice_metadata(&snapshot, kind)?;
     Ok(Source {
