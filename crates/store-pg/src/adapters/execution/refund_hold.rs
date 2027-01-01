@@ -22,7 +22,7 @@ use super::{
         canonicalize_target, find_hold, fold_current_basis, load_holds, load_original_lines,
         lock_payment_graph, parse_currency, summarize_holds,
     },
-    with_prefix,
+    unavailable, with_prefix,
 };
 use crate::{FinancialContext, PgFinancialRunner, PgStore, TenantTx};
 
@@ -271,6 +271,38 @@ impl FinancialOperation<TenantTx> for Reserve<'_> {
     }
 }
 
+/// Refuses a settlement that gets ahead of, or contradicts, the dispatched refund.
+///
+/// Once dispatch has created a provider attempt, that attempt owns the outcome. Releasing
+/// the hold first would free capacity the provider can still spend and leave its later
+/// answer unrecordable. Dispatch takes the payment and hold locks that the caller holds.
+async fn admit_settlement(
+    tx: &mut TenantTx,
+    hold: &RefundHoldRecord,
+    outcome: &str,
+) -> Result<(), ProblemCode> {
+    let blocked: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM billium_execution_attempt a
+         JOIN billium_execution_reservation r
+           ON r.id = a.reservation_ref AND r.namespace = a.namespace
+         WHERE a.operation_ref = $1 AND a.action = 'refund'
+           AND a.outcome IS DISTINCT FROM $2
+           AND r.operation_ref = $3
+           AND r.body::jsonb #>> '{admission,merchant,route,executorRef}' = $4)",
+    )
+    .bind(&hold.operation_ref)
+    .bind(outcome)
+    .bind(&hold.payment_ref)
+    .bind(&hold.source_authority)
+    .fetch_one(tx.conn())
+    .await
+    .map_err(unavailable)?;
+    if blocked {
+        return Err(ProblemCode::RecoveryRequired);
+    }
+    Ok(())
+}
+
 struct Settle {
     at: UtcTimestamp,
 }
@@ -303,6 +335,7 @@ impl FinancialOperation<TenantTx> for Settle {
             )?),
             RefundHoldOutcome::Confirmed { evidence_ref } => match hold.state {
                 AttemptState::Pending => {
+                    admit_settlement(tx, &hold, "confirmed").await?;
                     sqlx::query(
                         "UPDATE billium_refund_hold
                          SET state = 'confirmed', evidence_ref = $1, settled_at = $2::text::timestamptz
@@ -336,6 +369,7 @@ impl FinancialOperation<TenantTx> for Settle {
             },
             RefundHoldOutcome::Declined { evidence_ref } => match hold.state {
                 AttemptState::Pending => {
+                    admit_settlement(tx, &hold, "declined").await?;
                     sqlx::query(
                         "UPDATE billium_refund_hold
                          SET state = 'declined', evidence_ref = $1, settled_at = $2::text::timestamptz

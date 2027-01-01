@@ -7,7 +7,7 @@ mod publication;
 mod rating;
 mod support;
 
-use billium_core::{DecimalId, Money, PrefixedUlid, ProblemCode};
+use billium_core::{DecimalId, Money, PrefixedUlid, ProblemCode, RoundingMode};
 use billium_ports::{CommandBus, SemanticQuery};
 use billium_rating::{
     Commitment, CommitmentBasis, CommitmentScope, PriceTerms, PriceVersion, PricingInput,
@@ -206,6 +206,7 @@ async fn published_tiers_match_php_at_the_boundary() -> Result<(), Box<dyn Error
             .ok_or("missing price")?;
         assert_eq!(quoted.subtotal.minor, minor);
     }
+    check_whole_unit_publication(&pricing, &scope, &unit).await?;
     unit.quantity_rules.scale = 12;
     unit.quantity_rules.conversion_denominator = DecimalId::new(1_000_000_000_000)?;
     let single = PricingInput {
@@ -247,6 +248,32 @@ async fn published_tiers_match_php_at_the_boundary() -> Result<(), Box<dyn Error
                 Money::new(minor, unit.currency)
             );
         }
+    }
+    Ok(())
+}
+
+/// Whole-unit rounding means "to 100 minor units". It must not reach other currencies.
+async fn check_whole_unit_publication(
+    pricing: &PgPricing,
+    scope: &TenantScope,
+    template: &PriceVersion,
+) -> Result<(), Box<dyn Error>> {
+    let mut price = template.clone();
+    price.rounding_mode = RoundingMode::WholeUnitHalfUp;
+    for (n, currency, exponent, expected) in [
+        (40, "JPY", 0, Some(ProblemCode::ValidationInvalid)),
+        (41, "KWD", 3, Some(ProblemCode::ValidationInvalid)),
+        (42, "RUB", 2, None),
+    ] {
+        price.key.price_ref = format!("whole-unit-{currency}");
+        price.currency = currency.parse()?;
+        price.currency_exponent = exponent;
+        let result = pricing
+            .dispatch(scope, &price.key.price_ref, publish(n, &price)?)
+            .await;
+        assert_eq!(result.err().map(|p| p.code()), expected, "{currency}");
+        // Editions stored before this check must stay replayable.
+        assert_eq!(StrategyRegistry::validate(&price), Ok(()));
     }
     Ok(())
 }

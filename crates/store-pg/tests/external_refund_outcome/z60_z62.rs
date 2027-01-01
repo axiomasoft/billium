@@ -3,8 +3,8 @@ use std::sync::Arc;
 use billium_core::{ProblemCode, UtcTimestamp};
 use billium_execution::{
     AttemptState, DispatchPayment, ExecutionCommand, ExternalRefundRequest, PaymentAction,
-    ProviderOperation, ProviderOutcome, ReadExternalRefund, ReadRefundCapacity, RefundTarget,
-    ReserveRefundHold,
+    ProviderOperation, ProviderOutcome, ReadExternalRefund, ReadRefundCapacity, RefundHoldOutcome,
+    RefundTarget, ReserveRefundHold, SettleRefundHold,
 };
 use billium_ledger::REFUND_POLICY_L09_PROPORTIONAL_V1;
 use billium_platform::ReceiptResult;
@@ -114,6 +114,44 @@ pub(super) async fn check_z60_lost_reply_race_callbacks_and_rollback(
         .map_err(|p| p.title)?;
     assert!(!cap.can_issue_line(&obl_b)? && cap.can_issue_line(&obl_a)?);
     assert_eq!(cap.total_refundable, rub(12_000));
+
+    // The provider already refunded B and only its reply was lost. Settling the hold now would
+    // release capacity that is spent and leave the provider's answer unrecordable.
+    for (n, outcome) in [
+        (
+            480,
+            RefundHoldOutcome::Declined {
+                evidence_ref: "evd-early".into(),
+            },
+        ),
+        (
+            481,
+            RefundHoldOutcome::Confirmed {
+                evidence_ref: "evd-early".into(),
+            },
+        ),
+    ] {
+        let early = holds_l09
+            .dispatch(
+                &ledger.ctx,
+                &format!("z60-early-{n}"),
+                ExecutionCommand {
+                    id: cmd_id(n)?,
+                    at,
+                    input: SettleRefundHold {
+                        source_authority: AUTH.into(),
+                        payment_ref: "op-z60".into(),
+                        operation_ref: "ref-z60-b".into(),
+                        outcome,
+                    },
+                },
+            )
+            .await;
+        assert_eq!(
+            early.err().map(|p| p.code()),
+            Some(ProblemCode::RecoveryRequired)
+        );
+    }
 
     // Second refund attempt on B while ref-z60-b is pending -> RefundCapacityExceeded, no perform.
     let dup_hold = holds_l09

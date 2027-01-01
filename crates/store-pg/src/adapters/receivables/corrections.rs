@@ -27,6 +27,7 @@ pub(super) struct LockedInvoice {
     status: String,
     pub(super) total: Money,
     pub(super) credited: i64,
+    allocated: i64,
     issue_receipt: Option<String>,
 }
 
@@ -37,7 +38,7 @@ impl LockedInvoice {
         reference: &str,
     ) -> Result<Self, ProblemCode> {
         let row = sqlx::query(
-            "SELECT id,status,total_minor,credited_minor,currency FROM billium_invoice
+            "SELECT id,status,total_minor,credited_minor,allocated_minor,currency FROM billium_invoice
             WHERE billing_account_ref=$1 AND invoice_ref=$2 FOR UPDATE",
         )
         .bind(account)
@@ -58,6 +59,7 @@ impl LockedInvoice {
                 row.try_get("currency").map_err(unavailable)?,
             )?,
             credited: row.try_get("credited_minor").map_err(unavailable)?,
+            allocated: row.try_get("allocated_minor").map_err(unavailable)?,
             issue_receipt,
         })
     }
@@ -69,6 +71,31 @@ impl LockedInvoice {
         self.issue_receipt
             .as_deref()
             .ok_or(ProblemCode::LookupUnavailable)
+    }
+
+    /// Refuses a write-off above the receivable that is still open.
+    ///
+    /// The invoice keeps its open amount and status after a write-off, so the
+    /// journal is the only record of what was already written off. The caller
+    /// holds the invoice lock, and this separate statement sees every prior commit.
+    async fn admit_write_off(&self, tx: &mut TenantTx, amount: i64) -> Result<(), ProblemCode> {
+        let open = self
+            .total
+            .minor
+            .checked_sub(self.credited)
+            .and_then(|open| open.checked_sub(self.allocated))
+            .ok_or(ProblemCode::LookupUnavailable)?;
+        let fits: bool = sqlx::query_scalar(
+            "SELECT coalesce(sum((evidence::jsonb->>'amount_minor')::numeric),0) + $2::bigint <= $3::bigint
+             FROM billium_receivable_correction WHERE invoice_id=$1 AND kind='write_off.recorded.v1'",
+        )
+        .bind(&self.id)
+        .bind(amount)
+        .bind(open)
+        .fetch_one(tx.conn())
+        .await
+        .map_err(unavailable)?;
+        fits.then_some(()).ok_or(ProblemCode::AllocationExceedsOpen)
     }
 }
 
@@ -288,6 +315,7 @@ impl Mutation for RecordWriteOff {
         if self.money.minor > invoice.total.minor {
             return Err(ProblemCode::ValidationInvalid);
         }
+        invoice.admit_write_off(tx, self.money.minor).await?;
         let publication = event(
             cmd,
             "write_off.recorded.v1",
