@@ -42,7 +42,7 @@ pub struct DuePolicy {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InvoiceLineInput {
-    /// Legacy business identity of the obligation.
+    /// Business identity of the obligation.
     pub obligation_ref: String,
     /// Tax already included in the obligation, in its currency's minor units.
     #[serde(default, with = "decimal_i64")]

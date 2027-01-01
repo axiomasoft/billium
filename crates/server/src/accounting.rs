@@ -7,10 +7,6 @@ use std::{
     path::PathBuf,
 };
 
-fn default_seller_routes_only() -> bool {
-    true
-}
-
 fn valid_kid(kid: &str) -> bool {
     !kid.is_empty() && kid.bytes().all(|b| b.is_ascii_graphic() && b != b';')
 }
@@ -23,8 +19,6 @@ pub(super) struct ExportConfig {
     pub public_key: String,
     #[serde(default)]
     pub additional_keys: BTreeMap<String, String>,
-    #[serde(default = "default_seller_routes_only")]
-    pub seller_routes_only: bool,
     #[serde(default)]
     pub owner_keys: BTreeMap<String, String>,
     pub wakeup_url: Option<String>,
@@ -59,8 +53,10 @@ impl ExportConfig {
             }
             keys.insert(kid.clone(), vk);
         }
-        super::adapters::accounting_compat::validate_owner_keys(&self.owner_keys)?;
-        for kid in self.owner_keys.keys() {
+        for (kid, owner) in &self.owner_keys {
+            if !valid_reference(owner) {
+                return Err("invalid accounting ACK owner reference".into());
+            }
             if !keys.contains_key(kid) {
                 return Err("owner_keys references an unconfigured verifying kid".into());
             }

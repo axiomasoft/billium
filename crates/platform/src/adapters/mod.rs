@@ -45,7 +45,7 @@ pub(crate) fn canonical(value: &impl Serialize) -> Result<String, ProblemCode> {
 }
 
 impl crate::ReceiptResult {
-    /// Encodes the immutable result (including its legacy class/body or problem/detail).
+    /// Encodes the immutable result (including its class/body or problem/detail).
     pub fn canonical(&self) -> Result<String, ProblemCode> {
         canonical(self)
     }

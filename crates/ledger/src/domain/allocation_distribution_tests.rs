@@ -159,7 +159,7 @@ fn z54_unassigned_partial_payment_has_no_recipient_and_policy_controls_split() {
 }
 
 #[test]
-fn z55_z56_full_payment_links_e43_bases_compares_legacy_and_rejects_foreign_target() {
+fn z55_z56_full_payment_links_e43_bases_and_rejects_foreign_target() {
     let input = DistributionEvalInput {
         billing_account_ref: "acct-p".into(),
         invoice_ref: "inv-q8".into(),
@@ -194,14 +194,6 @@ fn z55_z56_full_payment_links_e43_bases_compares_legacy_and_rejects_foreign_targ
             .as_deref()
             .is_some_and(|c| c.starts_with("chg_"))
     );
-    assert!(!d1.legacy_single_line_compatible);
-    assert_eq!(
-        d1.compare_legacy_single_line(rub(31_500), Some("obl-a")),
-        LegacyComparison::RequiresDistributionV1 {
-            line_count: 2,
-            reason: "multi_line_invoice_cannot_use_single_line_reader",
-        }
-    );
     assert!(
         d1.verify_target_binding("acct-p", "inv-q8", "obl-b")
             .is_ok()
@@ -228,18 +220,7 @@ fn z55_z56_full_payment_links_e43_bases_compares_legacy_and_rejects_foreign_targ
         payment: Some(payment(12_000, 0, 12_000)),
     })
     .expect("single");
-    assert!(single.legacy_single_line_compatible);
-    assert_eq!(
-        single.compare_legacy_single_line(rub(12_000), Some("obl-s")),
-        LegacyComparison::Compatible
-    );
-    assert_eq!(
-        single.compare_legacy_single_line(rub(11_999), Some("obl-s")),
-        LegacyComparison::AmountMismatch {
-            legacy: rub(11_999),
-            expected: rub(12_000),
-        }
-    );
+    assert_eq!(single.eligible_lines, vec!["obl-s"]);
 }
 
 #[test]

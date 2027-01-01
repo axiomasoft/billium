@@ -1,7 +1,7 @@
 use billium_core::ProblemCode;
 use billium_execution::{ExecutionCommand, RefundTarget, ReserveRefundHold};
 use billium_ledger::{
-    PaymentObservationResult, REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LEGACY_V1,
+    PaymentObservationResult, REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LIFO_V1,
     ReallocationMode,
 };
 use billium_ports::CommandBus;
@@ -64,7 +64,7 @@ pub(super) async fn verify_z73_and_z58(ledger: &Ledger) -> Res<()> {
                 &ConfirmedRefundReallocationRequest {
                     payment_ref: op.clone(),
                     expected_refunded_minor: Some(10_500),
-                    policy_version: REFUND_POLICY_LEGACY_V1.into(),
+                    policy_version: REFUND_POLICY_LIFO_V1.into(),
                     mode: ReallocationMode::Reversal,
                 },
             )

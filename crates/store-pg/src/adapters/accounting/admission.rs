@@ -206,7 +206,7 @@ pub(super) async fn lock_subscriber_admission(
     subscriber: &str,
 ) -> Result<(), ProblemCode> {
     // Distinct domain salt from cursor assignment (26 in accounting/mod.rs).
-    // Serializes legacy v1 AckFacts against OpenClosed before a row exists to lock.
+    // Serializes ownerless v1 AckFacts against OpenClosed before a row exists to lock.
     let lock_key = json!((ctx.parts(), subscriber)).to_string();
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 27))")
         .bind(lock_key)

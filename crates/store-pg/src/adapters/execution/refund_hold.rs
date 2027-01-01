@@ -4,10 +4,10 @@ use billium_core::{Money, ProblemCode, UtcTimestamp};
 use billium_execution::{
     AttemptState, ExecutionCommand, RefundAllocationPolicy, RefundAllocationRequest,
     RefundHoldOutcome, RefundHoldRecord, RefundLineBasis, RefundTarget, ReserveRefundHold,
-    SettleRefundHold, allocate_refund_over_remaining, plan_legacy_lifo_refund,
+    SettleRefundHold, allocate_refund_over_remaining, plan_lifo_refund,
 };
 use billium_ledger::{
-    REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LEGACY_V1, RefundPolicyTerms,
+    REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LIFO_V1, RefundPolicyTerms,
     RefundTargetSupport,
 };
 use billium_platform::{
@@ -42,7 +42,7 @@ impl PgRefundHold {
     pub fn new(store: PgStore) -> Self {
         Self {
             store,
-            approved_policy: REFUND_POLICY_LEGACY_V1.to_owned(),
+            approved_policy: REFUND_POLICY_LIFO_V1.to_owned(),
         }
     }
 
@@ -187,7 +187,7 @@ impl FinancialOperation<TenantTx> for Reserve<'_> {
                     target: canonical_target.clone(),
                 },
             )?,
-            REFUND_POLICY_LEGACY_V1 => {
+            REFUND_POLICY_LIFO_V1 => {
                 let mut lifo = current_basis.clone();
                 lifo.sort_by(|a, b| {
                     let sa = seq_by_obl
@@ -201,7 +201,7 @@ impl FinancialOperation<TenantTx> for Reserve<'_> {
                     sb.cmp(&sa)
                         .then_with(|| a.obligation_ref.cmp(&b.obligation_ref))
                 });
-                plan_legacy_lifo_refund(
+                plan_lifo_refund(
                     &lifo,
                     &req.operation_ref,
                     req.amount,

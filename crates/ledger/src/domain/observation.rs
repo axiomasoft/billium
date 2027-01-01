@@ -85,7 +85,7 @@ fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
 }
 
 impl PaymentObservation {
-    /// Decode the legacy envelope. The inbox additionally verifies grant, canonical bytes and content digest.
+    /// Decode the envelope. The inbox additionally verifies grant, canonical bytes and content digest.
     pub fn decode(bytes: &str) -> Result<Self, ProblemCode> {
         let o: Self = scan_json_strict(bytes.as_bytes())
             .map_err(|_| ProblemCode::ValidationInvalid)?

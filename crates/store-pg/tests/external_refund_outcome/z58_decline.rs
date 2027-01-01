@@ -3,7 +3,7 @@ use billium_execution::{
     AttemptState, ExecutionCommand, ExternalRefundRequest, ProviderOutcome, ReadRefundCapacity,
     RefundTarget, ReserveRefundHold,
 };
-use billium_ledger::{REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LEGACY_V1};
+use billium_ledger::{REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LIFO_V1};
 use billium_platform::ReceiptResult;
 use billium_ports::{CommandBus, SemanticQuery};
 use billium_store_pg::{ExecutionContext, PgExecution, PgRefundHold};
@@ -58,7 +58,7 @@ pub(super) async fn check_e51d_z58_and_decline(
         Err(ProblemCode::PolicyUnknown)
     );
     let mut bad_target = req1.clone();
-    bad_target.policy_version = REFUND_POLICY_LEGACY_V1.into();
+    bad_target.policy_version = REFUND_POLICY_LIFO_V1.into();
     bad_target.target = RefundTarget::SelectedLines {
         obligation_refs: vec![obl_b],
     };
@@ -221,7 +221,7 @@ pub(super) async fn check_e51d_z58_and_decline(
         "op-dec",
         "ref-dec-1",
         10_000,
-        REFUND_POLICY_LEGACY_V1,
+        REFUND_POLICY_LIFO_V1,
         RefundTarget::AllEligible,
     )
     .await?;
@@ -236,7 +236,7 @@ pub(super) async fn check_e51d_z58_and_decline(
             source_authority: AUTH.into(),
             payment_ref: "op-dec".into(),
             operation_ref: "ref-dec-1".into(),
-            policy_version: REFUND_POLICY_LEGACY_V1.into(),
+            policy_version: REFUND_POLICY_LIFO_V1.into(),
             amount: rub(10_000),
             target: RefundTarget::AllEligible,
             expected_hold_id: Some(hd.hold_id),
@@ -257,7 +257,7 @@ pub(super) async fn check_e51d_z58_and_decline(
         "op-dec",
         "ref-dec-2",
         31_500,
-        REFUND_POLICY_LEGACY_V1,
+        REFUND_POLICY_LIFO_V1,
         RefundTarget::AllEligible,
     )
     .await?;
@@ -271,7 +271,7 @@ pub(super) async fn check_e51d_z58_and_decline(
             source_authority: AUTH.into(),
             payment_ref: "op-dec".into(),
             operation_ref: "ref-dec-2".into(),
-            policy_version: REFUND_POLICY_LEGACY_V1.into(),
+            policy_version: REFUND_POLICY_LIFO_V1.into(),
             amount: rub(31_500),
             target: RefundTarget::AllEligible,
             expected_hold_id: Some(hd2.hold_id),

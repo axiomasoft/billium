@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use billium_core::{CurrencyCode, ProblemCode};
 use serde::{Deserialize, Serialize};
 
-use crate::{REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LEGACY_V1, RefundPolicyTerms};
+use crate::{REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LIFO_V1, RefundPolicyTerms};
 
 /// Active unreversed placement on a payment eligible for refund release.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -151,7 +151,7 @@ pub fn plan_confirmed_refund_reallocation(
     }
 
     let steps = match requested.policy_version.as_str() {
-        REFUND_POLICY_LEGACY_V1 => plan_lifo_steps(&ctx.active_allocations, excess)?,
+        REFUND_POLICY_LIFO_V1 => plan_lifo_steps(&ctx.active_allocations, excess)?,
         REFUND_POLICY_L09_PROPORTIONAL_V1 => plan_l09_steps(ctx, excess)?,
         _ => return Err(ProblemCode::PolicyUnknown),
     };

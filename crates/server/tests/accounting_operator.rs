@@ -1,6 +1,9 @@
 //! An operator turns accounting export on for a seller with history: the write-off and its
 //! reversal arrive over signed HTTP, the writer is sealed, and the server command publishes them.
+//! A second command then hands the right to acknowledge those facts to named owners.
 
+#[path = "accounting_operator/ack_owner.rs"]
+mod ack_owner;
 #[path = "../../store-pg/tests/support/active_session.rs"]
 mod active_session;
 mod http_server;
@@ -76,15 +79,19 @@ fn rub(minor: &str) -> Value {
     json!({"minor":minor,"currency":"RUB"})
 }
 
-fn backfill(database: &str, config: &Value) -> Result<Output> {
+fn operator(args: &[&str], database: &str, config: &Value) -> Result<Output> {
     let file = tempfile::NamedTempFile::new()?;
     std::fs::write(file.path(), config.to_string())?;
     Ok(Command::new(env!("CARGO_BIN_EXE_billium-server"))
-        .arg("--backfill-accounting")
+        .args(args)
         .env("BILLIUM_HOST_CONFIG", file.path())
         .env("DATABASE_URL", database)
         .env("BILLIUM_SIGNING_SEED", hex::encode([23; 32]))
         .output()?)
+}
+
+fn backfill(database: &str, config: &Value) -> Result<Output> {
+    operator(&["--backfill-accounting"], database, config)
 }
 
 fn refused(output: &Output, reason: &str) {
@@ -96,7 +103,7 @@ fn refused(output: &Output, reason: &str) {
 }
 
 #[tokio::test]
-async fn sealed_history_is_published_by_the_operator_command() -> Result {
+async fn operator_publishes_history_and_assigns_its_reader() -> Result {
     let pg = TestPg19::shared()?;
     let fixture = support::Fixture::install(pg).await?;
     let (_, store) = fixture.connect().await?;
@@ -222,5 +229,5 @@ async fn sealed_history_is_published_by_the_operator_command() -> Result {
             ("write_off.reversed".to_owned(), 5_000),
         ]
     );
-    Ok(())
+    ack_owner::moves_between_named_owners(pg, database.as_str(), config, &server).await
 }

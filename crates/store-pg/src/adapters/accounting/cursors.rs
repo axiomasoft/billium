@@ -43,11 +43,11 @@ pub struct AckReceipt {
 pub struct AckState {
     /// Durable watermark (`None` when no ACK has been recorded yet).
     pub through_seq: Option<i64>,
-    /// Owner that committed the latest watermark (`None` for legacy pre-admission rows).
+    /// Owner that committed the latest watermark (`None` for an ownerless v1 ACK).
     pub owner_ref: Option<String>,
-    /// Generation that committed the latest watermark (`None` for legacy pre-admission rows).
+    /// Generation that committed the latest watermark (`None` for an ownerless v1 ACK).
     pub generation: Option<i64>,
-    /// Admission gate state (`None` when the subscriber is still in legacy mode).
+    /// Admission gate state (`None` while the subscription has no named owner).
     pub admission: Option<AckAdmission>,
 }
 
@@ -74,7 +74,7 @@ pub struct AckOutcome {
     pub receipt: Option<AckReceipt>,
     /// Current durable watermark (`A`), independent of `receipt.accepted_seq`.
     pub current_through_seq: Option<i64>,
-    /// Current admission gate state (`None` when the subscriber is still in legacy mode).
+    /// Current admission gate state (`None` while the subscription has no named owner).
     pub admission: Option<AckAdmission>,
 }
 
@@ -281,10 +281,10 @@ impl CommandBus<AckFacts> for PgStore {
                 return Err(ProblemCode::ValidationInvalid.into());
             }
             let mut tx = self.begin_write(ctx).await.map_err(problem)?;
-            // Serialize legacy v1 ACKs against OpenClosed before a row exists to lock.
+            // Serialize ownerless v1 ACKs against OpenClosed before a row exists to lock.
             lock_subscriber_admission(&mut tx, ctx, &ack.subscriber).await?;
             // Once admission is configured for a subscriber (frozen or active),
-            // generation-less legacy ACK calls are denied under the same row lock.
+            // ownerless ACK calls are denied under the same row lock.
             if lock_admission(&mut tx, &ack.subscriber).await?.is_some() {
                 return Err(ProblemCode::AuthDenied.into());
             }

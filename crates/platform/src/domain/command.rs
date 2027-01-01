@@ -62,7 +62,7 @@ pub struct OutboxEvent {
 
 /// Result and pending publications from one successful domain mutation.
 pub struct AppliedCommand {
-    /// Legacy receipt class.
+    /// Receipt class.
     pub class: String,
     /// Result body persisted for replay.
     pub body: JsonObject,
@@ -96,7 +96,7 @@ mod tests {
     }
 
     #[test]
-    fn preserves_legacy_result_shapes() -> Result<(), ProblemCode> {
+    fn preserves_result_shapes() -> Result<(), ProblemCode> {
         // IdempotencyStoreTest::test_replay_preserves_nested_json_objects_lists_and_numeric_object_keys.
         let body = JsonObject::parse(br#"{"metadata":{},"list":[],"nested":[{"z":{},"a":{"items":[],"map":{"1":"one","0":"zero"}}}]}"#)?;
         let result = ReceiptResult::Accepted {

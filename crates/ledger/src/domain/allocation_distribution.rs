@@ -176,34 +176,6 @@ pub struct AllocationPaymentSummary {
     pub discrepancy_reason: Option<String>,
 }
 
-/// Outcome of comparing a legacy single-line reader result against distribution v1.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum LegacyComparison {
-    /// Invoice has exactly one line and matches the legacy reader's amount and optional target.
-    Compatible,
-    /// Multi-line invoice cannot be represented safely by a single-line legacy reader.
-    RequiresDistributionV1 {
-        /// Number of lines in the v1 distribution.
-        line_count: usize,
-        /// Stable rejection reason.
-        reason: &'static str,
-    },
-    /// Single-line amount differs from the v1 invoice total.
-    AmountMismatch {
-        /// Amount reported by the legacy reader.
-        legacy: Money,
-        /// Authoritative v1 invoice total.
-        expected: Money,
-    },
-    /// Single-line target reference does not match the v1 obligation reference.
-    TargetMismatch {
-        /// Target reported by the legacy reader.
-        legacy_target: String,
-        /// Authoritative v1 obligation reference.
-        expected_target: String,
-    },
-}
-
 /// Input bundle for evaluating an allocation distribution snapshot.
 #[derive(Clone, Debug)]
 pub struct DistributionEvalInput {
@@ -278,42 +250,11 @@ pub struct AllocationDistributionV1 {
     pub reason: Option<String>,
     /// Per-line breakdown in frozen invoice position order.
     pub lines: Vec<AllocationLineView>,
-    /// True iff a single-line legacy reader may consume this invoice without ambiguity.
-    pub legacy_single_line_compatible: bool,
     /// Canonical RFC 8785 JCS SHA-256 digest covering all fields except `digest`.
     pub digest: String,
 }
 
 impl AllocationDistributionV1 {
-    /// Compare a legacy single-line reader result against this v1 distribution.
-    pub fn compare_legacy_single_line(
-        &self,
-        legacy_amount: Money,
-        legacy_target: Option<&str>,
-    ) -> LegacyComparison {
-        let [only] = self.lines.as_slice() else {
-            return LegacyComparison::RequiresDistributionV1 {
-                line_count: self.lines.len(),
-                reason: "multi_line_invoice_cannot_use_single_line_reader",
-            };
-        };
-        if legacy_amount != self.invoice_total {
-            return LegacyComparison::AmountMismatch {
-                legacy: legacy_amount,
-                expected: self.invoice_total,
-            };
-        }
-        if let Some(target) = legacy_target
-            && target != only.obligation_ref
-        {
-            return LegacyComparison::TargetMismatch {
-                legacy_target: target.into(),
-                expected_target: only.obligation_ref.clone(),
-            };
-        }
-        LegacyComparison::Compatible
-    }
-
     /// Verify that a requested target binding matches this invoice and account exactly.
     pub fn verify_target_binding(
         &self,

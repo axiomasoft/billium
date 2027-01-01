@@ -23,8 +23,8 @@ fn z62_and_free_cash_return_noop_without_invoking_reallocation() {
         allocated_minor: 0,
         confirmed_holds_total_minor: 25_000,
         pending_holds_total_minor: 0,
-        policy_version: REFUND_POLICY_LEGACY_V1.into(),
-        approved_policy_version: REFUND_POLICY_LEGACY_V1.into(),
+        policy_version: REFUND_POLICY_LIFO_V1.into(),
+        approved_policy_version: REFUND_POLICY_LIFO_V1.into(),
         active_allocations: vec![],
         hold_line_shares: vec![],
     };
@@ -59,7 +59,7 @@ fn z73_compares_lifo_orders_against_order_independent_l09_and_blocks_unapproved(
         confirmed_holds_total_minor: 10_500,
         pending_holds_total_minor: 0,
         policy_version: REFUND_POLICY_L09_PROPORTIONAL_V1.into(),
-        approved_policy_version: REFUND_POLICY_LEGACY_V1.into(),
+        approved_policy_version: REFUND_POLICY_LIFO_V1.into(),
         active_allocations: ab.clone(),
         hold_line_shares: vec![],
     };
@@ -70,7 +70,7 @@ fn z73_compares_lifo_orders_against_order_independent_l09_and_blocks_unapproved(
 
     // LIFO refund/1 depends on posting order: A->B leaves (12000, 9000); B->A leaves (1500, 19500).
     let lifo_ab = plan_confirmed_refund_reallocation(&RefundReallocationContext {
-        policy_version: REFUND_POLICY_LEGACY_V1.into(),
+        policy_version: REFUND_POLICY_LIFO_V1.into(),
         ..unapproved.clone()
     })
     .expect("lifo ab");
@@ -88,7 +88,7 @@ fn z73_compares_lifo_orders_against_order_independent_l09_and_blocks_unapproved(
     );
 
     let lifo_ba = plan_confirmed_refund_reallocation(&RefundReallocationContext {
-        policy_version: REFUND_POLICY_LEGACY_V1.into(),
+        policy_version: REFUND_POLICY_LIFO_V1.into(),
         active_allocations: ba.clone(),
         ..unapproved.clone()
     })

@@ -19,7 +19,7 @@ use billium_execution::{
     PaymentAction, PaymentAttempt, PaymentDriver, PaymentIntent, ProviderOperation,
     ProviderOutcome, RegisterMerchant, Reservation, VerifiedCharge,
 };
-use billium_ledger::{REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LEGACY_V1};
+use billium_ledger::{REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LIFO_V1};
 use billium_platform::JsonObject;
 use billium_ports::{CommandBus, PortFuture};
 use billium_store_pg::{ExecutionContext, FinancialContext, PgExecution, TenantScope};
@@ -285,7 +285,7 @@ async fn signed_http_external_refund_lost_reply_z62_and_accounting_fence() -> Re
                     "paymentRef": "op-z62-http",
                     "operationRef": "ref-z62-http",
                     "amount": {"currency": "RUB", "minor": "25000"},
-                    "policyVersion": REFUND_POLICY_LEGACY_V1
+                    "policyVersion": REFUND_POLICY_LIFO_V1
                 }
             }
         }),
@@ -341,7 +341,7 @@ async fn signed_http_external_refund_lost_reply_z62_and_accounting_fence() -> Re
                 "sourceAuthority": "remote-billium",
                 "paymentRef": "op-z62-http",
                 "operationRef": "ref-z62-http",
-                "policyVersion": REFUND_POLICY_LEGACY_V1,
+                "policyVersion": REFUND_POLICY_LIFO_V1,
                 "amount": {"currency": "RUB", "minor": "25000"},
                 "expectedHoldId": hold_id
             }

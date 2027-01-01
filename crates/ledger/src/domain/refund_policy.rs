@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::ReallocationMode;
 
 /// Currently active executor policy releasing allocations LIFO by `posted_seq DESC`.
-pub const REFUND_POLICY_LEGACY_V1: &str = "refund/1";
+pub const REFUND_POLICY_LIFO_V1: &str = "refund/1";
 
 /// Proposed L09 policy allocating refunds proportionally over remaining line capacities.
 pub const REFUND_POLICY_L09_PROPORTIONAL_V1: &str = "l09_proportional_remaining/1";
@@ -47,7 +47,7 @@ pub enum RefundTargetSupport {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RefundApprovalStatus {
-    /// Approved for execution on legacy and compatible payments.
+    /// Approved for execution.
     ApprovedExecutor,
     /// Awaiting joint commercial and Billium approval before automatic execution.
     AwaitingDecision,
@@ -79,9 +79,9 @@ pub struct RefundPolicyTerms {
 
 impl RefundPolicyTerms {
     /// Live `refund/1` contract terms matching `billium-store-pg` (`ORDER BY posted_seq DESC`).
-    pub fn legacy_refund_v1() -> Self {
+    pub fn lifo_refund_v1() -> Self {
         Self {
-            policy_version: REFUND_POLICY_LEGACY_V1.into(),
+            policy_version: REFUND_POLICY_LIFO_V1.into(),
             approval_status: RefundApprovalStatus::ApprovedExecutor,
             release_order: RefundReleaseOrder::LifoPostedSeqDesc,
             unallocated_handling: RefundUnallocatedHandling::ExcessOnlyFreeCashIntact,
@@ -125,15 +125,10 @@ impl RefundPolicyTerms {
     /// Look up known policy terms by canonical version string.
     pub fn for_version(version: &str) -> Result<Self, ProblemCode> {
         match version {
-            REFUND_POLICY_LEGACY_V1 => Ok(Self::legacy_refund_v1()),
+            REFUND_POLICY_LIFO_V1 => Ok(Self::lifo_refund_v1()),
             REFUND_POLICY_L09_PROPORTIONAL_V1 => Ok(Self::l09_proportional_remaining_v1()),
             _ => Err(ProblemCode::PolicyUnknown),
         }
-    }
-
-    /// True iff this policy preserves legacy single-rule payment reading without migration.
-    pub fn allows_legacy_read(&self) -> bool {
-        self.policy_version == REFUND_POLICY_LEGACY_V1
     }
 }
 
@@ -146,7 +141,7 @@ pub fn validate_executor_refund_policy(
     policy_version: &str,
     target_obligation_refs: Option<&[String]>,
 ) -> Result<(), ProblemCode> {
-    if policy_version != REFUND_POLICY_LEGACY_V1 {
+    if policy_version != REFUND_POLICY_LIFO_V1 {
         return Err(ProblemCode::PolicyUnknown);
     }
     if target_obligation_refs.is_some() {
@@ -193,23 +188,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn legacy_and_l09_terms_capture_divergent_rules_and_approval_gate() {
-        let legacy = RefundPolicyTerms::for_version(REFUND_POLICY_LEGACY_V1).expect("refund/1");
+    fn lifo_and_l09_terms_capture_divergent_rules_and_approval_gate() {
+        let lifo = RefundPolicyTerms::for_version(REFUND_POLICY_LIFO_V1).expect("refund/1");
+        assert_eq!(lifo.approval_status, RefundApprovalStatus::ApprovedExecutor);
+        assert_eq!(lifo.release_order, RefundReleaseOrder::LifoPostedSeqDesc);
         assert_eq!(
-            legacy.approval_status,
-            RefundApprovalStatus::ApprovedExecutor
-        );
-        assert_eq!(legacy.release_order, RefundReleaseOrder::LifoPostedSeqDesc);
-        assert_eq!(
-            legacy.unallocated_handling,
+            lifo.unallocated_handling,
             RefundUnallocatedHandling::ExcessOnlyFreeCashIntact
         );
-        assert_eq!(legacy.target_support, RefundTargetSupport::Unsupported);
-        assert!(legacy.allows_legacy_read());
-        assert!(legacy.credit_note_requires_issued_invoice);
-        assert!(!legacy.supports_automatic_promised_split);
+        assert_eq!(lifo.target_support, RefundTargetSupport::Unsupported);
+        assert!(lifo.credit_note_requires_issued_invoice);
+        assert!(!lifo.supports_automatic_promised_split);
         assert_eq!(
-            legacy.reopened_debt_modes,
+            lifo.reopened_debt_modes,
             vec![ReallocationMode::Reversal, ReallocationMode::CreditNote]
         );
 
@@ -224,7 +215,6 @@ mod tests {
             RefundUnallocatedHandling::LineCapacityOnly
         );
         assert_eq!(l09.target_support, RefundTargetSupport::SelectedLines);
-        assert!(!l09.allows_legacy_read());
         assert!(!l09.supports_automatic_promised_split);
 
         for unknown in ["", "refund/9", "pro_rata_open/1"] {
@@ -236,10 +226,10 @@ mod tests {
     }
 
     #[test]
-    fn guards_block_silent_fallback_unapproved_policy_and_targeted_refund_on_legacy() {
+    fn guards_block_silent_fallback_unapproved_policy_and_targeted_refund_on_lifo() {
         let target_b = vec!["obl-b".to_owned()];
         assert_eq!(
-            validate_executor_refund_policy(REFUND_POLICY_LEGACY_V1, None),
+            validate_executor_refund_policy(REFUND_POLICY_LIFO_V1, None),
             Ok(())
         );
         assert_eq!(
@@ -251,32 +241,29 @@ mod tests {
             Err(ProblemCode::PolicyUnknown)
         );
         assert_eq!(
-            validate_executor_refund_policy(REFUND_POLICY_LEGACY_V1, Some(&target_b)),
+            validate_executor_refund_policy(REFUND_POLICY_LIFO_V1, Some(&target_b)),
             Err(ProblemCode::ValidationInvalid)
         );
         assert_eq!(
-            validate_executor_refund_policy(REFUND_POLICY_LEGACY_V1, Some(&[])),
+            validate_executor_refund_policy(REFUND_POLICY_LIFO_V1, Some(&[])),
             Err(ProblemCode::ValidationInvalid)
         );
 
-        // Matching approved legacy pair passes.
-        let matched = verify_refund_policy_compatibility(
-            REFUND_POLICY_LEGACY_V1,
-            REFUND_POLICY_LEGACY_V1,
-            None,
-        )
-        .expect("compatible");
-        assert_eq!(matched.policy_version, REFUND_POLICY_LEGACY_V1);
+        // Matching approved LIFO pair passes.
+        let matched =
+            verify_refund_policy_compatibility(REFUND_POLICY_LIFO_V1, REFUND_POLICY_LIFO_V1, None)
+                .expect("compatible");
+        assert_eq!(matched.policy_version, REFUND_POLICY_LIFO_V1);
 
         // Any mismatch or awaiting-decision policy fails closed with no fallback.
         for (contract, executor) in [
-            (REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LEGACY_V1),
-            (REFUND_POLICY_LEGACY_V1, REFUND_POLICY_L09_PROPORTIONAL_V1),
+            (REFUND_POLICY_L09_PROPORTIONAL_V1, REFUND_POLICY_LIFO_V1),
+            (REFUND_POLICY_LIFO_V1, REFUND_POLICY_L09_PROPORTIONAL_V1),
             (
                 REFUND_POLICY_L09_PROPORTIONAL_V1,
                 REFUND_POLICY_L09_PROPORTIONAL_V1,
             ),
-            ("refund/2", REFUND_POLICY_LEGACY_V1),
+            ("refund/2", REFUND_POLICY_LIFO_V1),
         ] {
             assert_eq!(
                 verify_refund_policy_compatibility(contract, executor, None),
@@ -285,8 +272,8 @@ mod tests {
         }
         assert_eq!(
             verify_refund_policy_compatibility(
-                REFUND_POLICY_LEGACY_V1,
-                REFUND_POLICY_LEGACY_V1,
+                REFUND_POLICY_LIFO_V1,
+                REFUND_POLICY_LIFO_V1,
                 Some(&target_b),
             ),
             Err(ProblemCode::ValidationInvalid)
@@ -295,7 +282,7 @@ mod tests {
 
     #[test]
     fn policy_terms_json_roundtrip_is_strict() {
-        let terms = RefundPolicyTerms::legacy_refund_v1();
+        let terms = RefundPolicyTerms::lifo_refund_v1();
         let json = serde_json::to_string(&terms).expect("serialize");
         let decoded: RefundPolicyTerms = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(decoded, terms);

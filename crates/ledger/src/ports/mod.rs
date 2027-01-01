@@ -11,7 +11,7 @@ use billium_platform::JsonObject;
 pub struct ReadObligation {
     /// Billing account.
     pub account: String,
-    /// Legacy obligation reference.
+    /// Obligation business reference.
     pub reference: String,
 }
 
@@ -19,7 +19,7 @@ pub struct ReadObligation {
 pub struct ReadInvoice {
     /// Billing account.
     pub account: String,
-    /// Legacy invoice reference.
+    /// Invoice business reference.
     pub reference: String,
 }
 

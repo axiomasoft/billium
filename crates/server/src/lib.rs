@@ -4,8 +4,11 @@
 //! `public_key` for pull, ack and file export. Set `wakeup_url` for push hints and
 //! `wakeup_ca_pem` to the trusted CA certificate for an HTTPS consumer.
 //! `--backfill-accounting` publishes the accounting facts of a sealed seller's history.
+//! `--accounting-ack-owner <file>` hands the subscription's ACK right to one named owner.
 #![forbid(unsafe_code)]
 mod accounting;
+#[path = "adapters/ack_owner_cli.rs"]
+mod ack_owner_cli;
 mod adapters;
 mod application;
 #[path = "adapters/backfill_cli.rs"]
@@ -17,15 +20,11 @@ use adapters::lifecycle::{self, Readiness};
 use application::Composition;
 #[path = "adapters/host_spi/mod.rs"]
 mod host_spi;
-pub use adapters::accounting_compat::{CompatibilityAccounting, accounting_export_router};
-pub use adapters::accounting_routes::{
-    BlockingInstallation, InstallationKey, LegacyRoute, LegacyRouteMonitor, ObservationWindow,
-    RetirementBlockReason, RetirementDecision,
-};
 use adapters::pool::{default_connections, pool_options};
 use billium_api::{
     AccountingSubscriber, HOST_OPERATIONS_OPENAPI, HostOperations, HttpProfile, LedgerHost,
-    SELLER_OPENAPI, ledger_bindings, router_with_host_spi, router_with_remote_operations,
+    SELLER_OPENAPI, accounting_router, ledger_bindings, router_with_host_spi,
+    router_with_remote_operations,
 };
 use billium_core::UtcTimestamp;
 use billium_platform::ObservationGrant;
@@ -145,9 +144,12 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
     let raw = fs::read(env::var_os("BILLIUM_HOST_CONFIG").ok_or("missing BILLIUM_HOST_CONFIG")?)?;
     let fields: serde_json::Value = serde_json::from_slice(&raw)?;
     let backfill = argument.as_deref() == Some(std::ffi::OsStr::new("--backfill-accounting"));
+    let ack_owner = (argument.as_deref() == Some(std::ffi::OsStr::new("--accounting-ack-owner")))
+        .then(|| args.next().ok_or("expected an ACK owner transition path"))
+        .transpose()?;
     if fields.get("seller_routing").is_some() {
-        if backfill {
-            return Err("accounting backfill needs a single-seller configuration".into());
+        if backfill || ack_owner.is_some() {
+            return Err("accounting commands need a single-seller configuration".into());
         }
         return run_dynamic(
             serde_json::from_value(fields)?,
@@ -216,21 +218,19 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
     if backfill {
         return backfill_cli::run(&store, &scope, accounting_projection).await;
     }
+    if let Some(path) = ack_owner {
+        let settings = config
+            .accounting_subscriber
+            .ok_or("set accounting_subscriber before changing its ACK owner")?;
+        return ack_owner_cli::run(&store, &scope, settings, path.as_ref()).await;
+    }
     let mut export = axum::Router::new();
     #[cfg(feature = "remote")]
     let mut wakeup_subscriber = None;
     if let Some(settings) = config.accounting_subscriber {
         let verifying_keys = accounting_keys.ok_or("missing validated accounting verifier keys")?;
-        let verifier = Ed25519Verifier::new(verifying_keys.clone());
+        let verifier = Ed25519Verifier::new(verifying_keys);
         let server_signer = Ed25519Signer::new(config.server_kid.clone(), signer.clone());
-        let compat = Arc::new(CompatibilityAccounting::new(
-            store.clone(),
-            scope.clone(),
-            settings.subscriber.clone(),
-            Ed25519Verifier::new(verifying_keys),
-            Ed25519Signer::new(config.server_kid.clone(), signer.clone()),
-            settings.owner_keys.clone(),
-        )?);
         let subscriber = Arc::new(
             AccountingSubscriber::new(
                 store.clone(),
@@ -245,9 +245,7 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
         if composition.accounting_wakeup {
             wakeup_subscriber = Some(subscriber.clone());
         }
-        let monitor = LegacyRouteMonitor::open();
-        monitor.register_installation(InstallationKey::from_scope(&scope));
-        export = accounting_export_router(subscriber, compat, settings.seller_routes_only, monitor);
+        export = accounting_router(subscriber);
     }
     if let Some(settings) = config.history_import {
         export = export.merge(settings.router(

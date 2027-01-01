@@ -7,7 +7,6 @@ import subprocess
 from pathlib import Path
 
 DYNAMIC = "crates/store-pg/migrations/20261214_multiseller_rls_host_tasks.sql"
-LEGACY_DYNAMIC = "crates/billium-store-pg/migrations/20261214_multiseller_rls_host_tasks.sql"
 
 
 def validate(root, previous):
@@ -44,11 +43,5 @@ def stage_upgrade(base, work):
     old = subprocess.check_output(["git", "show", f"{base}:migrations/manifest.json"])
     validate(Path("migrations"), json.loads(old)["migrations"])
     path = work / "previous.sql"
-    for candidate in (DYNAMIC, LEGACY_DYNAMIC):
-        proc = subprocess.run(["git", "show", f"{base}:{candidate}"], capture_output=True)
-        if proc.returncode == 0:
-            path.write_bytes(proc.stdout)
-            return path
-    raise subprocess.CalledProcessError(
-        proc.returncode, proc.args, output=proc.stdout, stderr=proc.stderr
-    )
+    path.write_bytes(subprocess.check_output(["git", "show", f"{base}:{DYNAMIC}"]))
+    return path

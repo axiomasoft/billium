@@ -3,7 +3,7 @@ use billium_execution::{
     AttemptState, ExternalRefundRequest, PaymentAction, ProviderOutcome, ReadExternalRefund,
     RefundTarget,
 };
-use billium_ledger::REFUND_POLICY_LEGACY_V1;
+use billium_ledger::REFUND_POLICY_LIFO_V1;
 use billium_ports::SemanticQuery;
 use billium_store_pg::{ExecutionContext, PgExecution, PgRefundHold, TenantScope};
 use billium_testkit::TestPg19;
@@ -64,7 +64,7 @@ pub(super) async fn check_z62_unallocated_and_restart_rls(
         "op-z62",
         "ref-z62-1",
         25_000,
-        REFUND_POLICY_LEGACY_V1,
+        REFUND_POLICY_LIFO_V1,
         RefundTarget::AllEligible,
     )
     .await?;
@@ -78,7 +78,7 @@ pub(super) async fn check_z62_unallocated_and_restart_rls(
             source_authority: AUTH.into(),
             payment_ref: "op-z62".into(),
             operation_ref: "ref-z62-1".into(),
-            policy_version: REFUND_POLICY_LEGACY_V1.into(),
+            policy_version: REFUND_POLICY_LIFO_V1.into(),
             amount: rub(25_000),
             target: RefundTarget::AllEligible,
             expected_hold_id: Some(h_z62.hold_id),
@@ -172,7 +172,7 @@ pub(super) async fn check_z62_unallocated_and_restart_rls(
         "op-z62-p2",
         "ref-z62-1",
         10_000,
-        REFUND_POLICY_LEGACY_V1,
+        REFUND_POLICY_LIFO_V1,
         RefundTarget::AllEligible,
     )
     .await?;

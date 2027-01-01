@@ -11,7 +11,7 @@ use billium_core::UtcTimestamp;
 use billium_execution::{ExecutionCommand, PaymentAction, RegisterMerchant};
 use billium_ledger::{
     ALLOCATION_DISTRIBUTION_SCHEMA_V1, AllocationDistributionV1, AllocationReconciliationStatus,
-    LegacyComparison, format_charge_line_basis,
+    format_charge_line_basis,
 };
 use billium_ports::CommandBus;
 use billium_store_pg::{ExecutionContext, PgExecution, PgPricing, TenantScope};
@@ -320,7 +320,7 @@ async fn e48a_distribution_v1_z54_z55_z56_legacy_and_version_guards() -> Res {
     .await?;
     assert_eq!(st_q8, 200);
     let d_q8: AllocationDistributionV1 = serde_json::from_value(v_q8["result"].clone())?;
-    assert!(d_q8.conservation_ok && d_q8.issuance_allowed && !d_q8.legacy_single_line_compatible);
+    assert!(d_q8.conservation_ok && d_q8.issuance_allowed);
     assert_eq!(
         (d_q8.eligible_lines.clone(), d_q8.invoice_remaining),
         (vec!["obl-a".to_owned(), "obl-b".to_owned()], rub(0)?)
@@ -337,13 +337,6 @@ async fn e48a_distribution_v1_z54_z55_z56_legacy_and_version_guards() -> Res {
     assert_eq!(
         d_q8.lines[1].charge_line_ref.as_deref(),
         Some("site-b-point-5")
-    );
-    assert_eq!(
-        d_q8.compare_legacy_single_line(rub(31_500)?, Some("obl-a")),
-        LegacyComparison::RequiresDistributionV1 {
-            line_count: 2,
-            reason: "multi_line_invoice_cannot_use_single_line_reader"
-        }
     );
     assert!(
         d_q8.verify_target_binding("acct-p", "inv-q8", "obl-b")
@@ -393,11 +386,7 @@ async fn e48a_distribution_v1_z54_z55_z56_legacy_and_version_guards() -> Res {
     )
     .await?;
     let d_s: AllocationDistributionV1 = serde_json::from_value(v_s["result"].clone())?;
-    assert!(d_s.legacy_single_line_compatible);
-    assert_eq!(
-        d_s.compare_legacy_single_line(rub(12_000)?, Some("obl-s")),
-        LegacyComparison::Compatible
-    );
+    assert_eq!(d_s.eligible_lines, vec!["obl-s".to_owned()]);
 
     // 4. Cross-seller RLS isolation: seller F cannot read seller P's distribution.
     let (st_f, _) = query_dist(

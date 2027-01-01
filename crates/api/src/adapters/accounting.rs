@@ -131,28 +131,7 @@ impl AccountingSubscriber {
         Ok((bytes, signature))
     }
 
-    /// Handle a signed facts-page request without path-seller extraction (used by compatibility aliases).
-    pub async fn handle_facts(&self, req: Request) -> Response {
-        self.handle_read(None, View::Facts, req).await
-    }
-
-    /// Handle a signed subledger-balance request without path-seller extraction (used by compatibility aliases).
-    pub async fn handle_balance(&self, req: Request) -> Response {
-        self.handle_read(None, View::Balance, req).await
-    }
-
-    /// Handle a signed ACK (v1 or v2) request without path-seller extraction (used by compatibility aliases).
-    pub async fn handle_ack(&self, req: Request) -> Response {
-        let outcome = self.process_ack(None, req).await;
-        let mut response = sign_outcome(&self.signer, outcome);
-        response.headers_mut().insert(
-            header::CACHE_CONTROL,
-            header::HeaderValue::from_static("no-store"),
-        );
-        response
-    }
-
-    async fn handle_read(&self, seller: Option<&str>, view: View, req: Request) -> Response {
+    async fn handle_read(&self, seller: &str, view: View, req: Request) -> Response {
         let outcome = self.read_page(seller, view, req).await;
         let mut response = outcome.unwrap_or_else(|p| sign_outcome(&self.signer, Err(p)));
         response.headers_mut().insert(
@@ -164,7 +143,7 @@ impl AccountingSubscriber {
 
     async fn read_page(
         &self,
-        seller: Option<&str>,
+        seller: &str,
         view: View,
         req: Request,
     ) -> Result<Response, ProblemDetails> {
@@ -180,9 +159,7 @@ impl AccountingSubscriber {
             Input::Get(context.to_string()),
         )
         .await?;
-        if let Some(seller) = seller {
-            check_seller(self, seller)?;
-        }
+        check_seller(self, seller)?;
         if matches!(view, View::Balance) {
             let Query(query) = Query::<ReadBalance>::try_from_uri(&uri)
                 .map_err(|_| ProblemCode::ValidationInvalid)?;
@@ -214,7 +191,7 @@ impl AccountingSubscriber {
 
     async fn process_ack(
         &self,
-        seller: Option<&str>,
+        seller: &str,
         req: Request,
     ) -> Result<(u16, Value), ProblemDetails> {
         let idempotency_header = unique(req.headers(), "idempotency-key")?.map(str::to_owned);
@@ -226,9 +203,7 @@ impl AccountingSubscriber {
             Input::Post(BODY_LIMIT),
         )
         .await?;
-        if let Some(seller) = seller {
-            check_seller(self, seller)?;
-        }
+        check_seller(self, seller)?;
         let raw: Value = doc.decode().map_err(|_| ProblemCode::ValidationInvalid)?;
         let schema = raw
             .get("schema")
@@ -389,7 +364,7 @@ async fn read(
     Path(seller): Path<String>,
     req: Request,
 ) -> Response {
-    service.handle_read(Some(&seller), view, req).await
+    service.handle_read(&seller, view, req).await
 }
 
 #[derive(Deserialize)]
@@ -448,7 +423,7 @@ async fn ack(
     Path(seller): Path<String>,
     req: Request,
 ) -> Response {
-    let outcome = service.process_ack(Some(&seller), req).await;
+    let outcome = service.process_ack(&seller, req).await;
     let mut response = sign_outcome(&service.signer, outcome);
     response.headers_mut().insert(
         header::CACHE_CONTROL,

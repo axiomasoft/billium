@@ -75,12 +75,13 @@ fn accounting_contract_requires_a_seller_on_every_route() -> Result<(), Box<dyn 
         "../../../contracts/openapi/accounting-export.json"
     ))?;
     let paths = contract["paths"].as_object().ok_or("missing paths")?;
-    assert_eq!(paths.len(), 4);
+    assert_eq!(paths.len(), 5);
     for (method, endpoint) in [
         ("get", "facts"),
         ("get", "facts.jcs.ndjson"),
         ("get", "reconciliation/subledger-balance"),
         ("post", "cursors/ack"),
+        ("get", "cursors/ack/outcome"),
     ] {
         let path = format!("/billium/v1/sellers/{{sellerRef}}/accounting/{endpoint}");
         let parameters = paths[&path][method]["parameters"]

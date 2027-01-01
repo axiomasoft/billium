@@ -361,7 +361,7 @@ async fn refund_holds_enforce_e51d_policy_lock_capacity_and_pass_z58_z59_z60()
                 payment_ref: "pay-gate".into(),
                 operation_ref: "ref-gate-tgt".into(),
                 amount: rub(100),
-                policy_version: REFUND_POLICY_LEGACY_V1.into(),
+                policy_version: REFUND_POLICY_LIFO_V1.into(),
                 target: RefundTarget::SelectedLines {
                     obligation_refs: vec!["obl-gate-b".into()],
                 },
@@ -383,7 +383,7 @@ async fn refund_holds_enforce_e51d_policy_lock_capacity_and_pass_z58_z59_z60()
             payment_ref: "pay-gate".into(),
             operation_ref: "ref-gate-leg".into(),
             amount: rub(10500),
-            policy_version: REFUND_POLICY_LEGACY_V1.into(),
+            policy_version: REFUND_POLICY_LIFO_V1.into(),
             target: RefundTarget::AllEligible,
         },
     )
