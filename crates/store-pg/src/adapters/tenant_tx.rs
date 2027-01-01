@@ -54,6 +54,7 @@ pub struct PgStore {
     pool: PgPool,
     accounting: Option<Arc<AccountingExport>>,
     write_off_reversals: bool,
+    observed_payment_cash: bool,
     metrics: Arc<StoreMetrics>,
     pub(super) schema: BillingSchema,
 }
@@ -66,6 +67,7 @@ impl PgStore {
             schema,
             accounting: None,
             write_off_reversals: false,
+            observed_payment_cash: false,
             metrics: Arc::new(StoreMetrics::default()),
         }
     }
@@ -90,6 +92,15 @@ impl PgStore {
     #[must_use]
     pub fn with_write_off_reversals(mut self) -> Self {
         self.write_off_reversals = true;
+        self
+    }
+
+    /// Publish `payment.captured` and `refund.succeeded` facts for payments observed from an
+    /// external executor. Enable only if that executor does not report the same cash to
+    /// accounting itself: the two reports have different identities and would count twice.
+    #[must_use]
+    pub fn with_observed_payment_cash(mut self) -> Self {
+        self.observed_payment_cash = true;
         self
     }
 
@@ -232,6 +243,7 @@ impl PgStore {
         Ok(TenantTx {
             tx,
             write_off_reversals: self.write_off_reversals,
+            observed_payment_cash: self.observed_payment_cash,
             accounting: if attach_accounting {
                 self.accounting
                     .as_ref()
@@ -326,6 +338,7 @@ pub struct TenantTx {
     pub(super) accounting: Option<Arc<AccountingExport>>,
     /// Accounting consumers can read `write_off.reversed`.
     pub(super) write_off_reversals: bool,
+    pub(super) observed_payment_cash: bool,
     metrics: Arc<StoreMetrics>,
     tx: Transaction<'static, Postgres>,
     pub(super) event_destinations: Vec<String>,

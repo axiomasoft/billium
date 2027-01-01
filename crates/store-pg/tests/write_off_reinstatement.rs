@@ -196,7 +196,9 @@ async fn settling_written_off_debt_restores_it_first() -> TestResult {
     // One barrier and two writers.
     let (_, store) = fixture.connect_with_limit(3).await?;
     let ledger = ready(exporting(store)?);
-    concurrent_write_off_and_payment_count_the_debt_once(pg, ledger).await
+    concurrent_write_off_and_payment_count_the_debt_once(pg, ledger).await?;
+    let (_, store) = fixture.connect().await?;
+    earlier_excess_write_off_is_undone_by_command(ready(exporting(store)?)).await
 }
 
 async fn payment_restores_only_the_debt_it_settles(ledger: Ledger) -> TestResult {
@@ -356,6 +358,91 @@ async fn uncollectible_debt_returns_only_by_command(ledger: Ledger) -> TestResul
             (0, 100)
         )
     );
+    Ok(())
+}
+
+/// Releases before the capacity check accepted write-offs above the open debt. Such a row still
+/// drives the accounting receivable negative until the excess is reversed.
+async fn earlier_excess_write_off_is_undone_by_command(ledger: Ledger) -> TestResult {
+    let (_, (receivable, _)) = facts(&ledger, 0).await?;
+    invoice(&ledger, 400, "old", "7.00").await?;
+    accepted(
+        &ledger
+            .dispatch(410, "old-p", &pay("old", "a", "old-p", 600)?)
+            .await?,
+    )?;
+    accepted(
+        &ledger
+            .dispatch(411, "old-wo", &write_off("old", "old-wo", 400)?)
+            .await?,
+    )?;
+    // Copy that write-off as the second one the old release would have accepted.
+    let receipt = PrefixedUlid::from_parts("cmd", 0, 1, 412)?;
+    let mut tx = ledger.store.begin_write(&ledger.ctx.scope).await?;
+    sqlx::query(
+        "INSERT INTO billium_idempotency_receipt (id,command_kind,command_key,digest)
+         VALUES ($1,'ledger.write_off','old-excess',$2)",
+    )
+    .bind(receipt.as_str())
+    .bind(format!("sha256:{:064x}", 412))
+    .execute(tx.conn())
+    .await?;
+    let evidence: String = sqlx::query_scalar(
+        "INSERT INTO billium_receivable_correction
+            (receipt_id,billing_account_ref,currency,invoice_id,issue_receipt_id,kind,occurred_at,evidence)
+         SELECT $1,billing_account_ref,currency,invoice_id,issue_receipt_id,kind,occurred_at,
+                replace(replace(evidence,'old-wo','old-excess'),'\"400\"','\"300\"')
+         FROM billium_receivable_correction WHERE evidence::jsonb->>'correction_ref'='old-wo'
+         RETURNING evidence",
+    )
+    .bind(receipt.as_str())
+    .fetch_one(tx.conn())
+    .await?;
+    tx.append_event(
+        &receipt,
+        &OutboxEvent {
+            id: PrefixedUlid::from_parts("evt", 0, 1, 412)?,
+            topic: "write_off.recorded.v1".into(),
+            occurred_at: ledger.at,
+            payload: JsonObject::parse(evidence.as_bytes())?,
+        },
+    )
+    .await?;
+    let audit: Vec<(String, String, i64, i64)> = sqlx::query_as(include_str!(
+        "../../../docs/operations/excess-write-offs.sql"
+    ))
+    .fetch_all(tx.conn())
+    .await?;
+    tx.commit().await?;
+    assert_eq!(audit, [(ACCOUNT.to_owned(), "old".to_owned(), 400, 700)]);
+
+    let undo = ReverseWriteOff {
+        billing_account_ref: ACCOUNT.into(),
+        reversal_ref: "old-undo".into(),
+        correction_ref: "old-excess".into(),
+        invoice_ref: "old".into(),
+        money: rub(300)?,
+        reason: "excess".into(),
+    };
+    accepted(&ledger.dispatch(413, "old-undo", &undo).await?)?;
+    let mut tx = ledger.store.begin_read(&ledger.ctx.scope).await?;
+    let (kind, restored): (String, i64) = sqlx::query_as(
+        "SELECT f.fact_type,c.open_ar::bigint FROM billium_accounting_fact f
+         JOIN billium_balance_checkpoint c USING (cursor_seq) ORDER BY cursor_seq DESC LIMIT 1",
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    let audit: Vec<(String, String, i64, i64)> = sqlx::query_as(include_str!(
+        "../../../docs/operations/excess-write-offs.sql"
+    ))
+    .fetch_all(tx.conn())
+    .await?;
+    tx.commit().await?;
+    assert_eq!(
+        (kind.as_str(), restored),
+        ("write_off.reversed", receivable)
+    );
+    assert_eq!(audit, []);
     Ok(())
 }
 
