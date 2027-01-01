@@ -231,6 +231,17 @@ pub(super) fn hold_record(
     Ok(TransitionOutcome::Held)
 }
 
+/// Drop readiness that is no longer valid while an unresolved payment hold stays in force.
+pub(super) fn keep_payment_hold(
+    record: &mut ServiceTermRecord,
+) -> Result<TransitionOutcome, ServiceTermError> {
+    if record.readiness_evidence.take().is_some() {
+        record.revision = next_revision(record.revision)?;
+        record.reseal()?;
+    }
+    Ok(TransitionOutcome::Held)
+}
+
 pub(super) fn finalize_record(
     record: &mut ServiceTermRecord,
     proration: Option<&ProrationContext<'_>>,

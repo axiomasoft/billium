@@ -244,3 +244,71 @@ fn full_license_hold_is_not_bypassed_by_payment_arrival() -> Result<(), Box<dyn 
     assert!(!res_rec.owner_escalation_required);
     Ok(())
 }
+
+/// Start line B, ask to move its term, then take the decision back for reconciliation.
+fn retracted() -> Result<
+    (
+        ServiceTermLedger,
+        String,
+        billium_schedule::TermShiftAdjustmentRequest,
+    ),
+    Box<dyn Error>,
+> {
+    let mut ledger = ServiceTermLedger::new();
+    let key = ledger.register_order_line(line_b()?)?.1.transition_key;
+    let paid = distribution_q8(12_000, 19_500, true, false)?;
+    let pay_at = "2027-02-01T20:00:00Z".parse()?;
+    ledger.record_payment_distribution(&key, &paid, "evt-pay", pay_at, None)?;
+    let (_, started) = ledger.record_readiness(&key, valid_probe_b("rcpt-1")?, "evt-1", None)?;
+    assert_eq!(started.status, ServiceTermStatus::Started);
+    let shift =
+        ledger.request_term_shift_adjustment(&key, "2027-02-05T21:00:00Z".parse()?, "refund")?;
+    ledger.retract_term_decision(&key, "refund in review", "2027-02-03T10:00:00Z".parse()?)?;
+    Ok((ledger, key, shift))
+}
+
+#[test]
+fn readiness_cannot_lift_the_reconciliation_hold_of_a_retracted_term() -> Result<(), Box<dyn Error>>
+{
+    let (mut ledger, key, shift) = retracted()?;
+    let mut broken = valid_probe_b("rcpt-2")?;
+    broken
+        .probe
+        .as_mut()
+        .ok_or("missing probe")?
+        .login_probe_passed = false;
+    for (evidence, event) in [(broken, "evt-2"), (valid_probe_b("rcpt-3")?, "evt-3")] {
+        let (outcome, record) = ledger.record_readiness(&key, evidence, event, None)?;
+        assert_eq!(outcome, TransitionOutcome::Held, "{event}");
+        assert_eq!(record.status, ServiceTermStatus::Waiting, "{event}");
+        assert_eq!(
+            record.wait_reasons,
+            vec![WaitReason::PaymentReconciliationHold],
+            "{event}"
+        );
+        assert!(record.owner_escalation_required, "{event}");
+    }
+    // The approved decision is still the way out.
+    let (_, moved) = ledger.apply_approved_term_shift(&shift, "approval-1")?;
+    assert_eq!(moved.status, ServiceTermStatus::Started);
+    Ok(())
+}
+
+#[test]
+fn approved_shift_cannot_start_a_term_whose_payment_was_withdrawn() -> Result<(), Box<dyn Error>> {
+    let (mut ledger, key, shift) = retracted()?;
+    let held = distribution_q8(12_000, 19_500, true, true)?;
+    let at = "2027-02-04T10:00:00Z".parse()?;
+    let (_, record) = ledger.record_payment_distribution(&key, &held, "evt-held", at, None)?;
+    assert!(record.payment_basis.is_none());
+    let refused = ledger
+        .apply_approved_term_shift(&shift, "approval-1")
+        .err()
+        .ok_or("the shift started an unpaid term")?;
+    assert_eq!(refused.code, "adjustment_basis_mismatch");
+    assert_eq!(
+        ledger.get(&key).map(|r| r.status),
+        Some(ServiceTermStatus::Waiting)
+    );
+    Ok(())
+}
